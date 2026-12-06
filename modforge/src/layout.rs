@@ -247,6 +247,14 @@ pub fn roll(brief: &Brief, pieces: &[RoomPiece], seed: u64) -> PlanDef {
             wanted.swap(i, j);
         }
     }
+    // When the brief asks for upstairs rooms, place the stairs piece right
+    // after the front room so it is never squeezed out by lot bounds.
+    if wanted.iter().any(|(_, up)| *up)
+        && let Some(pos) = wanted.iter().enumerate().skip(1).find(|(_, (r, up))| !*up && pieces.iter().any(|p| p.room == *r && p.stair)).map(|(i, _)| i)
+    {
+        let stairs = wanted.remove(pos);
+        wanted.insert(1, stairs);
+    }
     // Each room down: its cell, its name (numbered when there are more
     // of one), its piece. The front room has the way in on its south.
     let mut down: BTreeMap<(i32, i32), (String, &RoomPiece)> = BTreeMap::new();
@@ -296,7 +304,19 @@ pub fn roll(brief: &Brief, pieces: &[RoomPiece], seed: u64) -> PlanDef {
             up.insert(stair, ("stairwell".to_string(), None));
         }
         for room in upper {
-            let doors = up.iter().map(|(&c, (_, p))| (c, p.map_or(vec![Side::North], |p| p.doors.clone()))).collect();
+            // The stairwell opens onto any adjacent ground-floor room
+            // (preferring North) so a 2-storey house always gets its
+            // upstairs even when no room sits directly north of the stairs.
+            let doors = up
+                .iter()
+                .map(|(&c, (_, p))| {
+                    let sides = match p {
+                        Some(p) => p.doors.clone(),
+                        None => vec![Side::North, Side::East, Side::West, Side::South],
+                    };
+                    (c, sides)
+                })
+                .collect();
             let fits = |to: (i32, i32), _: &RoomPiece| down.contains_key(&to);
             if let Some((at, side, piece)) = grow(pieces, room, &mut roll, &doors, &fits) {
                 up.insert(next(at, side), (name_of(room), Some(piece)));
@@ -351,12 +371,15 @@ pub fn roll(brief: &Brief, pieces: &[RoomPiece], seed: u64) -> PlanDef {
         furniture.extend(p.furniture.iter().map(|f| PlanFurniture { room: name.clone(), at: f.at, size: f.size, model: f.model.clone() }));
         things.extend(p.things.iter().map(|t| PlanThing { thing: t.thing.clone(), room: name.clone(), at: t.at }));
     }
-    // Upstairs, the furniture; the things used stand on the ground, so
-    // those upstairs are left out until a thing carries its height.
+    // Upstairs: both furniture and interactive things (plan::things_of
+    // places each upstairs thing at its storey's floor height).
     for (&at, (name, p)) in &up {
         plan_rooms.push(PlanRoom { at: cell(at), name: name.clone(), level: 1 });
         for f in p.iter().flat_map(|p| &p.furniture) {
             furniture.push(PlanFurniture { room: name.clone(), at: f.at, size: f.size, model: f.model.clone() });
+        }
+        for t in p.iter().flat_map(|p| &p.things) {
+            things.push(PlanThing { thing: t.thing.clone(), room: name.clone(), at: t.at });
         }
     }
     let stairs = stair.filter(|_| !up.is_empty()).map(|s| PlanStair { from: cell(s), level: 0 }).into_iter().collect();

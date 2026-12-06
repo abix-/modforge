@@ -83,6 +83,20 @@ pub struct Boarded {
     pub who: String,
 }
 
+/// A rolled (laid-out) house's world-space wiring, front door, driveway,
+/// safe, mailbox, and optional living-room couch (Places rolled).
+#[derive(Clone, Debug, PartialEq)]
+pub struct RolledHouse {
+    pub lot: usize,
+    pub front_door: Vec2,
+    pub driveway: Vec2,
+    pub breaker: glam::Vec3,
+    pub rooms: Vec<(glam::Vec3, glam::Vec3)>,
+    pub safe: glam::Vec3,
+    pub mailbox: Vec2,
+    pub couch: Option<glam::Vec3>,
+}
+
 /// Which part of the town a lot or street is in.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Part {
@@ -459,17 +473,23 @@ impl Town {
         own.into_iter().chain(area).collect()
     }
 
-    /// Where every place's things stand, each with its place's name.
-    /// The laid out houses' things (`layout`), from their pieces, are
-    /// among them, by the name "house".
-    pub fn place_things(&self) -> Vec<(&str, String, Vec2)> {
+    /// Where every place's things stand in 3D (x, height, z), each with its
+    /// place's name. The laid out houses' things (`layout`), from their
+    /// pieces (including upstairs rooms at their storey height), are among
+    /// them, by the name "house".
+    pub fn place_things(&self) -> Vec<(&str, String, glam::Vec3)> {
         let places = self.places.iter().flat_map(|(i, plan)| {
             let lot = &self.lots[*i];
-            crate::plan::things_of(plan, lot.front).into_iter().map(move |(thing, at)| (plan.name.as_str(), thing.to_string(), lot.at + at))
+            crate::plan::things_of(plan, lot.front)
+                .into_iter()
+                .map(move |(thing, at)| (plan.name.as_str(), thing.to_string(), glam::Vec3::new(lot.at.x + at.x, at.y, lot.at.y + at.z)))
         });
         let houses = (0..self.lots.len()).filter_map(|i| self.rolled(i).map(|plan| (i, plan))).flat_map(|(i, plan)| {
             let lot = &self.lots[i];
-            crate::plan::things_of(&plan, lot.front).into_iter().map(|(thing, at)| ("house", thing.to_string(), lot.at + at)).collect::<Vec<_>>()
+            crate::plan::things_of(&plan, lot.front)
+                .into_iter()
+                .map(|(thing, at)| ("house", thing.to_string(), glam::Vec3::new(lot.at.x + at.x, at.y, lot.at.y + at.z)))
+                .collect::<Vec<_>>()
         });
         places.chain(houses).collect()
     }
@@ -569,6 +589,32 @@ impl Town {
     /// The lots holding the fixed house, with their index.
     pub fn fixed_houses(&self) -> impl Iterator<Item = (usize, &Lot)> {
         self.lots.iter().enumerate().filter(|(i, _)| self.fixed(*i))
+    }
+
+    /// Every rolled (laid-out) house's wiring, front door, driveway, safe,
+    /// mailbox, and optional living-room couch, in 3D world coordinates.
+    pub fn rolled_houses(&self) -> Vec<RolledHouse> {
+        let shift = |lot: &Lot, p: glam::Vec3| glam::Vec3::new(lot.at.x + p.x, p.y, lot.at.y + p.z);
+        (0..self.lots.len())
+            .filter_map(|i| self.rolled(i).map(|plan| (i, plan)))
+            .map(|(i, plan)| {
+                let lot = &self.lots[i];
+                let (breaker, rooms, safe, couch) = crate::plan::house_extras(&plan, lot.front);
+                let front_door = lot.at + crate::plan::front_door(&plan, lot.front).unwrap_or(Vec2::ZERO);
+                let driveway = lot.at + crate::house::driveway(lot.front);
+                let mailbox = lot.at + crate::house::den(lot.front).into_iter().find(|(k, _)| *k == "mailbox").map(|(_, p)| p).unwrap_or(Vec2::ZERO);
+                RolledHouse {
+                    lot: i,
+                    front_door,
+                    driveway,
+                    breaker: shift(lot, breaker),
+                    rooms: rooms.into_iter().map(|(s, l)| (shift(lot, s), shift(lot, l))).collect(),
+                    safe: shift(lot, safe),
+                    mailbox,
+                    couch: couch.map(|c| shift(lot, c)),
+                }
+            })
+            .collect()
     }
 
     /// Where the people living on lot `i` stand when it is made, from the

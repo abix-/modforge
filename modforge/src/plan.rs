@@ -304,20 +304,102 @@ pub fn room_spots(def: &PlanDef, front: Vec2) -> Vec<(&str, Vec2)> {
         .collect()
 }
 
-/// Where each of the place's things stands, from its middle, turned to
-/// face `front`.
-pub fn things_of(def: &PlanDef, front: Vec2) -> Vec<(&str, Vec2)> {
+/// Where each of the place's things stands in 3D (x, height, z), from its
+/// middle, turned to face `front`. Upstairs rooms carry their storey's floor
+/// height (`level * (height + SLAB)`).
+pub fn things_of(def: &PlanDef, front: Vec2) -> Vec<(&str, Vec3)> {
     def.things
         .iter()
         .filter_map(|t| {
             let [fx, fz] = t.at;
-            let (c, r) = def.rooms.iter().find(|room| room.name == t.room)?.at;
+            let room = def.rooms.iter().find(|room| room.name == t.room)?;
+            let (c, r) = room.at;
             let (w, l) = (def.columns[c], def.rows[r]);
+            let y = room.level as f32 * (def.height + SLAB);
             let p = room_at(def, c, r) + Vec3::new((fx * w).clamp(-(w / 2.0 - 0.5), w / 2.0 - 0.5), 0.0, (fz * l).clamp(-(l / 2.0 - 0.5), l / 2.0 - 0.5));
-            Some((t.thing.as_str(), turn(p, front)))
+            let p2 = turn(p, front);
+            Some((t.thing.as_str(), Vec3::new(p2.x, y, p2.y)))
         })
-        .chain(def.outside.iter().map(|o| (o.thing.as_str(), turn(Vec3::new(o.at[0], 0.0, o.at[1]), front))))
+        .chain(def.outside.iter().map(|o| {
+            let p2 = turn(Vec3::new(o.at[0], 0.0, o.at[1]), front);
+            (o.thing.as_str(), Vec3::new(p2.x, 0.0, p2.y))
+        }))
         .collect()
+}
+
+/// Where the place's front exit door stands on the ground, from its middle,
+/// turned to face `front`.
+pub fn front_door(def: &PlanDef, front: Vec2) -> Option<Vec2> {
+    let exit = def.exits.first()?;
+    let (c, r) = exit.from;
+    let (w, l) = (def.columns.get(c).copied()?, def.rows.get(r).copied()?);
+    let offset = match exit.side {
+        Side::South => Vec3::new(0.0, 0.0, -l / 2.0),
+        Side::North => Vec3::new(0.0, 0.0, l / 2.0),
+        Side::West => Vec3::new(-w / 2.0, 0.0, 0.0),
+        Side::East => Vec3::new(w / 2.0, 0.0, 0.0),
+    };
+    Some(turn(room_at(def, c, r) + offset, front))
+}
+
+/// A laid-out place's wiring and safe spots in 3D, from its middle, turned
+/// to face `front`: `(breaker, rooms: Vec<(switch, ceiling_light)>, safe, living_couch)`.
+#[allow(clippy::type_complexity)]
+pub fn house_extras(def: &PlanDef, front: Vec2) -> (Vec3, Vec<(Vec3, Vec3)>, Vec3, Option<Vec3>) {
+    let to3 = |p: Vec3, level: u32| {
+        let p2 = turn(p, front);
+        Vec3::new(p2.x, level as f32 * (def.height + SLAB), p2.y)
+    };
+    let breaker_room = def
+        .rooms
+        .iter()
+        .find(|r| r.level == 0 && (r.name.starts_with("garage") || r.name.starts_with("hall")))
+        .or_else(|| def.rooms.iter().find(|r| r.level == 0))
+        .or_else(|| def.rooms.first());
+    let breaker = breaker_room.map_or(Vec3::ZERO, |room| {
+        let (c, r) = room.at;
+        let w = def.columns.get(c).copied().unwrap_or(3.0);
+        to3(room_at(def, c, r) + Vec3::new(-w / 2.0 + 0.35, 0.0, 0.0), room.level)
+    });
+    let rooms = def
+        .rooms
+        .iter()
+        .map(|room| {
+            let (c, r) = room.at;
+            let w = def.columns.get(c).copied().unwrap_or(3.0);
+            let l = def.rows.get(r).copied().unwrap_or(3.0);
+            let base = room_at(def, c, r);
+            let switch = to3(base + Vec3::new(w / 2.0 - 0.35, 0.0, -l / 2.0 + 0.45), room.level);
+            let mut light = to3(base, room.level);
+            light.y += def.height - 0.15;
+            (switch, light)
+        })
+        .collect();
+    let safe_room = def
+        .rooms
+        .iter()
+        .find(|r| r.name.starts_with("bedroom") || r.name.starts_with("office") || r.name.starts_with("study"))
+        .or_else(|| def.rooms.last());
+    let safe = safe_room.map_or(Vec3::ZERO, |room| {
+        let (c, r) = room.at;
+        let w = def.columns.get(c).copied().unwrap_or(3.0);
+        let l = def.rows.get(r).copied().unwrap_or(3.0);
+        to3(room_at(def, c, r) + Vec3::new(-w / 2.0 + 0.55, 0.0, l / 2.0 - 0.55), room.level)
+    });
+    let has_couch = def.things.iter().any(|t| t.thing == "couch");
+    let couch = if has_couch {
+        None
+    } else {
+        def.rooms
+            .iter()
+            .find(|r| r.level == 0 && r.name.starts_with("living"))
+            .or_else(|| def.rooms.iter().find(|r| r.level == 0))
+            .map(|room| {
+                let (c, r) = room.at;
+                to3(room_at(def, c, r) + Vec3::new(0.0, 0.0, 0.3), room.level)
+            })
+    };
+    (breaker, rooms, safe, couch)
 }
 
 #[cfg(test)]
