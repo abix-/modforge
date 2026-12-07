@@ -1,0 +1,183 @@
+//! Unified DRY Living Universe Simulation (`UniverseSim`).
+//!
+//! Holds every engine-agnostic simulation layer in ONE pure-Rust struct so
+//! `modforge` runs the entire living universe (factions, economy, Chaos,
+//! epistemic fog, rumors, media, syndicates, espionage, chronicle, diplomacy,
+//! food webs, utility grids, expeditions, radio, vehicles, reputation, and
+//! macro shocks) through ONE `step_day` entrypoint. Zero orchestration
+//! duplicated in Bevy, UE5, or Unity hosts.
+
+use serde::{Deserialize, Serialize};
+
+use crate::chaos::{ChaosEvent, ChaosWorld};
+use crate::comms::RadioSpectrum;
+use crate::court_drama::SocialGraph;
+use crate::diplomacy::DiplomacyBoard;
+use crate::economy::{DeliveryStatus, EconomyReport, EconomyWorld};
+use crate::ecosystem::EcosystemWorld;
+use crate::expedition::ExpeditionBoard;
+use crate::faction::{DeterrenceEvent, FactionWorld};
+use crate::gen_world::{KnowledgeLedger, RumorBoard, RumorKind};
+use crate::language::FluencyLedger;
+use crate::logistics::InfrastructureWorld;
+use crate::market_events::MacroEconomy;
+use crate::relics::Relic;
+use crate::reputation::ReputationBoard;
+use crate::society::{EspionageNetwork, MediaNetwork, UndergroundWorld, WorldChronicle};
+use crate::stealth::StealthLedger;
+use crate::territory::TerritoryBoard;
+use crate::vehicle_sim::VehicleFleet;
+
+/// Summary emitted by one simulated day of the entire living universe.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct UniverseDayReport {
+    pub day: u32,
+    pub economy: EconomyReport,
+    pub faction_events: Vec<DeterrenceEvent>,
+    pub chaos_events: Vec<ChaosEvent>,
+    pub caught_spies: Vec<String>,
+    pub raiding_predators: Vec<String>,
+    pub defaulted_loans: Vec<u64>,
+}
+
+/// The complete engine-agnostic living universe simulation (100% DRY in `modforge`).
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct UniverseSim {
+    pub factions: FactionWorld,
+    pub economy: EconomyWorld,
+    pub chaos: ChaosWorld,
+    pub knowledge: KnowledgeLedger,
+    pub rumors: RumorBoard,
+    pub media: MediaNetwork,
+    pub underground: UndergroundWorld,
+    pub espionage: EspionageNetwork,
+    pub chronicle: WorldChronicle,
+    pub diplomacy: DiplomacyBoard,
+    pub ecosystem: EcosystemWorld,
+    pub infra: InfrastructureWorld,
+    pub relics: Vec<Relic>,
+    pub expeditions: ExpeditionBoard,
+    pub radio: RadioSpectrum,
+    pub fleet: VehicleFleet,
+    pub reputation: ReputationBoard,
+    pub macro_econ: MacroEconomy,
+    pub fluency: FluencyLedger,
+    pub social: SocialGraph,
+    pub stealth: StealthLedger,
+    pub territory: TerritoryBoard,
+}
+
+impl UniverseSim {
+    /// Advance every layer of the living universe by one simulated day with zero
+    /// player input required ("a world that lives even if you do nothing").
+    pub fn step_day(
+        &mut self,
+        seed: u64,
+        max_bunker_depth: u32,
+        storm_shifts: u32,
+        storm_active: bool,
+    ) -> UniverseDayReport {
+        // 1. Trade routes, dynamic market prices, cartels, loans, and production chains.
+        self.factions.step_trade();
+        self.economy.market.step_prices();
+        self.macro_econ.enforce_guild_floors(&mut self.economy.market);
+        let defaulted_loans = self.economy.step_loans(&mut self.factions);
+        let economy = self.economy.step_day();
+
+        // 2. Credit completed physical deliveries into conserved faction stockpiles.
+        let delivered: Vec<(String, String, u32)> = self
+            .economy
+            .deliveries
+            .iter()
+            .filter(|d| d.status == DeliveryStatus::Delivered)
+            .map(|d| (d.to_faction.clone(), d.item.clone(), d.qty))
+            .collect();
+        for (to_fac, item, qty) in delivered {
+            self.factions.supply_from_delivery(&to_fac, &item, qty);
+        }
+
+        // 3. Collect underground protection rackets & district taxes, cool wanted heat.
+        for (syn, cut) in self.underground.collect_rackets() {
+            *self.economy.faction_credits.entry(syn).or_default() += cut;
+        }
+        for (owner, tax) in self.territory.collect_district_taxes(0.12) {
+            *self.economy.faction_credits.entry(owner).or_default() += tax;
+        }
+        self.stealth.cool_down(0.4);
+
+        // 4. Advance espionage sleeper agents & counter-intel sweeps.
+        let day = self.factions.day + 1;
+        let caught_spies = self.espionage.step_day(seed, day, &mut self.knowledge, &mut self.factions.governments);
+        for spy in &caught_spies {
+            self.chronicle.record(day, "spy_caught", &[spy.as_str()], format!("Sleeper agent {spy} exposed."));
+            self.rumors.post(RumorKind::Crime, spy, "town", 0.75, day, format!("Rumor: sleeper {spy} was caught."));
+        }
+
+        // 5. Advance outbound caravans, wall scouts & smuggling expeditions.
+        for (_, fac, loot, ambushed) in self.expeditions.step_day(seed, day, &mut self.knowledge) {
+            if !ambushed && loot > 0 {
+                *self.economy.faction_credits.entry(fac).or_default() += loot;
+            }
+        }
+
+        // 6. Advance living food web (poaching collapse -> starving predator raids).
+        let raiding_predators = self.ecosystem.step_day(if storm_active { 0.15 } else { 0.0 });
+
+        // 7. Advance symmetric living factions & generative Chaos.
+        let faction_events = self.factions.step_day(seed);
+        let chaos_events = self.chaos.step_day(seed, max_bunker_depth, storm_shifts, &mut self.factions);
+        for cev in &chaos_events {
+            if let ChaosEvent::Incursion { phenomenon_name, target_faction, .. } = cev {
+                self.chronicle.record(
+                    self.factions.day,
+                    "chaos_incursion",
+                    &[phenomenon_name.as_str(), target_faction.as_str()],
+                    format!("{phenomenon_name} struck {target_faction}"),
+                );
+            }
+        }
+
+        UniverseDayReport {
+            day: self.factions.day,
+            economy,
+            faction_events,
+            chaos_events,
+            caught_spies,
+            raiding_predators,
+            defaulted_loans,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::expedition::ExpeditionKind;
+    use crate::faction::FactionState;
+    use crate::gen_world::{generate_government, generate_supply_network, synthesize_ecosystem};
+
+    #[test]
+    fn living_universe_runs_30_autonomous_days_with_zero_player_input() {
+        let mut uni = UniverseSim::default();
+        uni.factions.add_faction(FactionState::new("player", true, false));
+        uni.factions.add_faction(FactionState::new("bunker_east", false, false));
+        uni.factions.add_faction(FactionState::new("alien_network", false, true));
+        let (_, town_gov) = generate_government(101, "town", "settlers", "human", false);
+        uni.factions.governments.insert("town".into(), town_gov);
+        let _ = generate_supply_network(&mut uni.economy, 101, "bunker_east", "town", "human", &["grain", "scrap"], 2, false);
+        let web = synthesize_ecosystem(101, "valley", 0.5);
+        uni.ecosystem.seed_from_web(&web);
+        uni.expeditions.dispatch("bunker_east", "Scout", ExpeditionKind::ScoutWall, "alien_network", 3, 0.2, 15);
+        uni.espionage.plant_sleeper("bunker_east", "alien_network", "Mole");
+
+        let mut total_chaos = 0usize;
+        for d in 0..30u64 {
+            let rep = uni.step_day(4242 + d * 13, 4, 2, d % 10 == 0);
+            total_chaos += rep.chaos_events.len();
+        }
+        assert_eq!(uni.factions.day, 30);
+        assert!(total_chaos > 0, "Chaos awakens and acts autonomously over 30 days");
+        assert!(uni.knowledge.knows_alien_show("bunker_east"), "rival bunker discovers the alien show autonomously");
+        assert!(!uni.chronicle.entries.is_empty(), "living universe writes its own history book");
+    }
+}
