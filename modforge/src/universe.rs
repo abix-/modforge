@@ -9,38 +9,63 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::agriculture::FarmGrid;
+use crate::alchemy::ChemLab;
+use crate::art_culture::CultureLedger;
+use crate::banking::BankingSystem;
 use crate::black_market::BlackMarketExchange;
 use crate::bounty_board::LegalAndBountyBoard;
+use crate::celebrity::FameLedger;
 use crate::chaos::{ChaosEvent, ChaosWorld};
 use crate::comms::RadioSpectrum;
 use crate::contract_sim::LaborBoard;
+use crate::counterfeit::ForgeryRing;
 use crate::court_drama::SocialGraph;
 use crate::cult_sim::CultNetwork;
 use crate::cyber_ops::CyberOpsGrid;
 use crate::diplomacy::DiplomacyBoard;
+use crate::disaster_relief::ReliefBoard;
+use crate::drug_economy::DrugEconomy;
 use crate::economy::{DeliveryStatus, EconomyReport, EconomyWorld};
 use crate::ecosystem::EcosystemWorld;
+use crate::education::AcademyBoard;
 use crate::election_sim::ElectionBoard;
+use crate::espionage_tech::PatentOffice;
 use crate::expedition::ExpeditionBoard;
 use crate::faction::{DeterrenceEvent, FactionWorld};
+use crate::forensics::ForensicsLab;
 use crate::gambling::BettingExchange;
 use crate::gen_world::{KnowledgeLedger, RumorBoard, RumorKind};
 use crate::insurance::InsuranceBureau;
+use crate::journalism::PressBureau;
 use crate::language::FluencyLedger;
 use crate::logistics::InfrastructureWorld;
 use crate::market_events::MacroEconomy;
 use crate::medical_sim::MedicalSystem;
 use crate::mercenary::MercenaryBoard;
+use crate::mining_sim::SubsurfaceMap;
+use crate::pet_taming::CompanionRoster;
 use crate::prison::PrisonSystem;
 use crate::property::PropertyLedger;
+use crate::radio_pirate::PirateBroadcastBoard;
 use crate::relics::Relic;
 use crate::reputation::ReputationBoard;
+use crate::robotics::RoboticsFleet;
+use crate::salvage_sim::SalvageBoard;
+use crate::sewer_network::TunnelNetwork;
+use crate::shipping::FreightNetwork;
+use crate::smuggle_sub::MaritimeBoard;
 use crate::smuggling::SmugglingNetwork;
 use crate::society::{EspionageNetwork, MediaNetwork, UndergroundWorld, WorldChronicle};
+use crate::sports_league::SportsLeagueBoard;
 use crate::stealth::StealthLedger;
 use crate::territory::TerritoryBoard;
+use crate::tourism::TourismBoard;
+use crate::trade_guild::GuildCharterBoard;
+use crate::treaty_sanctions::SanctionsBoard;
 use crate::vehicle_sim::VehicleFleet;
 use crate::wanted::WantedWorld;
+use crate::weather_control::WeatherControlGrid;
 
 /// Summary emitted by one simulated day of the entire living universe.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -93,6 +118,31 @@ pub struct UniverseSim {
     pub medical: MedicalSystem,
     pub cults: CultNetwork,
     pub mercenaries: MercenaryBoard,
+    pub farms: FarmGrid,
+    pub mining: SubsurfaceMap,
+    pub salvage: SalvageBoard,
+    pub guilds: GuildCharterBoard,
+    pub academy: AcademyBoard,
+    pub fame: FameLedger,
+    pub banks: BankingSystem,
+    pub culture: CultureLedger,
+    pub tourism: TourismBoard,
+    pub press: PressBureau,
+    pub freight: FreightNetwork,
+    pub chem_lab: ChemLab,
+    pub robotics: RoboticsFleet,
+    pub sanctions: SanctionsBoard,
+    pub patents: PatentOffice,
+    pub relief: ReliefBoard,
+    pub tunnels: TunnelNetwork,
+    pub sports: SportsLeagueBoard,
+    pub companions: CompanionRoster,
+    pub forensics: ForensicsLab,
+    pub forgery: ForgeryRing,
+    pub weather_ctrl: WeatherControlGrid,
+    pub maritime: MaritimeBoard,
+    pub pirate_radio: PirateBroadcastBoard,
+    pub drugs: DrugEconomy,
 }
 
 impl UniverseSim {
@@ -170,6 +220,34 @@ impl UniverseSim {
                 .record(day, "mutiny", &[], format!("Unpaid mercenary contract #{mid} mutinied."));
         }
         let _ = self.cults.step_day();
+        let _ = self.farms.step_day(if storm_active { 0.7 } else { 0.0 });
+        let _ = self.academy.step_day(&mut self.economy.faction_credits);
+        let _ = self.fame.step_day(&mut self.economy.faction_credits);
+        self.banks.step_day();
+        let _ = self.tourism.step_day(if storm_active { 0.2 } else { 0.85 }, &mut self.economy.faction_credits);
+        for (recv, item, qty) in self.freight.step_day() {
+            self.factions.supply_from_delivery(&recv, &item, qty);
+        }
+        self.chem_lab.step_day();
+        self.robotics.step_day(0.15);
+        let _ = self.patents.step_day(&mut self.economy.faction_credits);
+        let _ = self.companions.step_day();
+        for (society, suspect) in self.forensics.step_day(0.8) {
+            self.chronicle
+                .record(day, "forensics_solved", &[suspect.as_str()], format!("Forensics linked {suspect} to a cold case in {society}."));
+        }
+        let drug_rep = self.drugs.step_day(0.35);
+        for (owner, rev) in drug_rep.dirty_revenue_by_owner {
+            *self.black_market.dirty_credits.entry(owner).or_default() += rev as i64;
+        }
+        for (district, tax) in drug_rep.legal_tax_by_district {
+            let entry = self.economy.faction_credits.entry(district).or_default();
+            *entry = entry.saturating_add(tax);
+        }
+        for lab_id in drug_rep.raided_labs {
+            self.chronicle
+                .record(day, "drug_raid", &[], format!("Law enforcement raided clandestine lab #{lab_id}."));
+        }
         for (item, seller, winner, price) in self.black_market.step_day() {
             let p = price.max(0) as u32;
             let w_bal = self.economy.faction_credits.entry(winner.clone()).or_default();
