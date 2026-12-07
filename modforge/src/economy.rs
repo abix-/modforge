@@ -68,6 +68,13 @@ pub struct Enterprise {
     pub share_price: f32,
     #[serde(default)]
     pub shares_held: BTreeMap<String, u32>,
+    /// Guild-2-style workshop/enterprise tier (1..=5), scaling production output.
+    #[serde(default = "default_enterprise_level")]
+    pub level: u32,
+}
+
+fn default_enterprise_level() -> u32 {
+    1
 }
 
 fn default_share_price() -> f32 {
@@ -83,11 +90,38 @@ impl Enterprise {
         self.stockpile.get(item).copied().unwrap_or(0)
     }
 
+    /// Hire a new named worker/apprentice into this enterprise (Guild 2 style).
+    pub fn hire_worker(&mut self, name: impl Into<String>, role: JobRole, wage_per_day: u32) -> u64 {
+        let id = self.workers.len() as u64 + 1;
+        self.workers.push(NpcWorker {
+            id,
+            name: name.into(),
+            role,
+            wage_per_day,
+            savings: 20,
+            unrest: 0.0,
+            wants_good: "food".to_string(),
+        });
+        id
+    }
+
+    /// Upgrade this workshop/enterprise level (1..=5) from its treasury.
+    pub fn upgrade_level(&mut self) -> bool {
+        let cost = self.level.max(1) * 150;
+        if self.level >= 5 || self.treasury < cost {
+            return false;
+        }
+        self.treasury -= cost;
+        self.level = self.level.max(1) + 1;
+        true
+    }
+
     /// Run one cycle of every recipe whose inputs are currently in stock.
     pub fn run_production(&mut self) -> u32 {
         if !self.active || self.workers.is_empty() {
             return 0;
         }
+        let mult = self.level.max(1);
         let mut produced_total = 0u32;
         let recipes = self.recipes.clone();
         for r in recipes {
@@ -98,8 +132,9 @@ impl Enterprise {
                         *slot = slot.saturating_sub(*n);
                     }
                 }
-                self.add_stock(&r.output.0, r.output.1);
-                produced_total += r.output.1;
+                let out_qty = r.output.1 * mult;
+                self.add_stock(&r.output.0, out_qty);
+                produced_total += out_qty;
             }
         }
         produced_total
@@ -127,6 +162,43 @@ pub struct Delivery {
     pub escort_strength: f32,
     pub days_left: u32,
     pub status: DeliveryStatus,
+}
+
+/// Kind of rob-able target in the living MUD / GTA sandbox (GTA 1):
+/// one DRY structure covers ATMs, shop registers, bunker/bank vaults, alien
+/// credit terminals, and mugging any living person.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum RobKind {
+    Atm,
+    ShopRegister,
+    BunkerVault,
+    AlienTerminal,
+    Person,
+}
+
+/// One rob-able target (ATM, register, vault, alien terminal, or actor pocket)
+/// obeying ONE DRY lock/tool/alarm/evidence path for both players and NPCs.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct RobTarget {
+    pub id: u64,
+    pub name: String,
+    pub kind: RobKind,
+    pub society: String,
+    pub owner_faction: Option<String>,
+    pub victim_species: String,
+    /// 0 = unlocked, 1 = pocket/register, 2 = ATM/safe, 3 = bank/alien vault.
+    pub lock_level: u32,
+    pub credits: u32,
+    pub alarmed: bool,
+}
+
+/// Outcome of attempting to crack/rob a `RobTarget`.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct RobOutcome {
+    pub succeeded: bool,
+    pub stolen_credits: u32,
+    pub alarm_triggered: bool,
+    pub evidence_filed: bool,
 }
 
 /// Summary of one simulated economic day across human and alien enterprises.
@@ -195,6 +267,9 @@ pub struct EconomyWorld {
     /// Liquid credits held by each faction for stock market & property trading.
     #[serde(default)]
     pub faction_credits: BTreeMap<String, u32>,
+    /// Universal rob-able targets (ATMs, registers, vaults, alien terminals, people; GTA 1).
+    #[serde(default)]
+    pub rob_targets: Vec<RobTarget>,
 }
 
 impl EconomyWorld {
@@ -215,6 +290,68 @@ impl EconomyWorld {
         prop.id = id;
         self.properties.insert(id, prop);
         id
+    }
+
+    /// Universal DRY robbery / ATM / vault cracking / mugging verb (GTA 1):
+    /// works identically for players AND criminal NPCs against any human or alien target.
+    pub fn attempt_robbery(
+        &mut self,
+        target_id: u64,
+        robber_faction: &str,
+        skill_or_tool_level: u32,
+        witnessed: bool,
+        factions: &mut crate::faction::FactionWorld,
+    ) -> Option<RobOutcome> {
+        let idx = self.rob_targets.iter().position(|t| t.id == target_id)?;
+        let (lock_level, credits, alarmed, society, owner, species) = {
+            let t = &self.rob_targets[idx];
+            (
+                t.lock_level,
+                t.credits,
+                t.alarmed,
+                t.society.clone(),
+                t.owner_faction.clone(),
+                t.victim_species.clone(),
+            )
+        };
+        let succeeded = skill_or_tool_level >= lock_level && credits > 0;
+        let stolen = if succeeded {
+            let take = credits;
+            self.rob_targets[idx].credits = 0;
+            *self.faction_credits.entry(robber_faction.to_string()).or_default() += take;
+            take
+        } else {
+            0
+        };
+        let alarm_triggered = alarmed || witnessed;
+        let mut evidence_filed = false;
+        if alarm_triggered {
+            let _ = factions.enforce_law_for_victim(
+                &society,
+                robber_faction,
+                &species,
+                owner.as_deref(),
+                crate::faction::LawKind::NoTheft,
+            );
+            if witnessed
+                && let Some(gov) = factions.governments.get_mut(&society)
+            {
+                gov.file_evidence(
+                    owner.as_deref().unwrap_or(&society),
+                    robber_faction,
+                    crate::faction::LawKind::NoTheft,
+                    if succeeded { 1.1 } else { 0.5 },
+                    false,
+                );
+                evidence_filed = true;
+            }
+        }
+        Some(RobOutcome {
+            succeeded,
+            stolen_credits: stolen,
+            alarm_triggered,
+            evidence_filed,
+        })
     }
 
     /// Post a new contract (escort, sabotage, raid, delivery, campaign) on the market.
@@ -527,6 +664,7 @@ mod tests {
             active: true,
             share_price: 10.0,
             shares_held: BTreeMap::new(),
+            level: 1,
         });
 
         // Alien sponsor factory producing neural snacks & buying TV commercials
@@ -567,6 +705,7 @@ mod tests {
             active: true,
             share_price: 20.0,
             shares_held: BTreeMap::new(),
+            level: 1,
         });
 
         let day1 = econ.step_day();
@@ -613,5 +752,32 @@ mod tests {
         let cid = econ.post_contract("FringeFeed", "Alien Sponsor Snacks", ContractKind::SabotageEnterprise, 750);
         let paid = econ.complete_contract(cid, "player").unwrap();
         assert_eq!(paid, 750);
+
+        // Guild 2 workshop hiring & upgrading
+        let ent = econ.enterprises.get_mut(&forge_id).unwrap();
+        let wid = ent.hire_worker("Apprentice Hal", JobRole::Crafter, 12);
+        assert!(wid >= 2);
+        ent.treasury = 400;
+        assert!(ent.upgrade_level());
+        assert_eq!(ent.level, 2);
+
+        // GTA 1: one DRY robbery path for ATMs, alien terminals, and mugging
+        econ.rob_targets.push(RobTarget {
+            id: 1,
+            name: "Main Street ATM".into(),
+            kind: RobKind::Atm,
+            society: "town".into(),
+            owner_faction: Some("settlers".into()),
+            victim_species: "human".into(),
+            lock_level: 2,
+            credits: 400,
+            alarmed: true,
+        });
+        let mut fw = crate::faction::FactionWorld::default();
+        let fail = econ.attempt_robbery(1, "player", 1, false, &mut fw).unwrap();
+        assert!(!fail.succeeded && fail.alarm_triggered);
+        let ok = econ.attempt_robbery(1, "player", 2, true, &mut fw).unwrap();
+        assert!(ok.succeeded && ok.stolen_credits == 400 && ok.evidence_filed);
+        assert!(!fw.governments["town"].docket.is_empty(), "witnessed robbery files trial evidence");
     }
 }

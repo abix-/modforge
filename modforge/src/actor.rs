@@ -49,6 +49,100 @@ pub enum Sentience {
     Sapient,
 }
 
+/// Individual moral/behavioral inclination rolled per actor (human OR alien):
+/// no species or faction is a monolith - every society has law-abiding citizens,
+/// petty thieves, poachers, smugglers, vigilantes, and opportunists.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+pub enum Disposition {
+    #[default]
+    LawAbiding,
+    Thief,
+    Poacher,
+    Smuggler,
+    Vigilante,
+    Opportunist,
+}
+
+impl Disposition {
+    /// Deterministically roll an actor's disposition from their `ActorId`, world
+    /// `seed`, and `Personality` axes (same DRY rule for humans and aliens).
+    pub fn roll(id: ActorId, seed: u64, p: &Personality) -> Self {
+        let s = seed ^ id.0.wrapping_mul(0x517C_C1B7_2722_0A95);
+        let roll = crate::roll::salted_index(s, 41, 100);
+        let fierce = p.get(Axis::Ferocity);
+        let brave = p.get(Axis::Courage);
+        if fierce > 0.6 && roll < 35 {
+            Self::Poacher
+        } else if brave > 0.6 && roll < 25 {
+            Self::Vigilante
+        } else if roll < 55 {
+            Self::LawAbiding
+        } else if roll < 70 {
+            Self::Opportunist
+        } else if roll < 85 {
+            Self::Thief
+        } else {
+            Self::Smuggler
+        }
+    }
+}
+
+/// Guild-2-style family/faction dynasty tracking living heirs, prestige,
+/// shared treasury, and blood feuds across permadeath succession (Permadeath 1
+/// + Guild 1: shared DRY by player, rival bunkers, and alien elite houses).
+#[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct Dynasty {
+    pub name: String,
+    pub members: Vec<ActorId>,
+    pub head: Option<ActorId>,
+    pub prestige: f32,
+    pub treasury: u32,
+    pub blood_feuds: Vec<String>,
+}
+
+impl Dynasty {
+    pub fn new(name: impl Into<String>, founder: ActorId) -> Self {
+        Self {
+            name: name.into(),
+            members: vec![founder],
+            head: Some(founder),
+            prestige: 10.0,
+            treasury: 100,
+            blood_feuds: Vec::new(),
+        }
+    }
+
+    pub fn add_member(&mut self, id: ActorId) {
+        if !self.members.contains(&id) {
+            self.members.push(id);
+            if self.head.is_none() {
+                self.head = Some(id);
+            }
+        }
+    }
+
+    /// Record permanent death of `id`, automatically promoting the next living
+    /// heir as dynasty head. Returns `None` only when the last member dies (Game Over).
+    pub fn record_permadeath(&mut self, id: ActorId) -> Option<ActorId> {
+        self.members.retain(|&m| m != id);
+        if self.head == Some(id) {
+            self.head = self.members.first().copied();
+        }
+        self.head
+    }
+
+    pub fn declare_feud(&mut self, rival: impl Into<String>) {
+        let r = rival.into();
+        if !self.blood_feuds.contains(&r) {
+            self.blood_feuds.push(r);
+        }
+    }
+
+    pub fn is_extinct(&self) -> bool {
+        self.members.is_empty()
+    }
+}
+
 /// Capabilities gated purely by `Sentience` and `intelligence` (0.0..=1.0).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Capability {
@@ -1167,5 +1261,22 @@ mod tests {
         assert_eq!(lin.evolved_rules.rules.len(), 2);
         lin.record_theft("plasma_cell");
         assert_eq!(lin.stolen_items.len(), 1);
+
+        // Individual NPC dispositions vary across actors (no species monolith)
+        let mut seen = std::collections::HashSet::new();
+        for id in 1..=60u64 {
+            let p = Personality::seed(ActorId(id), 777);
+            seen.insert(Disposition::roll(ActorId(id), 777, &p));
+        }
+        assert!(seen.len() >= 4, "population includes law-abiding, thieves, poachers, smugglers, etc.");
+
+        // Dynasty succession & permadeath extinction
+        let mut dyn_house = Dynasty::new("House Mercer", ActorId(1));
+        dyn_house.add_member(ActorId(2));
+        dyn_house.declare_feud("House Vakkex");
+        assert_eq!(dyn_house.record_permadeath(ActorId(1)), Some(ActorId(2)));
+        assert!(!dyn_house.is_extinct());
+        assert_eq!(dyn_house.record_permadeath(ActorId(2)), None);
+        assert!(dyn_house.is_extinct(), "last member dying ends the dynasty");
     }
 }
