@@ -15,6 +15,7 @@ use crate::art_culture::CultureLedger;
 use crate::banking::BankingSystem;
 use crate::black_market::BlackMarketExchange;
 use crate::bounty_board::LegalAndBountyBoard;
+use crate::bounty_contracts::ContractBoard;
 use crate::causal_bus::{CausalBus, WorldImpulse};
 use crate::celebrity::FameLedger;
 use crate::chaos::{ChaosEvent, ChaosWorld};
@@ -22,6 +23,7 @@ use crate::comms::RadioSpectrum;
 use crate::contract_sim::LaborBoard;
 use crate::counterfeit::ForgeryRing;
 use crate::court_drama::SocialGraph;
+use crate::crime_gangs::GangWorld;
 use crate::cult_sim::CultNetwork;
 use crate::cyber_ops::CyberOpsGrid;
 use crate::diplomacy::DiplomacyBoard;
@@ -34,6 +36,7 @@ use crate::election_sim::ElectionBoard;
 use crate::espionage_tech::PatentOffice;
 use crate::expedition::ExpeditionBoard;
 use crate::faction::{DeterrenceEvent, FactionWorld};
+use crate::family_life::HouseholdLedger;
 use crate::forensics::ForensicsLab;
 use crate::gambling::BettingExchange;
 use crate::gen_world::{KnowledgeLedger, RumorBoard, RumorKind};
@@ -46,6 +49,7 @@ use crate::medical_sim::MedicalSystem;
 use crate::mercenary::MercenaryBoard;
 use crate::mining_sim::SubsurfaceMap;
 use crate::pet_taming::CompanionRoster;
+use crate::power_politics::CivicStabilityBoard;
 use crate::prison::PrisonSystem;
 use crate::property::PropertyLedger;
 use crate::radio_pirate::PirateBroadcastBoard;
@@ -145,6 +149,10 @@ pub struct UniverseSim {
     pub pirate_radio: PirateBroadcastBoard,
     pub drugs: DrugEconomy,
     pub causal: CausalBus,
+    pub gangs: GangWorld,
+    pub households: HouseholdLedger,
+    pub contracts: ContractBoard,
+    pub stability: CivicStabilityBoard,
 }
 
 impl UniverseSim {
@@ -357,6 +365,10 @@ impl UniverseSim {
             }
         }
         let _ = self.causal.drain_for_day(day);
+        for rev_district in self.stability.step_day() {
+            self.chronicle
+                .record(day, "revolution", &[], format!("Civic revolution erupted in {rev_district}!"));
+        }
         for (item, seller, winner, price) in self.black_market.step_day() {
             let p = price.max(0) as u32;
             let w_bal = self.economy.faction_credits.entry(winner.clone()).or_default();
