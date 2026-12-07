@@ -1,0 +1,85 @@
+//! Endless Incremental Survivor Mastery & Skill Perks (`Perks 1`).
+//!
+//! Easy-to-play, hard-to-master RPG progression across 6 disciplines
+//! (`Combat`, `Stealth`, `Crafting`, `Foraging`, `Engineering`, `Diplomacy`)
+//! with uncapped levels (`1..infinity`) that naturally grow through play and
+//! directly enhance parry timing, grapple cooldown, weakspot yield, and crafting.
+
+use std::collections::BTreeMap;
+
+use serde::{Deserialize, Serialize};
+
+/// Core survivor mastery discipline.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+pub enum Discipline {
+    Combat,
+    Stealth,
+    Crafting,
+    Foraging,
+    Engineering,
+    Diplomacy,
+}
+
+/// Progress in one discipline.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct DisciplineProgress {
+    pub level: u32,
+    pub xp: f32,
+}
+
+impl DisciplineProgress {
+    pub fn xp_for_next(&self) -> f32 {
+        100.0 * 1.15_f32.powi(self.level as i32)
+    }
+
+    pub fn add_xp(&mut self, amount: f32) -> u32 {
+        self.xp += amount.max(0.0);
+        let mut gained = 0;
+        while self.xp >= self.xp_for_next() {
+            self.xp -= self.xp_for_next();
+            self.level = self.level.saturating_add(1);
+            gained += 1;
+        }
+        gained
+    }
+}
+
+/// Complete survivor mastery sheet.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct SurvivorPerks {
+    pub disciplines: BTreeMap<Discipline, DisciplineProgress>,
+}
+
+impl SurvivorPerks {
+    pub fn gain_xp(&mut self, d: Discipline, xp: f32) -> u32 {
+        self.disciplines.entry(d).or_default().add_xp(xp)
+    }
+
+    pub fn level(&self, d: Discipline) -> u32 {
+        self.disciplines.get(&d).map_or(0, |p| p.level)
+    }
+
+    /// Endless multiplier for `d` (+3% per level, uncapped).
+    pub fn bonus_mult(&self, d: Discipline) -> f32 {
+        1.0 + (self.level(d) as f32) * 0.03
+    }
+
+    /// Extra Sekiro/Smash perfect-parry ticks unlocked by Combat mastery (+1 tick every 5 levels, capped at +6).
+    pub fn extra_parry_ticks(&self) -> u32 {
+        (self.level(Discipline::Combat) / 5).min(6)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn survivor_perks_level_endlessly_and_unlock_feel_bonuses() {
+        let mut perks = SurvivorPerks::default();
+        let gained = perks.gain_xp(Discipline::Combat, 5000.0);
+        assert!(gained >= 10);
+        assert!(perks.bonus_mult(Discipline::Combat) > 1.30);
+        assert!(perks.extra_parry_ticks() >= 2);
+    }
+}

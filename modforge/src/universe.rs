@@ -13,22 +13,28 @@ use crate::agriculture::FarmGrid;
 use crate::alchemy::ChemLab;
 use crate::alchemy_brew::AlchemyMastery;
 use crate::ammo_bench::AmmoPress;
+use crate::bunker_armory::ArmoryLocker;
+use crate::bunker_cartography::CartographyTable;
 use crate::bunker_decor::CozyRoom;
 use crate::bunker_foundry::AlloyFoundry;
 use crate::bunker_hydro::HydroBed;
 use crate::bunker_kitchen::FeastBuffs;
 use crate::bunker_logistics::LogisticsNetwork;
 use crate::bunker_medbay::MedBay;
+use crate::bunker_music::BunkerJukebox;
 use crate::bunker_printer::NanoPrinter;
 use crate::bunker_radio_net::RadioTower;
 use crate::bunker_reactor::PowerGenerator;
+use crate::bunker_seed_vault::SeedVault;
 use crate::bunker_storage::SmartVault;
+use crate::bunker_trophy_hall::TrophyHall;
 use crate::bunker_vending::VendingKiosk;
 use crate::bunker_water::WaterPurifier;
 use crate::bunker_workshop::AutoAssembler;
 use crate::camp_blueprint::CampNetwork;
 use crate::caravan_trade::HaulRig;
 use crate::companion_craft::CraftedCompanion;
+use crate::companion_squad::TacticalSquad;
 use crate::grapple_parkour::TraversalRig;
 use crate::leather_tailor::TailoredRig;
 use crate::monument_puzzle::MonumentPuzzle;
@@ -38,13 +44,18 @@ use crate::resource_nodes::AutoQuarry;
 use crate::salvage_blueprint::BlueprintTable;
 use crate::salvage_recycler::RecyclerUnit;
 use crate::salvage_scuba::DiveRig;
+use crate::scavenge_detector::MetalDetector;
+use crate::show_stunts::ShowmanCareer;
 use crate::sign_beacon::SignalBeacon;
+use crate::skill_tree::SurvivorPerks;
 use crate::storm_forge::StormForge;
+use crate::storm_weather_vane::StormRadar;
 use crate::tool_mastery::ForgeMastery;
 use crate::trap_crafting::FieldTrap;
 use crate::trap_defense::DefenseUnit;
 use crate::vehicle_craft::CustomVehicle;
 use crate::weather_gear::SurvivalSuit;
+use crate::world_events_gen::DynamicEncounter;
 use crate::art_culture::CultureLedger;
 use crate::banking::BankingSystem;
 use crate::base_automation::BaseCircuit;
@@ -231,6 +242,17 @@ pub struct UniverseSim {
     pub tailored_rigs: Vec<TailoredRig>,
     pub mount_harnesses: Vec<MountHarness>,
     pub field_traps: Vec<FieldTrap>,
+    pub perks: SurvivorPerks,
+    pub squad: TacticalSquad,
+    pub armory_locker: ArmoryLocker,
+    pub storm_radars: Vec<StormRadar>,
+    pub showman: ShowmanCareer,
+    pub jukebox: BunkerJukebox,
+    pub metal_detector: MetalDetector,
+    pub cartography: CartographyTable,
+    pub trophy_hall: TrophyHall,
+    pub seed_vault: SeedVault,
+    pub dynamic_encounters: Vec<DynamicEncounter>,
 }
 
 impl UniverseSim {
