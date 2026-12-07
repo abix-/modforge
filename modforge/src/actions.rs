@@ -196,9 +196,9 @@ impl Bindings {
                     }),
                 ),
                 (Key::Enter, Tapped(Respawn)),
-                (Key::Space, Tapped(Roll)),
-                // Space is the roll's, so the jump is C (Claude's key).
-                (Key::C, Tapped(Jump)),
+                // Standard FPS controls: Space jumps, C dodge-rolls.
+                (Key::Space, Tapped(Jump)),
+                (Key::C, Tapped(Roll)),
                 (Key::M, Tapped(Map)),
             ],
         }
