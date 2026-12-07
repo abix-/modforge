@@ -31,6 +31,75 @@ impl Behaviour {
     }
 }
 
+/// Sentience tier of any living actor (todo Creatures 1): cows, wildlife,
+/// boss creatures, humans, and aliens all share one DRY ActorDef and Needs loop,
+/// differentiated only by appearance, starting point, sentience, and intelligence.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, serde::Serialize, serde::Deserialize)]
+pub enum Sentience {
+    /// Prey and livestock (cows, deer): eat, drink, sleep, herd, flee danger.
+    Beast,
+    /// Predators and boss creatures (wolves, apex monsters): hunt, guard lairs,
+    /// coordinate packs, and at high intelligence open doors or hoard loot.
+    Apex,
+    /// Full sapient beings (humans, aliens, uplifted species): craft, build,
+    /// hold jobs, trade, research, vote, and wage war.
+    #[default]
+    Sapient,
+}
+
+/// Capabilities gated purely by `Sentience` and `intelligence` (0.0..=1.0).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Capability {
+    GrazeAndFlee,
+    HuntAndTerritory,
+    OpenDoors,
+    UseToolsAndCraft,
+    TradeAndJobs,
+    BuildBunkers,
+    ResearchTech,
+    VoteAndMarkets,
+}
+
+fn default_intelligence() -> f32 {
+    0.7
+}
+
+fn default_species() -> String {
+    "human".to_string()
+}
+
+/// Compositional mutation/ability primitives rolled onto emergent creatures and
+/// bosses (todo Creatures 2): none of these are scripted boss fights; they
+/// interact with universal physics, power, doors, fire, and AI rules.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+pub enum Mutation {
+    FireAura,
+    EmpPulse,
+    Burrower,
+    DoorBreaker,
+    PackCaller,
+    Regenerating,
+    LootHoarder,
+    RadioJammer,
+    Venomous,
+    ArmoredHide,
+}
+
+impl Mutation {
+    pub const ALL: [Mutation; 10] = [
+        Mutation::FireAura,
+        Mutation::EmpPulse,
+        Mutation::Burrower,
+        Mutation::DoorBreaker,
+        Mutation::PackCaller,
+        Mutation::Regenerating,
+        Mutation::LootHoarder,
+        Mutation::RadioJammer,
+        Mutation::Venomous,
+        Mutation::ArmoredHide,
+    ];
+}
+
 /// One kind of actor, as data. Read from a game's content (topside's
 /// content/actors.yaml), a def names only what it has: left out, it
 /// belongs to no faction, has no protection, and starts with nothing in
@@ -39,6 +108,18 @@ impl Behaviour {
 #[serde(deny_unknown_fields)]
 pub struct ActorDef {
     pub name: String,
+    /// Species name ("human", "cow", "wolf", "vakkex", ...).
+    #[serde(default = "default_species")]
+    pub species: String,
+    /// Optional explicit skin/coat colour tint (else rolled from seed).
+    #[serde(default)]
+    pub skin_colour: Option<Rgb>,
+    /// Sentience tier gating what actions the brain may pick.
+    #[serde(default)]
+    pub sentience: Sentience,
+    /// Normalized intelligence (0.0..=1.0) fine-tuning capability gates.
+    #[serde(default = "default_intelligence")]
+    pub intelligence: f32,
     /// A registered faction, or None for a neutral who belongs to no
     /// side (design.md).
     #[serde(default)]
@@ -62,11 +143,76 @@ pub struct ActorDef {
     /// many (a gunman's shells).
     #[serde(default)]
     pub carries: Vec<(String, u32)>,
+    /// Compositional mutations rolled from storms, deep strata, or evolution (Creatures 2).
+    #[serde(default)]
+    pub mutations: Vec<Mutation>,
 }
 
 impl ActorDef {
     pub fn health(&self) -> Health {
         Health::new(self.max_health)
+    }
+
+    /// DRY capability gate: returns whether this living creature's sentience
+    /// and intelligence allow `cap` (no per-species hardcoding).
+    pub fn can(&self, cap: Capability) -> bool {
+        let iq = self.intelligence.clamp(0.0, 1.0);
+        match cap {
+            Capability::GrazeAndFlee => true,
+            Capability::HuntAndTerritory => self.sentience >= Sentience::Apex || iq >= 0.4,
+            Capability::OpenDoors => {
+                self.sentience >= Sentience::Sapient
+                    || (self.sentience == Sentience::Apex && iq >= 0.55)
+                    || self.mutations.contains(&Mutation::DoorBreaker)
+            }
+            Capability::UseToolsAndCraft => self.sentience >= Sentience::Sapient && iq >= 0.35,
+            Capability::TradeAndJobs => self.sentience >= Sentience::Sapient && iq >= 0.45,
+            Capability::BuildBunkers => self.sentience >= Sentience::Sapient && iq >= 0.50,
+            Capability::ResearchTech => self.sentience >= Sentience::Sapient && iq >= 0.60,
+            Capability::VoteAndMarkets => self.sentience >= Sentience::Sapient && iq >= 0.55,
+        }
+    }
+
+    /// Compositionally generate a unique emergent boss creature from `seed` and
+    /// `icarus_heat` (0.0..=1.0) without any hardcoded boss scripts (Creatures 2).
+    pub fn generate_boss(seed: u64, icarus_heat: f32) -> Self {
+        use crate::roll::salted_index;
+        const EPITHETS: [&str; 8] = ["Ash", "Static", "Deep", "Hollow", "Iron", "Cinder", "Pale", "Rift"];
+        const FORMS: [&str; 6] = ["Stalker", "Hound", "Bull", "Burrower", "Warden", "Leviathan"];
+        let h = icarus_heat.clamp(0.0, 1.0);
+        let ep = EPITHETS[salted_index(seed, 1, EPITHETS.len() as u64) as usize];
+        let form = FORMS[salted_index(seed, 2, FORMS.len() as u64) as usize];
+        let mut_count = 1 + ((h * 3.0).round() as usize).min(3);
+        let mut mutations = Vec::with_capacity(mut_count);
+        for i in 0..mut_count {
+            let m = Mutation::ALL[salted_index(seed, 10 + i as u64, Mutation::ALL.len() as u64) as usize];
+            if !mutations.contains(&m) {
+                mutations.push(m);
+            }
+        }
+        let iq = (0.35 + h * 0.45).clamp(0.2, 0.9);
+        let hp = 180.0 + h * 420.0 + (salted_index(seed, 3, 120) as f32);
+        Self {
+            name: format!("{ep} {form}"),
+            species: form.to_lowercase(),
+            skin_colour: Some([
+                0.15 + (salted_index(seed, 4, 75) as f32) / 100.0,
+                0.15 + (salted_index(seed, 5, 75) as f32) / 100.0,
+                0.15 + (salted_index(seed, 6, 75) as f32) / 100.0,
+            ]),
+            sentience: Sentience::Apex,
+            intelligence: iq,
+            faction: None,
+            behaviour: Behaviour::Hunter,
+            max_health: hp,
+            protection: Protection::default(),
+            weapon: None,
+            weapon_layers: Vec::new(),
+            sight: 26.0 + h * 18.0,
+            reach: 2.2,
+            carries: Vec::new(),
+            mutations,
+        }
     }
 }
 
@@ -606,6 +752,10 @@ mod tests {
     fn raider() -> ActorDef {
         ActorDef {
             name: "raider".into(),
+            species: "human".into(),
+            skin_colour: None,
+            sentience: Sentience::Sapient,
+            intelligence: 0.7,
             faction: Some("raiders".into()),
             behaviour: Behaviour::Hunter,
             max_health: 80.0,
@@ -615,7 +765,34 @@ mod tests {
             sight: 20.0,
             reach: 1.5,
             carries: Vec::new(),
+            mutations: Vec::new(),
         }
+    }
+
+    #[test]
+    fn sentience_intelligence_and_generative_bosses_share_one_actor_model() {
+        let cow = ActorDef {
+            name: "cow".into(),
+            species: "cow".into(),
+            sentience: Sentience::Beast,
+            intelligence: 0.15,
+            ..raider()
+        };
+        assert!(cow.can(Capability::GrazeAndFlee));
+        assert!(!cow.can(Capability::OpenDoors));
+        assert!(!cow.can(Capability::TradeAndJobs));
+
+        let human = raider();
+        assert!(human.can(Capability::BuildBunkers));
+        assert!(human.can(Capability::VoteAndMarkets));
+
+        let boss_a = ActorDef::generate_boss(42, 0.85);
+        let boss_b = ActorDef::generate_boss(999, 0.85);
+        assert_ne!(boss_a.name, boss_b.name);
+        assert!(!boss_a.mutations.is_empty());
+        assert!(boss_a.can(Capability::HuntAndTerritory));
+        assert!(boss_a.can(Capability::OpenDoors), "high-heat apex boss can open doors");
+        assert!(!boss_a.can(Capability::VoteAndMarkets));
     }
 
     #[test]
