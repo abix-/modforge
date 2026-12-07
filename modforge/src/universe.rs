@@ -123,6 +123,16 @@ use crate::treaty_sanctions::SanctionsBoard;
 use crate::vehicle_sim::VehicleFleet;
 use crate::wanted::WantedWorld;
 use crate::weather_control::WeatherControlGrid;
+use crate::neighborhood_econ::NeighborhoodEconomy;
+use crate::weather_ecology::WeatherEcology;
+use crate::npc_vocation::VocationLedger;
+use crate::npc_memories_gossip::GossipNetwork;
+use crate::monument_puzzles_v2::MonumentCircuit;
+use crate::storm_composer::StackedStorm;
+use crate::show_production::ShowProduction;
+use crate::home_hazards::HomeHazardBoard;
+use crate::alien_challenges::AlienChallenge;
+use crate::tactical_siege::SiegeSquad;
 
 /// Summary emitted by one simulated day of the entire living universe.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -257,6 +267,16 @@ pub struct UniverseSim {
     pub dynamic_encounters: Vec<DynamicEncounter>,
     pub airdrop_auctions: Vec<AirdropAuction>,
     pub fish_tanks: Vec<FishTank>,
+    pub neighborhoods: NeighborhoodEconomy,
+    pub weather_ecology: WeatherEcology,
+    pub vocations: VocationLedger,
+    pub gossip_net: GossipNetwork,
+    pub monument_circuits: Vec<MonumentCircuit>,
+    pub last_stacked_storm: Option<StackedStorm>,
+    pub show_prod: ShowProduction,
+    pub home_hazards: HomeHazardBoard,
+    pub active_challenge: Option<AlienChallenge>,
+    pub active_sieges: Vec<SiegeSquad>,
 }
 
 impl UniverseSim {
@@ -296,6 +316,13 @@ impl UniverseSim {
             *self.economy.faction_credits.entry(owner).or_default() += tax;
         }
         self.stealth.cool_down(0.4);
+        self.neighborhoods.step_day(if storm_active { 0.4 } else { 0.0 });
+        self.weather_ecology.step_day(if storm_active { 0.8 } else { 0.25 }, 0.15);
+        self.gossip_net.spread_hop();
+        self.home_hazards.tick(24.0);
+        if storm_shifts > 0 {
+            self.last_stacked_storm = Some(StackedStorm::roll(seed, storm_shifts));
+        }
 
         // 4. Advance espionage sleeper agents & counter-intel sweeps.
         let day = self.factions.day + 1;
