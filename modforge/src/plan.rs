@@ -370,8 +370,10 @@ pub fn house_extras(def: &PlanDef, front: Vec2) -> (Vec3, Vec<(Vec3, Vec3)>, Vec
             let l = def.rows.get(r).copied().unwrap_or(3.0);
             let base = room_at(def, c, r);
             let switch = to3(base + Vec3::new(w / 2.0 - 0.35, 0.0, -l / 2.0 + 0.45), room.level);
-            let mut light = to3(base, room.level);
-            light.y += def.height - 0.15;
+            // ceiling light.glb already carries its ceiling lift (2.5 m) like
+            // light switch (1.2 m) and breaker box (1.2 m), so anchor it at
+            // floor level for its story.
+            let light = to3(base, room.level);
             (switch, light)
         })
         .collect();
