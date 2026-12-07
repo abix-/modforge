@@ -9,22 +9,30 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::black_market::BlackMarketExchange;
 use crate::bounty_board::LegalAndBountyBoard;
 use crate::chaos::{ChaosEvent, ChaosWorld};
 use crate::comms::RadioSpectrum;
 use crate::contract_sim::LaborBoard;
 use crate::court_drama::SocialGraph;
+use crate::cult_sim::CultNetwork;
+use crate::cyber_ops::CyberOpsGrid;
 use crate::diplomacy::DiplomacyBoard;
 use crate::economy::{DeliveryStatus, EconomyReport, EconomyWorld};
 use crate::ecosystem::EcosystemWorld;
 use crate::election_sim::ElectionBoard;
 use crate::expedition::ExpeditionBoard;
 use crate::faction::{DeterrenceEvent, FactionWorld};
+use crate::gambling::BettingExchange;
 use crate::gen_world::{KnowledgeLedger, RumorBoard, RumorKind};
+use crate::insurance::InsuranceBureau;
 use crate::language::FluencyLedger;
 use crate::logistics::InfrastructureWorld;
 use crate::market_events::MacroEconomy;
+use crate::medical_sim::MedicalSystem;
+use crate::mercenary::MercenaryBoard;
 use crate::prison::PrisonSystem;
+use crate::property::PropertyLedger;
 use crate::relics::Relic;
 use crate::reputation::ReputationBoard;
 use crate::smuggling::SmugglingNetwork;
@@ -77,6 +85,14 @@ pub struct UniverseSim {
     pub prison: PrisonSystem,
     pub elections: ElectionBoard,
     pub smuggling: SmugglingNetwork,
+    pub properties: PropertyLedger,
+    pub gambling: BettingExchange,
+    pub insurance: InsuranceBureau,
+    pub black_market: BlackMarketExchange,
+    pub cyber: CyberOpsGrid,
+    pub medical: MedicalSystem,
+    pub cults: CultNetwork,
+    pub mercenaries: MercenaryBoard,
 }
 
 impl UniverseSim {
@@ -141,6 +157,27 @@ impl UniverseSim {
         }
         for outcome in self.elections.step_day(&mut self.factions.governments) {
             self.chronicle.record(day, "politics", &[], outcome);
+        }
+        let (_, foreclosed) = self.properties.step_day(&mut self.economy.faction_credits);
+        for deed_id in foreclosed {
+            self.chronicle
+                .record(day, "foreclosure", &[], format!("Property deed #{deed_id} foreclosed."));
+        }
+        let _ = self.insurance.step_day(&mut self.economy.faction_credits);
+        let (_, mutinies) = self.mercenaries.step_day(&mut self.economy.faction_credits);
+        for mid in mutinies {
+            self.chronicle
+                .record(day, "mutiny", &[], format!("Unpaid mercenary contract #{mid} mutinied."));
+        }
+        let _ = self.cults.step_day();
+        for (item, seller, winner, price) in self.black_market.step_day() {
+            let p = price.max(0) as u32;
+            let w_bal = self.economy.faction_credits.entry(winner.clone()).or_default();
+            *w_bal = w_bal.saturating_sub(p);
+            let s_bal = self.economy.faction_credits.entry(seller).or_default();
+            *s_bal = s_bal.saturating_add(p);
+            self.chronicle
+                .record(day, "black_market", &[winner.as_str()], format!("{winner} won {item} at secret auction ({price} cr)."));
         }
 
         // 7. Advance symmetric living factions & generative Chaos.

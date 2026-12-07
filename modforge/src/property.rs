@@ -1,0 +1,189 @@
+//! Real Estate, Leases, Mortgages & Evictions (`property.rs`).
+//!
+//! Pure engine-agnostic property ledger (Guild 2 / GTA 6 style): any actor or
+//! faction can buy houses, storefronts, warehouses, or bunker annexes, lease
+//! them to NPC tenants for daily rent, take mortgages, or face foreclosure.
+
+use std::collections::BTreeMap;
+
+use serde::{Deserialize, Serialize};
+
+/// Category of ownable real estate.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum PropertyKind {
+    House,
+    Storefront,
+    Warehouse,
+    BunkerAnnex,
+    SafeHouse,
+}
+
+/// One ownable property deed.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct PropertyDeed {
+    pub id: u64,
+    pub name: String,
+    pub district: String,
+    pub kind: PropertyKind,
+    pub owner: String,
+    pub market_value: i64,
+    pub mortgage_remaining: i64,
+    pub daily_mortgage_due: i64,
+    pub missed_payments: u32,
+    pub tenant: Option<String>,
+    pub daily_rent: i64,
+    pub lender: Option<String>,
+}
+
+/// Complete real-estate ledger across all districts and factions.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct PropertyLedger {
+    pub next_id: u64,
+    pub deeds: BTreeMap<u64, PropertyDeed>,
+}
+
+impl PropertyLedger {
+    pub fn list_property(
+        &mut self,
+        name: impl Into<String>,
+        district: impl Into<String>,
+        kind: PropertyKind,
+        owner: impl Into<String>,
+        market_value: i64,
+    ) -> u64 {
+        self.next_id += 1;
+        let id = self.next_id;
+        self.deeds.insert(
+            id,
+            PropertyDeed {
+                id,
+                name: name.into(),
+                district: district.into(),
+                kind,
+                owner: owner.into(),
+                market_value: market_value.max(50),
+                mortgage_remaining: 0,
+                daily_mortgage_due: 0,
+                missed_payments: 0,
+                tenant: None,
+                daily_rent: 0,
+                lender: None,
+            },
+        );
+        id
+    }
+
+    pub fn buy_with_mortgage(
+        &mut self,
+        deed_id: u64,
+        buyer: impl Into<String>,
+        lender: impl Into<String>,
+        down_payment: i64,
+        days: u32,
+    ) -> bool {
+        let Some(deed) = self.deeds.get_mut(&deed_id) else {
+            return false;
+        };
+        let principal = (deed.market_value - down_payment.max(0)).max(0);
+        deed.owner = buyer.into();
+        deed.lender = if principal > 0 { Some(lender.into()) } else { None };
+        deed.mortgage_remaining = principal;
+        deed.daily_mortgage_due = if principal > 0 {
+            (principal / days.max(1) as i64).max(1)
+        } else {
+            0
+        };
+        deed.missed_payments = 0;
+        true
+    }
+
+    pub fn lease_to_tenant(&mut self, deed_id: u64, tenant: impl Into<String>, daily_rent: i64) -> bool {
+        let Some(deed) = self.deeds.get_mut(&deed_id) else {
+            return false;
+        };
+        deed.tenant = Some(tenant.into());
+        deed.daily_rent = daily_rent.max(1);
+        true
+    }
+
+    pub fn evict_tenant(&mut self, deed_id: u64) -> Option<String> {
+        let deed = self.deeds.get_mut(&deed_id)?;
+        deed.daily_rent = 0;
+        deed.tenant.take()
+    }
+
+    /// Collect daily rents and process mortgage payments against `credits`.
+    /// Returns `(rents_collected, foreclosed_deed_ids)`.
+    pub fn step_day(&mut self, credits: &mut BTreeMap<String, u32>) -> (u32, Vec<u64>) {
+        let mut total_rent = 0u32;
+        let mut foreclosed = Vec::new();
+
+        for deed in self.deeds.values_mut() {
+            if let Some(tenant) = &deed.tenant {
+                let rent = deed.daily_rent.max(0) as u32;
+                let t_bal = credits.entry(tenant.clone()).or_default();
+                let paid = (*t_bal).min(rent);
+                *t_bal -= paid;
+                *credits.entry(deed.owner.clone()).or_default() =
+                    credits.entry(deed.owner.clone()).or_default().saturating_add(paid);
+                total_rent = total_rent.saturating_add(paid);
+            }
+            if deed.mortgage_remaining > 0 {
+                let due = deed.daily_mortgage_due.min(deed.mortgage_remaining).max(0) as u32;
+                let bal = *credits.entry(deed.owner.clone()).or_default();
+                if bal >= due {
+                    *credits.entry(deed.owner.clone()).or_default() -= due;
+                    if let Some(lender) = &deed.lender {
+                        *credits.entry(lender.clone()).or_default() =
+                            credits.entry(lender.clone()).or_default().saturating_add(due);
+                    }
+                    deed.mortgage_remaining -= due as i64;
+                    deed.missed_payments = 0;
+                } else {
+                    deed.missed_payments += 1;
+                    if deed.missed_payments >= 3 {
+                        if let Some(lender) = deed.lender.take() {
+                            deed.owner = lender;
+                        }
+                        deed.mortgage_remaining = 0;
+                        deed.daily_mortgage_due = 0;
+                        deed.missed_payments = 0;
+                        foreclosed.push(deed.id);
+                    }
+                }
+            }
+        }
+        (total_rent, foreclosed)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn real_estate_leases_mortgages_and_foreclosure_work_dry() {
+        let mut ledger = PropertyLedger::default();
+        let shop = ledger.list_property("Main St Bakery", "town", PropertyKind::Storefront, "town", 1000);
+        let loft = ledger.list_property("Deadbeat Loft", "town", PropertyKind::House, "town", 500);
+
+        assert!(ledger.buy_with_mortgage(shop, "player", "town_bank", 200, 10));
+        assert!(ledger.lease_to_tenant(shop, "baker_npc", 120));
+        assert!(ledger.buy_with_mortgage(loft, "broke_npc", "town_bank", 0, 5));
+
+        let mut credits = BTreeMap::new();
+        credits.insert("baker_npc".into(), 1000);
+        credits.insert("player".into(), 0);
+        credits.insert("broke_npc".into(), 0);
+
+        let mut foreclosed_all = Vec::new();
+        for _ in 0..3 {
+            let (rent, fc) = ledger.step_day(&mut credits);
+            assert_eq!(rent, 120);
+            foreclosed_all.extend(fc);
+        }
+        assert!(credits["player"] > 0);
+        assert_eq!(foreclosed_all, vec![loft]);
+        assert_eq!(ledger.deeds[&loft].owner, "town_bank");
+    }
+}
