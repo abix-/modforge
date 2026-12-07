@@ -176,7 +176,74 @@ pub enum RobKind {
     Person,
 }
 
-/// One rob-able target (ATM, register, vault, alien terminal, or actor pocket)
+/// Dynamic supply-and-demand price tracker for any good in the shared economy.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct MarketBoard {
+    pub prices: BTreeMap<String, f32>,
+    pub daily_supply: BTreeMap<String, u32>,
+    pub daily_demand: BTreeMap<String, u32>,
+}
+
+impl MarketBoard {
+    pub fn price_of(&self, good: &str) -> f32 {
+        self.prices.get(good).copied().unwrap_or(10.0)
+    }
+
+    pub fn record_supply(&mut self, good: &str, qty: u32) {
+        *self.daily_supply.entry(good.to_string()).or_default() += qty;
+    }
+
+    pub fn record_demand(&mut self, good: &str, qty: u32) {
+        *self.daily_demand.entry(good.to_string()).or_default() += qty;
+    }
+
+    /// Recompute market prices from supply vs demand (shortages spike prices).
+    pub fn step_prices(&mut self) {
+        let mut keys = std::collections::BTreeSet::new();
+        keys.extend(self.daily_supply.keys().cloned());
+        keys.extend(self.daily_demand.keys().cloned());
+        for k in keys {
+            let sup = self.daily_supply.remove(&k).unwrap_or(0) as f32;
+            let dem = self.daily_demand.remove(&k).unwrap_or(0) as f32;
+            let cur = self.price_of(&k);
+            let ratio = ((dem + 1.0) / (sup + 1.0)).clamp(0.5, 2.0);
+            let next = (cur * (0.75 + 0.25 * ratio)).clamp(2.0, 500.0);
+            self.prices.insert(k, next);
+        }
+    }
+}
+
+/// Underground fence network for selling stolen/contraband goods (GTA / Guild 2).
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct FenceNetwork {
+    pub cut_fraction: f32,
+    pub total_fenced_credits: u32,
+}
+
+impl FenceNetwork {
+    /// Fence stolen goods; pays a contraband premium if `contraband_outlawed` is true.
+    pub fn fence_goods(&mut self, base_value: u32, contraband_outlawed: bool) -> u32 {
+        let cut = if self.cut_fraction <= 0.0 { 0.3 } else { self.cut_fraction.clamp(0.05, 0.7) };
+        let mult = if contraband_outlawed { 1.45 } else { 1.0 };
+        let payout = ((base_value as f32) * (1.0 - cut) * mult).round() as u32;
+        self.total_fenced_credits += payout;
+        payout
+    }
+}
+
+/// Active credit loan between two factions/banks (default triggers foreclosure/bounty).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Loan {
+    pub id: u64,
+    pub lender: String,
+    pub borrower: String,
+    pub balance: u32,
+    pub daily_interest: f32,
+    pub days_remaining: u32,
+    pub defaulted: bool,
+}
+
+/// Universal rob-able target (ATM, register, vault, alien terminal, or actor pocket)
 /// obeying ONE DRY lock/tool/alarm/evidence path for both players and NPCs.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct RobTarget {
@@ -270,6 +337,15 @@ pub struct EconomyWorld {
     /// Universal rob-able targets (ATMs, registers, vaults, alien terminals, people; GTA 1).
     #[serde(default)]
     pub rob_targets: Vec<RobTarget>,
+    /// Dynamic supply/demand prices across all goods (Block B).
+    #[serde(default)]
+    pub market: MarketBoard,
+    /// Underground fence network for stolen & contraband goods (Block B).
+    #[serde(default)]
+    pub fence: FenceNetwork,
+    /// Active faction/bank loans & debts (Block B).
+    #[serde(default)]
+    pub loans: Vec<Loan>,
 }
 
 impl EconomyWorld {
@@ -352,6 +428,47 @@ impl EconomyWorld {
             alarm_triggered,
             evidence_filed,
         })
+    }
+
+    /// Issue a loan from `lender` to `borrower` at `daily_interest` over `days`.
+    pub fn issue_loan(&mut self, lender: &str, borrower: &str, principal: u32, daily_interest: f32, days: u32) -> Option<u64> {
+        let lender_bal = self.faction_credits.entry(lender.to_string()).or_default();
+        if *lender_bal < principal {
+            return None;
+        }
+        *lender_bal -= principal;
+        *self.faction_credits.entry(borrower.to_string()).or_default() += principal;
+        let id = self.alloc_id();
+        self.loans.push(Loan {
+            id,
+            lender: lender.to_string(),
+            borrower: borrower.to_string(),
+            balance: principal,
+            daily_interest: daily_interest.clamp(0.0, 0.5),
+            days_remaining: days.max(1),
+            defaulted: false,
+        });
+        Some(id)
+    }
+
+    /// Accrue interest on active loans; overdue loans default and trigger enforcement.
+    pub fn step_loans(&mut self, factions: &mut crate::faction::FactionWorld) -> Vec<u64> {
+        let mut defaulted_ids = Vec::new();
+        for loan in &mut self.loans {
+            if loan.balance == 0 || loan.defaulted {
+                continue;
+            }
+            loan.balance = ((loan.balance as f32) * (1.0 + loan.daily_interest)).ceil() as u32;
+            if loan.days_remaining > 0 {
+                loan.days_remaining -= 1;
+            }
+            if loan.days_remaining == 0 && loan.balance > 0 {
+                loan.defaulted = true;
+                defaulted_ids.push(loan.id);
+                let _ = factions.enforce_law(&loan.lender, &loan.borrower, crate::faction::LawKind::PayRent);
+            }
+        }
+        defaulted_ids
     }
 
     /// Post a new contract (escort, sabotage, raid, delivery, campaign) on the market.

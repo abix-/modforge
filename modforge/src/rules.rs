@@ -21,10 +21,13 @@ pub enum Trigger {
     OnIgnited,
     OnArcSurge,
     OnSignalBlinded,
+    OnRobbery,
+    OnLawBroken,
+    OnNightfall,
 }
 
 impl Trigger {
-    pub const ALL: [Trigger; 10] = [
+    pub const ALL: [Trigger; 13] = [
         Trigger::OnHit,
         Trigger::OnDamaged,
         Trigger::OnDeath,
@@ -35,6 +38,9 @@ impl Trigger {
         Trigger::OnIgnited,
         Trigger::OnArcSurge,
         Trigger::OnSignalBlinded,
+        Trigger::OnRobbery,
+        Trigger::OnLawBroken,
+        Trigger::OnNightfall,
     ];
 }
 
@@ -114,6 +120,20 @@ impl RuleGraph {
             };
             rules.push(Rule { trigger, scope, effect });
         }
+        Self { rules }
+    }
+
+    /// Mutate this rule graph organically on storm/Chaos exposure (adds 1 new rule).
+    pub fn mutate(&mut self, seed: u64) {
+        if let Some(extra) = Self::generate(seed ^ (self.rules.len() as u64 + 1), 1).rules.pop() {
+            self.rules.push(extra);
+        }
+    }
+
+    /// Combine two rule graphs (e.g. actor lineage + socketed item rules).
+    pub fn combine(&self, other: &Self) -> Self {
+        let mut rules = self.rules.clone();
+        rules.extend(other.rules.iter().cloned());
         Self { rules }
     }
 

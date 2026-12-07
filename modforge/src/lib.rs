@@ -42,6 +42,7 @@ pub mod layout;
 pub mod tier;
 pub mod trash;
 pub mod fluid;
+pub mod gen_world;
 pub mod genome;
 pub mod grid;
 pub mod ground;

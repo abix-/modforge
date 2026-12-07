@@ -217,6 +217,13 @@ impl ChaosPhenomenon {
             _ => false,
         }
     }
+
+    /// Adapt to repeated counterplay: shifts weakness and mutates a new `RuleGraph` rule.
+    pub fn adapt_to_weakness(&mut self, seed: u64) {
+        let next = ChaosWeakness::ALL[salted_index(seed ^ self.id, 77, ChaosWeakness::ALL.len() as u64) as usize];
+        self.weakness = next;
+        self.rules.mutate(seed ^ self.id);
+    }
 }
 
 /// Concrete event emitted by generative Chaos affecting humans and aliens alike.
@@ -297,6 +304,27 @@ impl ChaosWorld {
         }
 
         events
+    }
+
+    /// Deliberately lure a synthesized Chaos phenomenon toward `target_faction`
+    /// (e.g. a rival bunker or alien studio facility) using a broadcast/power bait.
+    pub fn lure_toward(&mut self, phenomenon_id: u64, target_faction: &str, factions: &mut FactionWorld) -> Option<ChaosEvent> {
+        let phen = self.phenomena.iter().find(|p| p.id == phenomenon_id)?.clone();
+        let f = factions.factions.get_mut(target_faction)?;
+        if !f.alive {
+            return None;
+        }
+        let strength = 35.0 + self.pressure * 80.0;
+        f.strength = (f.strength - strength * 0.3).max(5.0);
+        let is_alien = f.is_alien;
+        self.total_incursions += 1;
+        Some(ChaosEvent::Incursion {
+            phenomenon_name: phen.name,
+            target_faction: target_faction.to_string(),
+            target_is_alien: is_alien,
+            strength,
+            target_damaged: true,
+        })
     }
 }
 

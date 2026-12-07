@@ -598,6 +598,12 @@ impl GeneratedStorm {
         }
     }
 
+    /// Pure sensory atmospheric tells (sky hue, sound, pressure) with zero spoilers
+    /// before a faction has survived or researched this storm signature.
+    pub fn atmospheric_tells(&self) -> String {
+        format!("{} sky; {} (barometer dropping)", self.sky_tell, self.sound_tell)
+    }
+
     /// Describe this storm for a faction that may or may not have researched its signature (Storm Gen 2).
     pub fn describe(&self, known: bool) -> String {
         if !known {

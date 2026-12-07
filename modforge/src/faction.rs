@@ -714,6 +714,9 @@ pub struct FactionWorld {
     /// Active diplomatic treaties between factions (todo Factions 3).
     #[serde(default)]
     pub treaties: Vec<Treaty>,
+    /// Active trade embargoes `(imposer, target)` blocking legal trade routes.
+    #[serde(default)]
+    pub embargoes: Vec<(String, String)>,
     /// Active trade routes exchanging resources between factions.
     #[serde(default)]
     pub trade_routes: Vec<TradeRoute>,
@@ -873,10 +876,27 @@ impl FactionWorld {
         base + allies
     }
 
+    /// Impose a trade embargo blocking legal trade routes between `imposer` and `target`.
+    pub fn impose_embargo(&mut self, imposer: &str, target: &str) {
+        let pair = (imposer.to_string(), target.to_string());
+        if !self.embargoes.contains(&pair) {
+            self.embargoes.push(pair);
+        }
+    }
+
+    pub fn is_embargoed(&self, a: &str, b: &str) -> bool {
+        self.embargoes
+            .iter()
+            .any(|(x, y)| (x == a && y == b) || (x == b && y == a))
+    }
+
     /// Run daily resource exchanges across all active trade routes between living factions.
     pub fn step_trade(&mut self) {
         let routes = self.trade_routes.clone();
         for r in routes {
+            if self.is_embargoed(&r.from, &r.to) {
+                continue;
+            }
             let can_from = self.factions.get(&r.from).is_some_and(|f| f.alive && f.resource_count(&r.sends) >= r.qty);
             let can_to = self.factions.get(&r.to).is_some_and(|f| f.alive && f.resource_count(&r.receives) >= r.qty);
             if can_from && can_to {

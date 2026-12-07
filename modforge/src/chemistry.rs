@@ -66,7 +66,43 @@ pub enum Reaction {
     ToxicDamage { dmg: f32 },
 }
 
+/// Physical state of matter derived from temperature & properties (Block C).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum MatterState {
+    Solid,
+    Liquid,
+    Gas,
+    Plasma,
+}
+
 impl MatterProps {
+    pub fn state(&self) -> MatterState {
+        if self.temperature_c >= 900.0 {
+            MatterState::Plasma
+        } else if self.temperature_c >= 100.0 && self.wetness > 0.2 {
+            MatterState::Gas
+        } else if self.wetness >= 0.6 {
+            MatterState::Liquid
+        } else {
+            MatterState::Solid
+        }
+    }
+
+    /// Conduct heat, toxicity, and oxygen between two adjacent rooms/entities
+    /// (universal DRY physics: a fire or gas leak in Room A spreads to Room B).
+    pub fn conduct_between(a: &mut Self, b: &mut Self, rate: f32) {
+        let k = rate.clamp(0.0, 0.5);
+        let dt = (a.temperature_c - b.temperature_c) * k * (0.2 + (a.conductivity + b.conductivity) * 0.4);
+        a.temperature_c -= dt;
+        b.temperature_c += dt;
+        let dtox = (a.toxicity - b.toxicity) * k;
+        a.toxicity = (a.toxicity - dtox).clamp(0.0, 1.0);
+        b.toxicity = (b.toxicity + dtox).clamp(0.0, 1.0);
+        let do2 = (a.oxygen - b.oxygen) * k;
+        a.oxygen = (a.oxygen - do2).clamp(0.0, 1.0);
+        b.oxygen = (b.oxygen + do2).clamp(0.0, 1.0);
+    }
+
     pub fn flesh() -> Self {
         Self { conductivity: 0.35, flammability: 0.35, ..Self::default() }
     }

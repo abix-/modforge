@@ -177,6 +177,12 @@ pub struct BunkerComplex {
     /// Energy harvested from electrical/EMP storms stored in CapacitorBanks (kWh).
     #[serde(default)]
     pub stored_energy_kwh: f32,
+    /// Per-room live chemistry (`MatterProps`) for subterranean fire/oxygen/smoke conduction (Block D).
+    #[serde(default)]
+    pub room_matter: BTreeMap<RoomCoord, crate::chemistry::MatterProps>,
+    /// Secret smuggling tunnel destinations bypassing surface storms & embargoes (Block D).
+    #[serde(default)]
+    pub smuggling_links: Vec<String>,
 }
 
 impl Default for BunkerComplex {
@@ -207,6 +213,8 @@ impl BunkerComplex {
             tunnels: Vec::new(),
             dark_mode: false,
             stored_energy_kwh: 0.0,
+            room_matter: BTreeMap::new(),
+            smuggling_links: Vec::new(),
         }
     }
 
@@ -441,6 +449,41 @@ impl BunkerComplex {
                 attacker_strength: attack_strength,
                 defense_rating: defense,
                 loot_share: 0.0,
+            }
+        }
+    }
+
+    /// Connect a secret subterranean smuggling tunnel to `target_society`
+    /// (bypasses trade embargoes and surface storms).
+    pub fn connect_smuggling_tunnel(&mut self, target_society: impl Into<String>) {
+        let s = target_society.into();
+        if !self.smuggling_links.contains(&s) {
+            self.smuggling_links.push(s);
+        }
+    }
+
+    /// Step universal `MatterProps` chemistry across all subterranean rooms,
+    /// conducting heat, smoke/toxicity, and oxygen between adjacent rooms.
+    pub fn step_room_chemistry(&mut self, dt: f32) {
+        let coords: Vec<RoomCoord> = self.rooms.keys().copied().collect();
+        let sealed = self.life_support(30.0).airlock_sealed;
+        for &c in &coords {
+            let m = self.room_matter.entry(c).or_default();
+            let _ = m.tick(dt, sealed);
+        }
+        for i in 0..coords.len() {
+            for j in (i + 1)..coords.len() {
+                let a = coords[i];
+                let b = coords[j];
+                let adj = (a.depth == b.depth && (a.x - b.x).abs() + (a.z - b.z).abs() == 1)
+                    || (a.x == b.x && a.z == b.z && a.depth.abs_diff(b.depth) == 1);
+                if adj {
+                    let mut ma = self.room_matter.get(&a).copied().unwrap_or_default();
+                    let mut mb = self.room_matter.get(&b).copied().unwrap_or_default();
+                    crate::chemistry::MatterProps::conduct_between(&mut ma, &mut mb, 0.2);
+                    self.room_matter.insert(a, ma);
+                    self.room_matter.insert(b, mb);
+                }
             }
         }
     }
