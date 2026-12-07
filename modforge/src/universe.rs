@@ -14,14 +14,25 @@ use crate::alchemy::ChemLab;
 use crate::alchemy_brew::AlchemyMastery;
 use crate::ammo_bench::AmmoPress;
 use crate::bunker_decor::CozyRoom;
+use crate::bunker_foundry::AlloyFoundry;
 use crate::bunker_hydro::HydroBed;
+use crate::bunker_kitchen::FeastBuffs;
 use crate::bunker_logistics::LogisticsNetwork;
+use crate::bunker_medbay::MedBay;
+use crate::bunker_printer::NanoPrinter;
+use crate::bunker_radio_net::RadioTower;
+use crate::bunker_reactor::PowerGenerator;
+use crate::bunker_storage::SmartVault;
+use crate::bunker_vending::VendingKiosk;
 use crate::bunker_water::WaterPurifier;
 use crate::bunker_workshop::AutoAssembler;
 use crate::camp_blueprint::CampNetwork;
 use crate::caravan_trade::HaulRig;
 use crate::companion_craft::CraftedCompanion;
+use crate::grapple_parkour::TraversalRig;
+use crate::leather_tailor::TailoredRig;
 use crate::monument_puzzle::MonumentPuzzle;
+use crate::pet_mount_craft::MountHarness;
 use crate::raid_breach::BreachSkill;
 use crate::resource_nodes::AutoQuarry;
 use crate::salvage_blueprint::BlueprintTable;
@@ -30,6 +41,7 @@ use crate::salvage_scuba::DiveRig;
 use crate::sign_beacon::SignalBeacon;
 use crate::storm_forge::StormForge;
 use crate::tool_mastery::ForgeMastery;
+use crate::trap_crafting::FieldTrap;
 use crate::trap_defense::DefenseUnit;
 use crate::vehicle_craft::CustomVehicle;
 use crate::weather_gear::SurvivalSuit;
@@ -207,6 +219,18 @@ pub struct UniverseSim {
     pub dive_rig: DiveRig,
     pub beacons: Vec<SignalBeacon>,
     pub survival_suit: SurvivalSuit,
+    pub foundry: AlloyFoundry,
+    pub feast_buffs: FeastBuffs,
+    pub medbay: MedBay,
+    pub printers: Vec<NanoPrinter>,
+    pub radio_towers: Vec<RadioTower>,
+    pub generators: Vec<PowerGenerator>,
+    pub vaults: Vec<SmartVault>,
+    pub vending: Vec<VendingKiosk>,
+    pub traversal_rig: TraversalRig,
+    pub tailored_rigs: Vec<TailoredRig>,
+    pub mount_harnesses: Vec<MountHarness>,
+    pub field_traps: Vec<FieldTrap>,
 }
 
 impl UniverseSim {
