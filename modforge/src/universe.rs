@@ -12,11 +12,17 @@ use serde::{Deserialize, Serialize};
 use crate::agriculture::FarmGrid;
 use crate::alchemy::ChemLab;
 use crate::alchemy_brew::AlchemyMastery;
+use crate::bunker_decor::CozyRoom;
 use crate::bunker_hydro::HydroBed;
+use crate::bunker_logistics::LogisticsNetwork;
 use crate::caravan_trade::HaulRig;
+use crate::companion_craft::CraftedCompanion;
+use crate::resource_nodes::AutoQuarry;
 use crate::salvage_blueprint::BlueprintTable;
+use crate::storm_forge::StormForge;
 use crate::tool_mastery::ForgeMastery;
 use crate::trap_defense::DefenseUnit;
+use crate::vehicle_craft::CustomVehicle;
 use crate::art_culture::CultureLedger;
 use crate::banking::BankingSystem;
 use crate::base_automation::BaseCircuit;
@@ -175,6 +181,12 @@ pub struct UniverseSim {
     pub defenses: Vec<DefenseUnit>,
     pub hydro_beds: Vec<HydroBed>,
     pub haul_rigs: Vec<HaulRig>,
+    pub quarries: Vec<AutoQuarry>,
+    pub logistics: LogisticsNetwork,
+    pub custom_vehicles: Vec<CustomVehicle>,
+    pub crafted_companions: Vec<CraftedCompanion>,
+    pub cozy_room: CozyRoom,
+    pub storm_forge: StormForge,
 }
 
 impl UniverseSim {
