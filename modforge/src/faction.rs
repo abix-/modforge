@@ -203,12 +203,31 @@ pub struct FactionState {
     pub wall_breached: bool,
     #[serde(default)]
     pub goal: Option<FactionGoal>,
+    /// Living garrison fighters drawing conserved food, water, ammo, and power (Emergence 4).
+    #[serde(default = "default_garrison")]
+    pub garrison: u32,
+    /// 0.2..=1.0 combat readiness derived from conserved supply upkeep (Emergence 4).
+    #[serde(default = "default_readiness")]
+    pub readiness: f32,
     pub stockpile: BTreeMap<String, u32>,
     pub businesses: Vec<Business>,
 }
 
+fn default_garrison() -> u32 {
+    4
+}
+
+fn default_readiness() -> f32 {
+    1.0
+}
+
 impl FactionState {
     pub fn new(name: impl Into<String>, is_player: bool, is_alien: bool) -> Self {
+        let mut stockpile = BTreeMap::new();
+        let garrison = if is_alien { 12 } else { 4 };
+        stockpile.insert("food".to_string(), garrison * 4);
+        stockpile.insert("water".to_string(), garrison * 4);
+        stockpile.insert("ammo".to_string(), garrison * 3);
         Self {
             name: name.into(),
             is_player,
@@ -221,7 +240,9 @@ impl FactionState {
             show_awareness: if is_alien { 1.0 } else { 0.0 },
             wall_breached: is_alien,
             goal: Some(if is_alien { FactionGoal::ServeAliens } else { FactionGoal::ExpandIndustry }),
-            stockpile: BTreeMap::new(),
+            garrison,
+            readiness: 1.0,
+            stockpile,
             businesses: Vec::new(),
         }
     }
@@ -232,6 +253,26 @@ impl FactionState {
 
     pub fn resource_count(&self, name: &str) -> u32 {
         self.stockpile.get(name).copied().unwrap_or(0)
+    }
+
+    /// Consume daily conserved supplies (`food`, `water`, `ammo`) for the living
+    /// garrison (Emergence 4). Starving or out-of-ammo factions drop readiness.
+    pub fn consume_garrison_upkeep(&mut self) -> f32 {
+        let need = self.garrison.max(1);
+        let mut met = 0.0f32;
+        for good in ["food", "water", "ammo"] {
+            let slot = self.stockpile.entry(good.to_string()).or_default();
+            let take = (*slot).min(need);
+            *slot -= take;
+            met += (take as f32) / (need as f32);
+        }
+        self.readiness = (0.2 + (met / 3.0) * 0.8).clamp(0.2, 1.0);
+        self.readiness
+    }
+
+    /// Real combat power scaled by conserved supply readiness (Emergence 4).
+    pub fn effective_combat_power(&self) -> f32 {
+        self.strength * self.readiness
     }
 
     /// Recompute strength from buildings, tech, and rare resources (same formula for everyone).
@@ -412,10 +453,21 @@ impl FactionWorld {
         self.sign_treaty(helper, target, TreatyKind::Alliance)
     }
 
+    /// Credit a completed physical delivery into a faction's conserved stockpile (Emergence 4).
+    pub fn supply_from_delivery(&mut self, faction: &str, good: &str, qty: u32) -> bool {
+        if let Some(f) = self.factions.get_mut(faction) {
+            if f.alive {
+                f.add_resource(good, qty);
+                return true;
+            }
+        }
+        false
+    }
+
     /// Launch a bunker assault from `attacker` against `defender` (todo Bunker 2).
     pub fn assault_bunker(&mut self, attacker: &str, defender: &str, defender_bunker: &mut crate::bunker::BunkerComplex) -> Option<DeterrenceEvent> {
-        let atk_str = self.factions.get(attacker).filter(|f| f.alive)?.strength;
-        let def_str = self.factions.get(defender).filter(|f| f.alive)?.strength;
+        let atk_str = self.factions.get(attacker).filter(|f| f.alive)?.effective_combat_power();
+        let def_str = self.factions.get(defender).filter(|f| f.alive)?.effective_combat_power();
         let outcome = defender_bunker.resolve_assault(attacker, atk_str, def_str);
         let mut looted = 0u32;
         if outcome.breached {
@@ -491,6 +543,7 @@ impl FactionWorld {
                     }
                 }
             }
+            f.consume_garrison_upkeep();
             f.recompute_strength();
         }
 
@@ -703,5 +756,19 @@ mod tests {
         let life_b = world.report_crime("alien_network", "player", LawKind::LifeSacred);
         assert!(life_b > robot_b * 10);
         assert_eq!(world.bounty_on("alien_network", "player"), robot_b + life_b);
+
+        // Emergence 4: conserved garrison upkeep starves unsupplied factions and drops combat power
+        let mut starved = FactionState::new("cut_off", false, false);
+        starved.stockpile.clear();
+        let full_power = starved.effective_combat_power();
+        let r = starved.consume_garrison_upkeep();
+        assert!(r < 0.3, "empty stockpiles drop readiness to minimum: {r}");
+        assert!(starved.effective_combat_power() < full_power * 0.5);
+        world.add_faction(starved);
+        assert!(world.supply_from_delivery("cut_off", "food", 20));
+        assert!(world.supply_from_delivery("cut_off", "water", 20));
+        assert!(world.supply_from_delivery("cut_off", "ammo", 20));
+        let restored = world.factions.get_mut("cut_off").unwrap().consume_garrison_upkeep();
+        assert!(restored > 0.95, "deliveries restore conserved readiness: {restored}");
     }
 }

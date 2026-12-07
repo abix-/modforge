@@ -7,7 +7,9 @@
 //! this tick, it returns the actions to push. An NPC and the player
 //! are then the same thing with a different hand on the queue.
 
+use crate::chemistry::MatterProps;
 use crate::combat::{Health, Protection};
+use crate::rules::{Rule, RuleGraph};
 use crate::structure::Rgb;
 
 /// How far from home an actor ranges when left alone (the brain's
@@ -171,6 +173,62 @@ impl Mutation {
     }
 }
 
+/// Organic history and evolution carried by any living actor across episodes
+/// (Emergence 3): ordinary actors accumulate kills, storm survivals, scars,
+/// stolen gear, and evolved `RuleGraph` rules, organically becoming named
+/// threats through real simulation history.
+#[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct Lineage {
+    pub kills: u32,
+    pub storm_exposures: u32,
+    pub scars: Vec<String>,
+    pub stolen_items: Vec<String>,
+    pub evolved_rules: RuleGraph,
+    #[serde(default = "MatterProps::flesh")]
+    pub matter: MatterProps,
+}
+
+impl Lineage {
+    /// Record a kill; every 3rd kill scars the actor and organically evolves a new rule.
+    pub fn record_kill(&mut self, victim: &str, seed: u64) -> Option<Rule> {
+        self.kills += 1;
+        if self.kills % 3 == 0 {
+            self.scars.push(format!("slayer_of_{victim}"));
+            let next = RuleGraph::generate(seed ^ (self.kills as u64 * 0x517C), 1)
+                .rules
+                .pop()?;
+            self.evolved_rules.rules.push(next.clone());
+            return Some(next);
+        }
+        None
+    }
+
+    /// Record surviving a storm; every 2nd exposure hardens conductivity/flammability and evolves a rule.
+    pub fn record_storm_survival(&mut self, seed: u64) -> Option<Rule> {
+        self.storm_exposures += 1;
+        self.matter.flammability = (self.matter.flammability - 0.08).max(0.0);
+        if self.storm_exposures % 2 == 0 {
+            self.scars.push(format!("storm_marked_{}", self.storm_exposures));
+            let next = RuleGraph::generate(seed ^ (self.storm_exposures as u64 * 0x9E37), 1)
+                .rules
+                .pop()?;
+            self.evolved_rules.rules.push(next.clone());
+            return Some(next);
+        }
+        None
+    }
+
+    /// Record gear stolen from another faction or corpse.
+    pub fn record_theft(&mut self, item: &str) {
+        self.stolen_items.push(item.to_string());
+    }
+
+    /// True once real world history has elevated this actor into a legendary figure.
+    pub fn is_legendary(&self) -> bool {
+        self.kills >= 3 || self.storm_exposures >= 2 || !self.evolved_rules.rules.is_empty()
+    }
+}
+
 /// Risk-and-reward summary derived from an actor's rarity and stacked traits.
 #[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct TraitReward {
@@ -232,6 +290,12 @@ pub struct ActorDef {
     /// Autonomous goal this creature pursues in the world.
     #[serde(default)]
     pub creature_goal: Option<CreatureGoal>,
+    /// Composable `Trigger -> Scope -> Effect` rules carried by this actor (Emergence 2).
+    #[serde(default)]
+    pub rules: RuleGraph,
+    /// Persistent history & organic evolution across episodes (Emergence 3).
+    #[serde(default)]
+    pub lineage: Lineage,
 }
 
 impl ActorDef {
@@ -300,6 +364,8 @@ impl ActorDef {
             mutations,
             rarity: Rarity::Apex,
             creature_goal: Some(CreatureGoal::ALL[salted_index(seed, 7, CreatureGoal::ALL.len() as u64) as usize]),
+            rules: RuleGraph::generate(seed ^ 0xB055, 2),
+            lineage: Lineage::default(),
         }
     }
 
@@ -321,6 +387,7 @@ impl ActorDef {
         out.max_health = (self.max_health * rarity.hp_mult() * trait_hp_bonus).round();
         if rarity != Rarity::Normal {
             out.name = format!("{:?} {}", rarity, self.name);
+            out.rules = RuleGraph::generate(seed ^ 0xA11E, (count.max(1)).min(3));
             out.creature_goal = Some(if out.mutations.contains(&Mutation::EmpPulse) || out.mutations.contains(&Mutation::StormBorn) {
                 CreatureGoal::SeekPower
             } else if out.mutations.contains(&Mutation::LootHoarder) || out.mutations.contains(&Mutation::DoorBreaker) {
@@ -902,6 +969,8 @@ mod tests {
             mutations: Vec::new(),
             rarity: Rarity::Normal,
             creature_goal: None,
+            rules: RuleGraph::default(),
+            lineage: Lineage::default(),
         }
     }
 
@@ -1078,5 +1147,25 @@ mod tests {
     fn guards_keep_close_and_hunters_range() {
         assert!(Behaviour::Guard.home_radius() < Behaviour::Hunter.home_radius());
         assert_eq!(raider().behaviour, Behaviour::Hunter);
+    }
+
+    #[test]
+    fn lineage_organically_evolves_rules_and_scars_from_survival_history() {
+        let mut lin = Lineage::default();
+        assert!(!lin.is_legendary());
+        assert!(lin.record_kill("raider", 11).is_none());
+        assert!(lin.record_kill("wolf", 11).is_none());
+        let evolved = lin.record_kill("warden", 11);
+        assert!(evolved.is_some(), "3rd kill organically evolves a composable rule");
+        assert!(lin.is_legendary());
+        assert!(lin.scars.iter().any(|s| s == "slayer_of_warden"));
+
+        let base_flam = lin.matter.flammability;
+        assert!(lin.record_storm_survival(22).is_none());
+        assert!(lin.record_storm_survival(22).is_some(), "2nd storm survival evolves another rule");
+        assert!(lin.matter.flammability < base_flam);
+        assert_eq!(lin.evolved_rules.rules.len(), 2);
+        lin.record_theft("plasma_cell");
+        assert_eq!(lin.stolen_items.len(), 1);
     }
 }
