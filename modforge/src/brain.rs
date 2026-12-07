@@ -869,7 +869,10 @@ pub fn knows_better(t: &mut Think, _: &Target) -> bool {
 /// one of the spots they can reach without a search, within the home
 /// radius, off their map when any such spot is.
 pub fn enter_wander(t: &mut Think, _: &Target) -> Option<Target> {
-    if !t.roll.chance(100) {
+    // Active daytime town life: stroll, visit neighbors/shops, and patrol
+    // ~55% of idle thinks (instead of standing frozen 90% of the time).
+    let chance = if t.p.night { 120 } else { 550 };
+    if !t.roll.chance(chance) {
         return Some(Target::None);
     }
     let centre = t.p.home.unwrap_or(t.p.position);

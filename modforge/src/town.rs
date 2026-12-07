@@ -701,18 +701,74 @@ impl Town {
             .collect()
     }
 
+    /// Whether `p` falls inside the paved corridor of any street (plus `pad` m).
+    fn on_any_street(&self, p: Vec2, pad: f32) -> bool {
+        self.streets.iter().any(|s| {
+            let ab = s.to - s.from;
+            let len_sq = ab.length_squared();
+            if len_sq < 1e-6 {
+                return false;
+            }
+            let t = ((p - s.from).dot(ab) / len_sq).clamp(0.0, 1.0);
+            let nearest = s.from + ab * t;
+            p.distance(nearest) < s.width / 2.0 + pad
+        })
+    }
+
+    /// Streetlights along every street, set back onto the curb with their
+    /// inward unit vector pointing back over the road, skipping intersections.
+    pub fn streetlights_oriented(&self, apart: f32) -> Vec<(Vec2, Vec2)> {
+        let mut out = Vec::new();
+        for s in &self.streets {
+            let length = s.from.distance(s.to);
+            let along = (s.to - s.from).normalize_or_zero();
+            if along == Vec2::ZERO {
+                continue;
+            }
+            let outward = along.perp();
+            let curb = outward * (s.width / 2.0 + 0.65);
+            let inward = -outward;
+            let count = (length / apart) as u32;
+            for k in 0..=count {
+                let d = (k as f32 * apart).min(length);
+                let pos = s.from + along * d + curb;
+                if !self.on_any_street(pos, 0.25) {
+                    out.push((pos, inward));
+                }
+            }
+        }
+        out
+    }
+
+    /// Fire hydrants along every street, set back on the curb a short step
+    /// along the sidewalk from streetlight posts, skipping intersections.
+    pub fn hydrants(&self, apart: f32) -> Vec<(Vec2, Vec2)> {
+        let mut out = Vec::new();
+        for s in &self.streets {
+            let length = s.from.distance(s.to);
+            let along = (s.to - s.from).normalize_or_zero();
+            if along == Vec2::ZERO {
+                continue;
+            }
+            let outward = along.perp();
+            let curb = outward * (s.width / 2.0 + 0.75);
+            let inward = -outward;
+            let count = (length / apart) as u32;
+            for k in 0..=count {
+                let d = (k as f32 * apart + 2.2).min(length);
+                let pos = s.from + along * d + curb;
+                if !self.on_any_street(pos, 0.25) {
+                    out.push((pos, inward));
+                }
+            }
+        }
+        out
+    }
+
     /// Where the streetlights stand (topside-town "Everything works"):
     /// along every street, at its edge, one each `apart` metres.
     pub fn streetlights(&self, apart: f32) -> Vec<Vec2> {
-        self.streets
-            .iter()
-            .flat_map(|s| {
-                let length = s.from.distance(s.to);
-                let along = (s.to - s.from).normalize_or_zero();
-                let edge = along.perp() * (s.width / 2.0);
-                (0..=(length / apart) as u32).map(move |k| s.from + along * (k as f32 * apart) + edge)
-            })
-            .collect()
+        self.streetlights_oriented(apart).into_iter().map(|(p, _)| p).collect()
     }
 
     /// Where the substation stands: the town's south east corner, until it
