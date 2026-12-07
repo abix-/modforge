@@ -10,9 +10,11 @@
 use serde::{Deserialize, Serialize};
 
 use crate::agriculture::FarmGrid;
+use crate::airdrop_auction::AirdropAuction;
 use crate::alchemy::ChemLab;
 use crate::alchemy_brew::AlchemyMastery;
 use crate::ammo_bench::AmmoPress;
+use crate::bunker_aquarium::FishTank;
 use crate::bunker_armory::ArmoryLocker;
 use crate::bunker_cartography::CartographyTable;
 use crate::bunker_decor::CozyRoom;
@@ -253,6 +255,8 @@ pub struct UniverseSim {
     pub trophy_hall: TrophyHall,
     pub seed_vault: SeedVault,
     pub dynamic_encounters: Vec<DynamicEncounter>,
+    pub airdrop_auctions: Vec<AirdropAuction>,
+    pub fish_tanks: Vec<FishTank>,
 }
 
 impl UniverseSim {
