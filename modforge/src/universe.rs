@@ -27,6 +27,7 @@ use crate::society::{EspionageNetwork, MediaNetwork, UndergroundWorld, WorldChro
 use crate::stealth::StealthLedger;
 use crate::territory::TerritoryBoard;
 use crate::vehicle_sim::VehicleFleet;
+use crate::wanted::WantedWorld;
 
 /// Summary emitted by one simulated day of the entire living universe.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -65,6 +66,7 @@ pub struct UniverseSim {
     pub social: SocialGraph,
     pub stealth: StealthLedger,
     pub territory: TerritoryBoard,
+    pub wanted: WantedWorld,
 }
 
 impl UniverseSim {

@@ -136,6 +136,7 @@ pub mod universe;
 pub mod unknown;
 pub mod upgrade;
 pub mod vehicle_sim;
+pub mod wanted;
 pub mod valid;
 pub mod vanilla;
 pub mod vehicle;
