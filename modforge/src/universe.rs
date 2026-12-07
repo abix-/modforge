@@ -126,6 +126,7 @@ use crate::weather_control::WeatherControlGrid;
 use crate::neighborhood_econ::NeighborhoodEconomy;
 use crate::weather_ecology::WeatherEcology;
 use crate::npc_vocation::VocationLedger;
+use crate::npc_finances::NpcFinanceLedger;
 use crate::npc_memories_gossip::GossipNetwork;
 use crate::monument_puzzles_v2::MonumentCircuit;
 use crate::storm_composer::StackedStorm;
@@ -277,6 +278,7 @@ pub struct UniverseSim {
     pub home_hazards: HomeHazardBoard,
     pub active_challenge: Option<AlienChallenge>,
     pub active_sieges: Vec<SiegeSquad>,
+    pub npc_finances: NpcFinanceLedger,
 }
 
 impl UniverseSim {
@@ -320,6 +322,7 @@ impl UniverseSim {
         self.weather_ecology.step_day(if storm_active { 0.8 } else { 0.25 }, 0.15);
         self.gossip_net.spread_hop();
         self.home_hazards.tick(24.0);
+        self.npc_finances.step_day(&mut self.properties, &mut self.banks, seed, self.factions.day + 1);
         if storm_shifts > 0 {
             self.last_stacked_storm = Some(StackedStorm::roll(seed, storm_shifts));
         }

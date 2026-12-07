@@ -1,0 +1,397 @@
+//! Autonomous NPC personal finances, bills, pleasure, loans & repossession (`npc_finances.rs`).
+//!
+//! Pure engine-agnostic simulation applied symmetrically to every human and
+//! alien NPC: each actor earns wages/trades, incurs daily rent/mortgage, food,
+//! water, utility, TV, and pleasure expenses, and exercises free will based on
+//! their personality (work hard, trade, splurge on leisure, take out bank loans,
+//! or stay home slacking while debt compounds until possessions are repossessed
+//! and their deed is foreclosed).
+
+use std::collections::BTreeMap;
+
+use serde::{Deserialize, Serialize};
+
+use crate::banking::BankingSystem;
+use crate::property::PropertyLedger;
+
+/// One physical possession an NPC owns that can be bought, sold, or repossessed.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Possession {
+    pub item: String,
+    pub value: i64,
+}
+
+/// Emergent socio-economic status derived organically from an NPC's finances,
+/// housing, and choices. Zero hardcoded classes; any NPC can fall or climb.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum SocialStatus {
+    Thriving,
+    Housed,
+    Indebted,
+    Homeless,
+    Criminal,
+}
+
+/// Autonomous daily financial decision made by one NPC.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum FinanceChoice {
+    WorkAndPay,
+    SplurgePleasure,
+    TakeBankLoan,
+    StayHomeSlack,
+    Repossessed,
+    BegOrScavenge,
+    CommitCrime,
+    BoughtHome,
+}
+
+/// Complete personal finance state for one living NPC (human or alien).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct NpcFinanceAccount {
+    pub actor_id: u64,
+    pub bank_branch: String,
+    pub deed_id: Option<u64>,
+    pub cash: i64,
+    pub loan_debt: i64,
+    pub daily_wage: i64,
+    pub daily_food_cost: i64,
+    pub daily_water_cost: i64,
+    pub pleasure: f32,
+    /// `0.0` = chronic slacker who stays home letting debt pile up; `1.0` = diligent worker.
+    pub work_ethic: f32,
+    /// `0.0` = turns to crime quickly when broke/homeless; `1.0` = strictly law-abiding.
+    #[serde(default = "default_law_abiding")]
+    pub law_abiding: f32,
+    #[serde(default = "default_status")]
+    pub status: SocialStatus,
+    pub delinquent_days: u32,
+    pub possessions: Vec<Possession>,
+    pub last_choice: FinanceChoice,
+}
+
+fn default_law_abiding() -> f32 {
+    0.65
+}
+
+fn default_status() -> SocialStatus {
+    SocialStatus::Housed
+}
+
+/// Summary of one simulated day across all NPC household finances.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct FinanceDayReport {
+    pub total_npcs: usize,
+    pub total_debt: i64,
+    pub loans_taken: u32,
+    pub slackers: u32,
+    pub splurges: u32,
+    pub possessions_repossessed: u32,
+    pub foreclosures: u32,
+    pub homeless_count: u32,
+    pub criminal_count: u32,
+    pub crimes_committed: u32,
+    pub housed_recoveries: u32,
+    pub avg_pleasure: f32,
+}
+
+/// Town- and alien-wide personal finance ledger.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct NpcFinanceLedger {
+    pub accounts: BTreeMap<u64, NpcFinanceAccount>,
+    pub last_report: FinanceDayReport,
+}
+
+impl NpcFinanceLedger {
+    /// Enroll an NPC into the personal finance simulation with starting cash,
+    /// deed link, possessions, and personality-driven work ethic.
+    #[allow(clippy::too_many_arguments)]
+    pub fn enroll(
+        &mut self,
+        actor_id: u64,
+        bank_branch: impl Into<String>,
+        deed_id: Option<u64>,
+        starting_cash: i64,
+        daily_wage: i64,
+        work_ethic: f32,
+        possessions: Vec<Possession>,
+    ) {
+        self.accounts.insert(
+            actor_id,
+            NpcFinanceAccount {
+                actor_id,
+                bank_branch: bank_branch.into(),
+                deed_id,
+                cash: starting_cash,
+                loan_debt: 0,
+                daily_wage: daily_wage.max(10),
+                daily_food_cost: 12,
+                daily_water_cost: 5,
+                pleasure: 70.0,
+                work_ethic: work_ethic.clamp(0.05, 1.0),
+                law_abiding: (0.25 + work_ethic * 0.70).clamp(0.05, 0.98),
+                status: if deed_id.is_some() { SocialStatus::Housed } else { SocialStatus::Homeless },
+                delinquent_days: 0,
+                possessions,
+                last_choice: FinanceChoice::WorkAndPay,
+            },
+        );
+    }
+
+    /// Voluntarily take a loan from the NPC's bank branch.
+    pub fn take_loan(&mut self, actor_id: u64, amount: i64, banks: &mut BankingSystem) -> bool {
+        let Some(acc) = self.accounts.get_mut(&actor_id) else {
+            return false;
+        };
+        if amount <= 0 {
+            return false;
+        }
+        if let Some(branch) = banks.branches.get_mut(&acc.bank_branch) {
+            if branch.insolvent || (branch.vault_cash as i64) < amount {
+                return false;
+            }
+            branch.vault_cash = branch.vault_cash.saturating_sub(amount as u32);
+        }
+        acc.cash += amount;
+        acc.loan_debt += amount;
+        acc.last_choice = FinanceChoice::TakeBankLoan;
+        true
+    }
+
+    /// Run one full day of autonomous NPC finances:
+    /// earn wages (or stay home slacking), pay rent/mortgage/utility/TV/food/water/pleasure,
+    /// take loans when short, compound interest, and repossess possessions or
+    /// foreclose homes when unpaid debt piles up.
+    pub fn step_day(
+        &mut self,
+        properties: &mut PropertyLedger,
+        banks: &mut BankingSystem,
+        seed: u64,
+        day: u32,
+    ) -> FinanceDayReport {
+        let mut rep = FinanceDayReport {
+            total_npcs: self.accounts.len(),
+            ..Default::default()
+        };
+        let mut pleasure_sum = 0.0f32;
+        let ids: Vec<u64> = self.accounts.keys().copied().collect();
+
+        for id in ids {
+            let h = crate::ground::tile_hash(seed ^ 0xF1A4_CE01, (id as i32, day as i32), 0xB111);
+            let roll_01 = ((h & 0xFFFF) as f32) / 65535.0;
+
+            let (bank_branch, deed_id, work_ethic, daily_wage, food_water, low_pleasure) = {
+                let acc = &self.accounts[&id];
+                (
+                    acc.bank_branch.clone(),
+                    acc.deed_id,
+                    acc.work_ethic,
+                    acc.daily_wage,
+                    acc.daily_food_cost + acc.daily_water_cost,
+                    acc.pleasure < 45.0,
+                )
+            };
+
+            let housing_bills = deed_id.map_or(15, |did| properties.daily_bills_due(did).max(12));
+            let total_bills = housing_bills + food_water;
+
+            // 1. Free-will choice: diligent NPCs go to work; low work_ethic NPCs may
+            //    stay home slacking and let bills/loans pile up.
+            let slacked = roll_01 > work_ethic;
+            if slacked {
+                if let Some(acc) = self.accounts.get_mut(&id) {
+                    acc.pleasure = (acc.pleasure + 10.0).min(100.0);
+                    acc.last_choice = FinanceChoice::StayHomeSlack;
+                }
+                rep.slackers += 1;
+            } else if let Some(acc) = self.accounts.get_mut(&id) {
+                acc.cash += daily_wage;
+                acc.pleasure = (acc.pleasure - 12.0).max(0.0);
+                acc.last_choice = FinanceChoice::WorkAndPay;
+            }
+
+            // 2. Pleasure / leisure spending (diner, bar, hobby, TV).
+            if low_pleasure
+                && let Some(acc) = self.accounts.get_mut(&id)
+                && acc.cash >= 18
+            {
+                acc.cash -= 18;
+                acc.pleasure = (acc.pleasure + 30.0).min(100.0);
+                acc.last_choice = FinanceChoice::SplurgePleasure;
+                rep.splurges += 1;
+            }
+
+            // 3. Compound daily loan interest (4% daily on delinquent/revolving debt).
+            if let Some(acc) = self.accounts.get_mut(&id)
+                && acc.loan_debt > 0
+            {
+                acc.loan_debt += ((acc.loan_debt as f32) * 0.04).ceil() as i64;
+            }
+
+            // 4. Pay daily rent, utility, TV, food & water bills; if short, try taking a bank loan.
+            let shortfall = {
+                let acc = &self.accounts[&id];
+                (total_bills - acc.cash).max(0)
+            };
+            if shortfall > 0 {
+                let loan_amt = (shortfall + total_bills).max(60);
+                if self.take_loan(id, loan_amt, banks) {
+                    rep.loans_taken += 1;
+                }
+            }
+
+            let acc = self.accounts.get_mut(&id).unwrap();
+            if acc.cash >= total_bills {
+                acc.cash -= total_bills;
+                // Pay down loan when flush with cash.
+                if acc.loan_debt > 0 && acc.cash > total_bills * 2 {
+                    let repay = (acc.cash - total_bills * 2).min(acc.loan_debt);
+                    acc.cash -= repay;
+                    acc.loan_debt -= repay;
+                    if let Some(branch) = banks.branches.get_mut(&bank_branch) {
+                        branch.vault_cash = branch.vault_cash.saturating_add(repay as u32);
+                    }
+                }
+                if acc.loan_debt == 0 {
+                    acc.delinquent_days = 0;
+                } else {
+                    acc.delinquent_days = acc.delinquent_days.saturating_add(1);
+                }
+            } else {
+                // Missed bills -> add unpaid balance to debt and increment delinquency.
+                acc.loan_debt += total_bills - acc.cash;
+                acc.cash = 0;
+                acc.delinquent_days = acc.delinquent_days.saturating_add(1);
+            }
+
+            // 5. Repossession & foreclosure when debt piles up past 4 delinquent days!
+            if acc.delinquent_days >= 4 && acc.loan_debt > 0 {
+                if let Some(seized) = acc.possessions.pop() {
+                    acc.loan_debt = (acc.loan_debt - seized.value).max(0);
+                    if let Some(branch) = banks.branches.get_mut(&bank_branch) {
+                        branch.vault_cash = branch.vault_cash.saturating_add(seized.value as u32);
+                    }
+                    acc.last_choice = FinanceChoice::Repossessed;
+                    rep.possessions_repossessed += 1;
+                } else if let Some(did) = deed_id
+                    && let Some(deed) = properties.deeds.get_mut(&did)
+                {
+                    // No possessions left -> bank forecloses the house and lists it for sale!
+                    deed.owner = bank_branch.clone();
+                    deed.for_sale = true;
+                    deed.tenant = None;
+                    acc.deed_id = None;
+                    acc.loan_debt = 0;
+                    acc.delinquent_days = 0;
+                    acc.status = SocialStatus::Homeless;
+                    acc.last_choice = FinanceChoice::Repossessed;
+                    rep.foreclosures += 1;
+                }
+            }
+
+            // 6. Emergent homelessness, desperation crime, and upward mobility!
+            if acc.deed_id.is_none() {
+                // Can they afford to buy back into a cheap `for_sale` property?
+                let affordable_deed = properties
+                    .deeds
+                    .values()
+                    .filter(|d| d.for_sale && acc.cash >= d.market_value / 5)
+                    .min_by_key(|d| d.market_value)
+                    .map(|d| (d.id, d.market_value));
+                if let Some((did, val)) = affordable_deed {
+                    let down = val / 5;
+                    if properties.buy_with_mortgage(did, format!("resident_{id}"), bank_branch.clone(), down, 90) {
+                        acc.cash -= down;
+                        acc.deed_id = Some(did);
+                        acc.status = SocialStatus::Housed;
+                        acc.last_choice = FinanceChoice::BoughtHome;
+                        rep.housed_recoveries += 1;
+                    }
+                } else if acc.cash < food_water {
+                    // Broke and homeless: law-abiding NPCs beg/scavenge, desperate
+                    // low-law-abiding NPCs organically turn to crime.
+                    if roll_01 > acc.law_abiding {
+                        acc.cash += 35 + ((h >> 16) % 55) as i64;
+                        acc.status = SocialStatus::Criminal;
+                        acc.last_choice = FinanceChoice::CommitCrime;
+                        rep.crimes_committed += 1;
+                    } else {
+                        acc.cash += 8 + ((h >> 16) % 12) as i64;
+                        acc.status = SocialStatus::Homeless;
+                        acc.last_choice = FinanceChoice::BegOrScavenge;
+                    }
+                } else if acc.status != SocialStatus::Criminal {
+                    acc.status = SocialStatus::Homeless;
+                }
+            } else if acc.loan_debt > 0 {
+                acc.status = SocialStatus::Indebted;
+            } else if acc.cash >= 500 {
+                acc.status = SocialStatus::Thriving;
+            } else {
+                acc.status = SocialStatus::Housed;
+            }
+
+            match acc.status {
+                SocialStatus::Homeless => rep.homeless_count += 1,
+                SocialStatus::Criminal => rep.criminal_count += 1,
+                _ => {}
+            }
+            rep.total_debt += acc.loan_debt;
+            pleasure_sum += acc.pleasure;
+        }
+
+        if rep.total_npcs > 0 {
+            rep.avg_pleasure = pleasure_sum / rep.total_npcs as f32;
+        }
+        self.last_report = rep.clone();
+        rep
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::property::{ParcelBounds, PropertyKind};
+
+    #[test]
+    fn slacker_npc_accumulates_loans_and_loses_possessions_then_home() {
+        let mut props = PropertyLedger::default();
+        let mut banks = BankingSystem::default();
+        banks.open_branch("First Suburb Bank", "townspeople", 100_000, 0.002);
+        let deed = props.register_parcel(
+            "Lot #1 Residence",
+            "neighborhood_t1",
+            PropertyKind::House,
+            "resident_1",
+            ParcelBounds { min_x: 0.0, min_z: 0.0, max_x: 20.0, max_z: 30.0 },
+            2,
+            false,
+        );
+        let mut fin = NpcFinanceLedger::default();
+        fin.enroll(
+            1,
+            "First Suburb Bank",
+            Some(deed),
+            10,
+            50,
+            0.05, // slacker who stays home
+            vec![
+                Possession { item: "tv".into(), value: 80 },
+                Possession { item: "couch".into(), value: 60 },
+            ],
+        );
+        let mut saw_repo = false;
+        let mut saw_foreclosure = false;
+        for d in 1..=14 {
+            let r = fin.step_day(&mut props, &mut banks, 42, d);
+            if r.possessions_repossessed > 0 {
+                saw_repo = true;
+            }
+            if r.foreclosures > 0 {
+                saw_foreclosure = true;
+            }
+        }
+        assert!(saw_repo, "delinquent slacker should have possessions repossessed");
+        assert!(saw_foreclosure, "unpaid debt after losing possessions should foreclose home");
+        assert!(props.deeds[&deed].for_sale, "foreclosed home should be listed for sale");
+    }
+}
