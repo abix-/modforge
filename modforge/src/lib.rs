@@ -100,6 +100,7 @@ pub mod learn;
 pub mod log;
 pub mod logistics;
 pub mod loot;
+pub mod loot_juice;
 pub mod main_thread_queue;
 pub mod map;
 pub mod market_events;
@@ -120,6 +121,7 @@ pub mod npc_schedule;
 pub mod ops;
 #[cfg(windows)]
 pub mod overlay;
+pub mod parry_block;
 pub mod path;
 pub mod patterns;
 pub mod persona;
