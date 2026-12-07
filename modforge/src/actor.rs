@@ -68,6 +68,61 @@ fn default_species() -> String {
     "human".to_string()
 }
 
+/// Diablo-2-style rarity tier applicable to ANY living actor (cow, wolf, raider,
+/// alien drone, or emergent boss): more stacked traits = higher difficulty AND
+/// higher rewards.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, serde::Serialize, serde::Deserialize)]
+pub enum Rarity {
+    #[default]
+    Normal,
+    Champion,
+    Unique,
+    Apex,
+}
+
+impl Rarity {
+    pub fn trait_count(self, icarus_heat: f32) -> usize {
+        let extra = usize::from(icarus_heat >= 0.75);
+        match self {
+            Rarity::Normal => 0,
+            Rarity::Champion => 1,
+            Rarity::Unique => 2 + extra,
+            Rarity::Apex => 3 + extra,
+        }
+    }
+
+    pub fn hp_mult(self) -> f32 {
+        match self {
+            Rarity::Normal => 1.0,
+            Rarity::Champion => 1.6,
+            Rarity::Unique => 2.5,
+            Rarity::Apex => 4.0,
+        }
+    }
+}
+
+/// Autonomous goal pursued by a Unique/Apex creature (never just standing idle).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub enum CreatureGoal {
+    GuardLair,
+    HuntPrey,
+    RaidStockpile,
+    SeekPower,
+    LeadPack,
+    RoamTheWall,
+}
+
+impl CreatureGoal {
+    pub const ALL: [CreatureGoal; 6] = [
+        CreatureGoal::GuardLair,
+        CreatureGoal::HuntPrey,
+        CreatureGoal::RaidStockpile,
+        CreatureGoal::SeekPower,
+        CreatureGoal::LeadPack,
+        CreatureGoal::RoamTheWall,
+    ];
+}
+
 /// Compositional mutation/ability primitives rolled onto emergent creatures and
 /// bosses (todo Creatures 2): none of these are scripted boss fights; they
 /// interact with universal physics, power, doors, fire, and AI rules.
@@ -83,10 +138,13 @@ pub enum Mutation {
     RadioJammer,
     Venomous,
     ArmoredHide,
+    ExtraFast,
+    Teleporter,
+    StormBorn,
 }
 
 impl Mutation {
-    pub const ALL: [Mutation; 10] = [
+    pub const ALL: [Mutation; 13] = [
         Mutation::FireAura,
         Mutation::EmpPulse,
         Mutation::Burrower,
@@ -97,7 +155,29 @@ impl Mutation {
         Mutation::RadioJammer,
         Mutation::Venomous,
         Mutation::ArmoredHide,
+        Mutation::ExtraFast,
+        Mutation::Teleporter,
+        Mutation::StormBorn,
     ];
+
+    /// Difficulty weight of this trait (scales reward tier & rare drop odds).
+    pub fn difficulty_rating(self) -> f32 {
+        match self {
+            Mutation::ExtraFast | Mutation::Venomous | Mutation::ArmoredHide => 1.0,
+            Mutation::FireAura | Mutation::PackCaller | Mutation::Regenerating | Mutation::LootHoarder => 1.4,
+            Mutation::EmpPulse | Mutation::Burrower | Mutation::DoorBreaker | Mutation::RadioJammer | Mutation::StormBorn => 1.8,
+            Mutation::Teleporter => 2.0,
+        }
+    }
+}
+
+/// Risk-and-reward summary derived from an actor's rarity and stacked traits.
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct TraitReward {
+    pub difficulty_score: f32,
+    pub loot_tier_bonus: u32,
+    pub guaranteed_socketables: u32,
+    pub x_tier_bonus_odds: f32,
 }
 
 /// One kind of actor, as data. Read from a game's content (topside's
@@ -146,6 +226,12 @@ pub struct ActorDef {
     /// Compositional mutations rolled from storms, deep strata, or evolution (Creatures 2).
     #[serde(default)]
     pub mutations: Vec<Mutation>,
+    /// Diablo-2-style rarity tier (Normal, Champion, Unique, Apex).
+    #[serde(default)]
+    pub rarity: Rarity,
+    /// Autonomous goal this creature pursues in the world.
+    #[serde(default)]
+    pub creature_goal: Option<CreatureGoal>,
 }
 
 impl ActorDef {
@@ -212,6 +298,54 @@ impl ActorDef {
             reach: 2.2,
             carries: Vec::new(),
             mutations,
+            rarity: Rarity::Apex,
+            creature_goal: Some(CreatureGoal::ALL[salted_index(seed, 7, CreatureGoal::ALL.len() as u64) as usize]),
+        }
+    }
+
+    /// Promote ANY existing `ActorDef` (cow, wolf, raider, alien drone, etc.) into
+    /// a Diablo-2-style Champion/Unique/Apex variant with stacked traits and an
+    /// autonomous `CreatureGoal`. More traits = harder fight AND richer rewards.
+    pub fn roll_unique(&self, rarity: Rarity, seed: u64, icarus_heat: f32) -> Self {
+        use crate::roll::salted_index;
+        let mut out = self.clone();
+        out.rarity = rarity;
+        let count = rarity.trait_count(icarus_heat);
+        for i in 0..count {
+            let m = Mutation::ALL[salted_index(seed, 50 + i as u64, Mutation::ALL.len() as u64) as usize];
+            if !out.mutations.contains(&m) {
+                out.mutations.push(m);
+            }
+        }
+        let trait_hp_bonus = 1.0 + (out.mutations.len() as f32) * 0.25;
+        out.max_health = (self.max_health * rarity.hp_mult() * trait_hp_bonus).round();
+        if rarity != Rarity::Normal {
+            out.name = format!("{:?} {}", rarity, self.name);
+            out.creature_goal = Some(if out.mutations.contains(&Mutation::EmpPulse) || out.mutations.contains(&Mutation::StormBorn) {
+                CreatureGoal::SeekPower
+            } else if out.mutations.contains(&Mutation::LootHoarder) || out.mutations.contains(&Mutation::DoorBreaker) {
+                CreatureGoal::RaidStockpile
+            } else if out.mutations.contains(&Mutation::PackCaller) {
+                CreatureGoal::LeadPack
+            } else {
+                CreatureGoal::ALL[salted_index(seed, 77, CreatureGoal::ALL.len() as u64) as usize]
+            });
+        }
+        out
+    }
+
+    /// Compute difficulty score and scaled loot rewards from rarity and stacked traits.
+    pub fn trait_rewards(&self) -> TraitReward {
+        let mut score: f32 = self.mutations.iter().map(|m| m.difficulty_rating()).sum();
+        if self.rarity == Rarity::Apex {
+            score += 2.0;
+        }
+        let hoarder = u32::from(self.mutations.contains(&Mutation::LootHoarder));
+        TraitReward {
+            difficulty_score: score,
+            loot_tier_bonus: ((score / 1.5).floor() as u32).min(4) + hoarder,
+            guaranteed_socketables: (self.mutations.len() as u32 / 2) + hoarder,
+            x_tier_bonus_odds: (score * 0.08).clamp(0.0, 0.75),
         }
     }
 }
@@ -766,6 +900,8 @@ mod tests {
             reach: 1.5,
             carries: Vec::new(),
             mutations: Vec::new(),
+            rarity: Rarity::Normal,
+            creature_goal: None,
         }
     }
 
@@ -793,6 +929,15 @@ mod tests {
         assert!(boss_a.can(Capability::HuntAndTerritory));
         assert!(boss_a.can(Capability::OpenDoors), "high-heat apex boss can open doors");
         assert!(!boss_a.can(Capability::VoteAndMarkets));
+
+        // Diablo-2-style generic rarity rolling on ANY actor: more traits = harder & richer
+        let champ = cow.roll_unique(Rarity::Champion, 10, 0.2);
+        let apex = cow.roll_unique(Rarity::Apex, 10, 0.9);
+        assert!(apex.mutations.len() > champ.mutations.len());
+        assert!(apex.max_health > champ.max_health);
+        assert!(apex.trait_rewards().loot_tier_bonus >= champ.trait_rewards().loot_tier_bonus);
+        assert!(apex.trait_rewards().difficulty_score > champ.trait_rewards().difficulty_score);
+        assert!(apex.creature_goal.is_some());
     }
 
     #[test]
