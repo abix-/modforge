@@ -12,17 +12,27 @@ use serde::{Deserialize, Serialize};
 use crate::agriculture::FarmGrid;
 use crate::alchemy::ChemLab;
 use crate::alchemy_brew::AlchemyMastery;
+use crate::ammo_bench::AmmoPress;
 use crate::bunker_decor::CozyRoom;
 use crate::bunker_hydro::HydroBed;
 use crate::bunker_logistics::LogisticsNetwork;
+use crate::bunker_water::WaterPurifier;
+use crate::bunker_workshop::AutoAssembler;
+use crate::camp_blueprint::CampNetwork;
 use crate::caravan_trade::HaulRig;
 use crate::companion_craft::CraftedCompanion;
+use crate::monument_puzzle::MonumentPuzzle;
+use crate::raid_breach::BreachSkill;
 use crate::resource_nodes::AutoQuarry;
 use crate::salvage_blueprint::BlueprintTable;
+use crate::salvage_recycler::RecyclerUnit;
+use crate::salvage_scuba::DiveRig;
+use crate::sign_beacon::SignalBeacon;
 use crate::storm_forge::StormForge;
 use crate::tool_mastery::ForgeMastery;
 use crate::trap_defense::DefenseUnit;
 use crate::vehicle_craft::CustomVehicle;
+use crate::weather_gear::SurvivalSuit;
 use crate::art_culture::CultureLedger;
 use crate::banking::BankingSystem;
 use crate::base_automation::BaseCircuit;
@@ -187,6 +197,16 @@ pub struct UniverseSim {
     pub crafted_companions: Vec<CraftedCompanion>,
     pub cozy_room: CozyRoom,
     pub storm_forge: StormForge,
+    pub ammo_press: AmmoPress,
+    pub water_purifiers: Vec<WaterPurifier>,
+    pub assemblers: Vec<AutoAssembler>,
+    pub camps: CampNetwork,
+    pub monument_puzzles: Vec<MonumentPuzzle>,
+    pub breach_skill: BreachSkill,
+    pub recyclers: Vec<RecyclerUnit>,
+    pub dive_rig: DiveRig,
+    pub beacons: Vec<SignalBeacon>,
+    pub survival_suit: SurvivalSuit,
 }
 
 impl UniverseSim {
