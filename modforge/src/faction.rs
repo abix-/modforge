@@ -6,7 +6,9 @@
 //! `relation(a, b)`; what changes a relation (kills, trade, raids)
 //! lands with the acts.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
+
+use serde::{Deserialize, Serialize};
 
 /// Return the first destination with capacity and an anchor within
 /// reach of the arrival.
@@ -136,6 +138,227 @@ impl FactionRegistry {
     }
 }
 
+// ---------------------------------------------------------------------------
+// Factions 1..2: symmetric living bunkers, businesses, rare resources,
+// rival wall-breaks, and overwhelming alien deterrence
+// ---------------------------------------------------------------------------
+
+/// A business run by any faction (player bunker, rival bunker, or alien).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Business {
+    pub name: String,
+    pub produces: String,
+    pub rate_per_day: u32,
+    pub trades_for: String,
+}
+
+/// A scarce rare resource node that drives competition, trade, and conflict.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ResourceNode {
+    pub id: u64,
+    pub resource: String,
+    pub at: [f32; 2],
+    pub owner: Option<String>,
+    pub yield_per_day: u32,
+    pub contested_by: Vec<String>,
+}
+
+/// Symmetric live state for every faction in the universe (player, rival
+/// human bunkers, and alien factions all obey the exact same rules).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct FactionState {
+    pub name: String,
+    pub is_player: bool,
+    pub is_alien: bool,
+    pub alive: bool,
+    pub buildings: u32,
+    pub tech_level: u32,
+    pub research_progress: f32,
+    /// Industrial & military strength (built up through buildings, tech, resources).
+    pub strength: f32,
+    /// 0.0..=1.0: how close this faction is to uncovering the alien TV show.
+    pub show_awareness: f32,
+    /// True once this faction has literally breached the set wall.
+    pub wall_breached: bool,
+    pub stockpile: BTreeMap<String, u32>,
+    pub businesses: Vec<Business>,
+}
+
+impl FactionState {
+    pub fn new(name: impl Into<String>, is_player: bool, is_alien: bool) -> Self {
+        Self {
+            name: name.into(),
+            is_player,
+            is_alien,
+            alive: true,
+            buildings: 1,
+            tech_level: if is_alien { 5 } else { 1 },
+            research_progress: 0.0,
+            strength: if is_alien { 100.0 } else { 10.0 },
+            show_awareness: if is_alien { 1.0 } else { 0.0 },
+            wall_breached: is_alien,
+            stockpile: BTreeMap::new(),
+            businesses: Vec::new(),
+        }
+    }
+
+    pub fn add_resource(&mut self, name: &str, amount: u32) {
+        *self.stockpile.entry(name.to_string()).or_default() += amount;
+    }
+
+    pub fn resource_count(&self, name: &str) -> u32 {
+        self.stockpile.get(name).copied().unwrap_or(0)
+    }
+
+    /// Recompute strength from buildings, tech, and rare resources (same formula for everyone).
+    pub fn recompute_strength(&mut self) {
+        let rare: u32 = self.stockpile.values().sum();
+        let base = if self.is_alien { 60.0 } else { 5.0 };
+        self.strength = base
+            + self.buildings as f32 * 4.0
+            + self.tech_level as f32 * 12.0
+            + (rare as f32).sqrt() * 2.0;
+    }
+}
+
+/// Consequence of a faction growing too loud or breaching the wall too early.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub enum DeterrenceEvent {
+    RivalBreachedWall { faction: String },
+    OverwhelmingStrike { target: String, attacker_strength: f32, defender_strength: f32, wiped_out: bool },
+    ResourceContested { node_id: u64, resource: String, challenger: String, holder: Option<String> },
+}
+
+/// Symmetric multi-faction strategic layer: rival bunkers and alien factions
+/// build, research, run businesses, trade, contest rare resources, breach the
+/// wall, and face overwhelming alien deterrence under the same rules as the player.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct FactionWorld {
+    pub day: u32,
+    pub factions: BTreeMap<String, FactionState>,
+    pub nodes: Vec<ResourceNode>,
+    /// Strength an alien security strike brings to bear against an early breach.
+    pub alien_strike_force: f32,
+}
+
+impl FactionWorld {
+    pub fn add_faction(&mut self, state: FactionState) {
+        self.factions.insert(state.name.clone(), state);
+    }
+
+    /// Advance one simulated day for every living faction (player + rivals + aliens).
+    pub fn step_day(&mut self, seed: u64) -> Vec<DeterrenceEvent> {
+        self.day += 1;
+        let mut events = Vec::new();
+        let names: Vec<String> = self.factions.keys().cloned().collect();
+
+        // 1. Harvest owned rare resource nodes & run businesses.
+        for node in &self.nodes {
+            if let Some(ref owner) = node.owner
+                && let Some(f) = self.factions.get_mut(owner)
+                && f.alive
+            {
+                f.add_resource(&node.resource, node.yield_per_day);
+            }
+        }
+        for name in &names {
+            let Some(f) = self.factions.get_mut(name) else { continue };
+            if !f.alive {
+                continue;
+            }
+            let outputs: Vec<(String, u32)> = f.businesses.iter().map(|b| (b.produces.clone(), b.rate_per_day)).collect();
+            for (item, qty) in outputs {
+                f.add_resource(&item, qty);
+            }
+            // Autonomous growth for non-player factions (human bunkers AND aliens).
+            if !f.is_player {
+                f.research_progress += 0.25 + (f.buildings as f32 * 0.05);
+                if f.research_progress >= 1.0 {
+                    f.research_progress -= 1.0;
+                    f.tech_level += 1;
+                }
+                if f.stockpile.values().sum::<u32>() >= 10 {
+                    f.buildings += 1;
+                }
+                if !f.is_alien {
+                    // Rival bunkers can uncover the show too (todo Factions 2).
+                    f.show_awareness = (f.show_awareness + 0.04 * f.tech_level as f32).min(1.0);
+                    if f.show_awareness >= 1.0 && !f.wall_breached {
+                        f.wall_breached = true;
+                        events.push(DeterrenceEvent::RivalBreachedWall { faction: f.name.clone() });
+                    }
+                }
+            }
+            f.recompute_strength();
+        }
+
+        // 2. Rare-resource competition: strong factions claim unowned or weaker nodes.
+        let mut sorted_by_strength: Vec<(String, f32)> = self
+            .factions
+            .values()
+            .filter(|f| f.alive && !f.is_player)
+            .map(|f| (f.name.clone(), f.strength))
+            .collect();
+        sorted_by_strength.sort_by(|a, b| b.1.total_cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+
+        for node in &mut self.nodes {
+            let holder_strength = node
+                .owner
+                .as_ref()
+                .and_then(|o| self.factions.get(o))
+                .filter(|f| f.alive)
+                .map_or(0.0, |f| f.strength);
+            let pick = crate::roll::salted_index(seed ^ self.day as u64, node.id, sorted_by_strength.len().max(1) as u64) as usize;
+            if let Some((challenger, c_strength)) = sorted_by_strength.get(pick)
+                && node.owner.as_deref() != Some(challenger.as_str())
+                && *c_strength > holder_strength * 1.15
+            {
+                let prev = node.owner.clone();
+                if !node.contested_by.contains(challenger) {
+                    node.contested_by.push(challenger.clone());
+                }
+                node.owner = Some(challenger.clone());
+                events.push(DeterrenceEvent::ResourceContested {
+                    node_id: node.id,
+                    resource: node.resource.clone(),
+                    challenger: challenger.clone(),
+                    holder: prev,
+                });
+            }
+        }
+
+        // 3. Overwhelming alien deterrence against premature wall breaches or reckless noise.
+        events.extend(self.check_deterrence());
+        events
+    }
+
+    /// Any human faction (player or rival) that breaches the wall or draws
+    /// alien security attention before matching `alien_strike_force` suffers
+    /// an overwhelming strike (todo Factions 2).
+    pub fn check_deterrence(&mut self) -> Vec<DeterrenceEvent> {
+        let strike = if self.alien_strike_force > 0.0 { self.alien_strike_force } else { 250.0 };
+        let mut events = Vec::new();
+        for f in self.factions.values_mut() {
+            if !f.alive || f.is_alien {
+                continue;
+            }
+            if f.wall_breached {
+                let wiped = f.strength < strike;
+                if wiped {
+                    f.alive = false;
+                }
+                events.push(DeterrenceEvent::OverwhelmingStrike {
+                    target: f.name.clone(),
+                    attacker_strength: strike,
+                    defender_strength: f.strength,
+                    wiped_out: wiped,
+                });
+            }
+        }
+        events
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -208,5 +431,47 @@ mod tests {
             })
             .is_err()
         );
+    }
+
+    #[test]
+    fn symmetric_factions_grow_compete_breach_and_face_deterrence() {
+        let mut world = FactionWorld { alien_strike_force: 250.0, ..Default::default() };
+        let mut rival = FactionState::new("bunker_east", false, false);
+        rival.businesses.push(Business {
+            name: "East Salvage Co".into(),
+            produces: "scrap".into(),
+            rate_per_day: 12,
+            trades_for: "water".into(),
+        });
+        let alien = FactionState::new("alien_network", false, true);
+        world.add_faction(rival);
+        world.add_faction(alien);
+        world.nodes.push(ResourceNode {
+            id: 1,
+            resource: "broadcast crystal".into(),
+            at: [100.0, 50.0],
+            owner: None,
+            yield_per_day: 5,
+            contested_by: vec![],
+        });
+
+        let mut saw_contested = false;
+        let mut saw_breach = false;
+        let mut saw_wiped = false;
+        for day in 0..20 {
+            for ev in world.step_day(100 + day) {
+                match ev {
+                    DeterrenceEvent::ResourceContested { .. } => saw_contested = true,
+                    DeterrenceEvent::RivalBreachedWall { faction } if faction == "bunker_east" => saw_breach = true,
+                    DeterrenceEvent::OverwhelmingStrike { target, wiped_out: true, .. } if target == "bunker_east" => saw_wiped = true,
+                    _ => {}
+                }
+            }
+        }
+        assert!(saw_contested, "factions should contest rare resource nodes");
+        assert!(saw_breach, "rival bunker can uncover the show and breach the wall");
+        assert!(saw_wiped, "breaching too early draws overwhelming alien force");
+        assert!(!world.factions["bunker_east"].alive);
+        assert!(world.factions["alien_network"].tech_level > 5, "aliens research too");
     }
 }

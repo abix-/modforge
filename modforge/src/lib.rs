@@ -9,6 +9,7 @@
 pub mod actions;
 pub mod actor;
 pub mod acts;
+pub mod alien_world;
 pub mod annex;
 pub mod args;
 pub mod biome;

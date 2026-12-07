@@ -226,6 +226,316 @@ pub fn storm_factor(popularity: f32) -> f32 {
     1.0 - 0.5 * popularity.clamp(-1.0, 1.0)
 }
 
+// ---------------------------------------------------------------------------
+// Mind Game 1: player profile derived from real memory (no scripted paths)
+// ---------------------------------------------------------------------------
+
+/// The player's emergent habit profile derived purely from what they actually
+/// did (`memory.done`), used to weight future realities, episodes, and echoes
+/// (todo Mind Game 1; *Ender's Game* Mind Game).
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct MindProfile {
+    pub aggression: f32,
+    pub generosity: f32,
+    pub builder: f32,
+    pub explorer: f32,
+    pub caution: f32,
+    pub deeds_seen: usize,
+}
+
+impl MindProfile {
+    /// Derive a normalized habit profile (0.0..=1.0 per axis) from a memory log.
+    pub fn from_memory(done: &[(u64, Did)]) -> Self {
+        let mut p = Self { deeds_seen: done.len(), ..Default::default() };
+        if done.is_empty() {
+            return p;
+        }
+        let (mut agg, mut kindness, mut bld, mut exp, mut cau) = (0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32);
+        for (_, did) in done {
+            match did.kind() {
+                "killed" | "hit" | "raided" => agg += 1.0,
+                "gave" | "traded" | "healed" | "stocked" => kindness += 1.0,
+                "built" | "crafted" | "researched" | "planted" => bld += 1.0,
+                "found" | "visited" | "opened" | "took" => exp += 1.0,
+                "fled" | "slept" | "hid" | "ate" | "drank" => cau += 1.0,
+                _ => exp += 0.25,
+            }
+        }
+        let scale = (done.len() as f32).max(1.0);
+        p.aggression = (agg / scale).clamp(0.0, 1.0);
+        p.generosity = (kindness / scale).clamp(0.0, 1.0);
+        p.builder = (bld / scale).clamp(0.0, 1.0);
+        p.explorer = (exp / scale).clamp(0.0, 1.0);
+        p.caution = (cau / scale).clamp(0.0, 1.0);
+        p
+    }
+
+    /// Dominant behavioral habit label for weighting realities & echoes.
+    pub fn dominant_habit(&self) -> &'static str {
+        let axes = [
+            ("aggression", self.aggression),
+            ("generosity", self.generosity),
+            ("builder", self.builder),
+            ("explorer", self.explorer),
+            ("caution", self.caution),
+        ];
+        axes.into_iter()
+            .max_by(|a, b| a.1.total_cmp(&b.1))
+            .map_or("explorer", |(name, _)| name)
+    }
+
+    /// Weight multiplier (0.5..=2.0) for a candidate reality or episode tag.
+    pub fn reality_weight(&self, tag: &str) -> f32 {
+        let axis = match tag {
+            "conflict" | "war" | "raid" | "hunt" => self.aggression,
+            "community" | "trade" | "ally" => self.generosity,
+            "industry" | "fortress" | "tech" => self.builder,
+            "mystery" | "ruins" | "secret" => self.explorer,
+            "survival" | "storm" | "scarcity" => self.caution,
+            _ => 0.25,
+        };
+        0.5 + 1.5 * axis.clamp(0.0, 1.0)
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Viewers 1..3: off-screen simulated alien audience, votes, and betting
+// ---------------------------------------------------------------------------
+
+/// What an individual simulated alien viewer enjoys watching.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Taste {
+    Bloodlust,
+    Builder,
+    Drama,
+    Underdog,
+    Cruelty,
+    Generosity,
+}
+
+impl Taste {
+    pub const ALL: [Taste; 6] = [
+        Taste::Bloodlust,
+        Taste::Builder,
+        Taste::Drama,
+        Taste::Underdog,
+        Taste::Cruelty,
+        Taste::Generosity,
+    ];
+}
+
+/// A real bet placed by an off-screen alien viewer on a contestant.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Wager {
+    pub target: ActorId,
+    /// True = betting they survive / win; false = betting they die or fail.
+    pub on_survival: bool,
+    pub stake: u32,
+}
+
+/// A vote cast by a simulated alien viewer (Hunger Games / Dancing with the Stars).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum VoteKind {
+    Sponsor,
+    Torment,
+    Sabotage,
+    Mercy,
+}
+
+/// One simulated off-screen alien viewer entity (never rendered until the wall breaks).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Viewer {
+    pub id: u64,
+    pub handle: String,
+    pub taste: Taste,
+    /// 0.0 (riveted) to 1.0 (bored out of their mind).
+    pub boredom: f32,
+    pub favourite: Option<ActorId>,
+    pub grudge: Option<ActorId>,
+    pub credits: u32,
+    pub wager: Option<Wager>,
+    pub last_vote: Option<(ActorId, VoteKind)>,
+}
+
+/// Concrete world consequence tallied from simulated alien viewer votes.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub enum VoteOutcome {
+    SponsorDrop { target: ActorId, votes: u32 },
+    Torment { target: ActorId, votes: u32, severity: f32 },
+    Bounty { target: ActorId, pool: u32 },
+    BoredomEscalation { avg_boredom: f32 },
+}
+
+/// Summary intercepted by deep alien-signal / betting research (todo Viewers 3).
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct InterceptReport {
+    pub active_viewers: usize,
+    pub avg_boredom: f32,
+    pub sponsor_votes: Vec<(ActorId, u32)>,
+    pub torment_votes: Vec<(ActorId, u32)>,
+    pub death_bets_pool: Vec<(ActorId, u32)>,
+    pub survival_bets_pool: Vec<(ActorId, u32)>,
+}
+
+/// The off-screen simulated alien audience (todo Viewers 1..3).
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Audience {
+    pub viewers: Vec<Viewer>,
+}
+
+impl Audience {
+    /// Deterministically populate `count` simulated alien viewers from `seed`.
+    pub fn seed(seed: u64, count: usize) -> Self {
+        const PREFIXES: [&str; 8] = ["zor", "vex", "krix", "mylo", "tala", "qor", "nyx", "bren"];
+        const SUFFIXES: [&str; 8] = ["_prime", "_99", "_tv", "_bet", "_x", "_live", "_fan", "_07"];
+        let mut viewers = Vec::with_capacity(count);
+        for i in 0..count {
+            let id = i as u64 + 1;
+            let taste = Taste::ALL[salted_index(seed, id ^ 0x7A57E, Taste::ALL.len() as u64) as usize];
+            let p = PREFIXES[salted_index(seed, id ^ 0x11, PREFIXES.len() as u64) as usize];
+            let s = SUFFIXES[salted_index(seed, id ^ 0x22, SUFFIXES.len() as u64) as usize];
+            let credits = 50 + (salted_index(seed, id ^ 0xC4ED, 450) as u32);
+            viewers.push(Viewer {
+                id,
+                handle: format!("{p}{s}{id}"),
+                taste,
+                boredom: 0.25,
+                favourite: None,
+                grudge: None,
+                credits,
+                wager: None,
+                last_vote: None,
+            });
+        }
+        Self { viewers }
+    }
+
+    /// Simulated viewers witness `who` doing `did` at `tick`: each reacts by
+    /// their own taste, shifting boredom, favourites, grudges, votes, and bets.
+    pub fn witness(&mut self, who: ActorId, did: &Did, tick: u64) {
+        let kind = did.kind();
+        for v in &mut self.viewers {
+            let excites = match (v.taste, kind) {
+                (Taste::Bloodlust, "killed" | "hit" | "raided") => 0.35,
+                (Taste::Builder, "built" | "crafted" | "researched") => 0.30,
+                (Taste::Generosity, "gave" | "traded" | "healed" | "stocked") => 0.30,
+                (Taste::Drama, "killed" | "stole" | "traded" | "raided") => 0.25,
+                (Taste::Cruelty, "hit" | "killed" | "fled") => 0.30,
+                (Taste::Underdog, "fled" | "healed" | "crafted") => 0.25,
+                _ => 0.05,
+            };
+            v.boredom = (v.boredom - excites).clamp(0.0, 1.0);
+            if excites >= 0.25 {
+                if v.taste == Taste::Cruelty {
+                    v.grudge = Some(who);
+                    v.last_vote = Some((who, VoteKind::Torment));
+                    if v.credits >= 20 {
+                        v.wager = Some(Wager { target: who, on_survival: false, stake: 20 });
+                    }
+                } else {
+                    v.favourite = Some(who);
+                    v.last_vote = Some((who, VoteKind::Sponsor));
+                    if v.credits >= 15 {
+                        v.wager = Some(Wager { target: who, on_survival: true, stake: 15 });
+                    }
+                }
+            } else if v.boredom > 0.7 && salted_index(tick, v.id, 4) == 0 {
+                v.last_vote = Some((who, VoteKind::Sabotage));
+            }
+        }
+    }
+
+    /// Time passes without enough action: every viewer grows a little more bored.
+    pub fn tick_boredom(&mut self, dt_secs: f32) {
+        let delta = (dt_secs * 0.008).max(0.0);
+        for v in &mut self.viewers {
+            v.boredom = (v.boredom + delta).clamp(0.0, 1.0);
+        }
+    }
+
+    pub fn avg_boredom(&self) -> f32 {
+        if self.viewers.is_empty() {
+            return 0.0;
+        }
+        self.viewers.iter().map(|v| v.boredom).sum::<f32>() / self.viewers.len() as f32
+    }
+
+    /// Tally simulated viewer votes into concrete world outcomes (todo Viewers 2).
+    pub fn tally_votes(&self) -> Vec<VoteOutcome> {
+        use std::collections::BTreeMap;
+        let mut sponsor: BTreeMap<ActorId, u32> = BTreeMap::new();
+        let mut torment: BTreeMap<ActorId, u32> = BTreeMap::new();
+        let mut death_pool: BTreeMap<ActorId, u32> = BTreeMap::new();
+        for v in &self.viewers {
+            if let Some((who, kind)) = v.last_vote {
+                match kind {
+                    VoteKind::Sponsor | VoteKind::Mercy => *sponsor.entry(who).or_default() += 1,
+                    VoteKind::Torment | VoteKind::Sabotage => *torment.entry(who).or_default() += 1,
+                }
+            }
+            if let Some(ref w) = v.wager
+                && !w.on_survival
+            {
+                *death_pool.entry(w.target).or_default() += w.stake;
+            }
+        }
+        let mut out = Vec::new();
+        if let Some((&target, &votes)) = sponsor.iter().max_by_key(|(_, c)| *c)
+            && votes >= 3
+        {
+            out.push(VoteOutcome::SponsorDrop { target, votes });
+        }
+        if let Some((&target, &votes)) = torment.iter().max_by_key(|(_, c)| *c)
+            && votes >= 3
+        {
+            let severity = (votes as f32 / self.viewers.len().max(1) as f32).clamp(0.1, 1.0);
+            out.push(VoteOutcome::Torment { target, votes, severity });
+        }
+        if let Some((&target, &pool)) = death_pool.iter().max_by_key(|(_, p)| *p)
+            && pool >= 60
+        {
+            out.push(VoteOutcome::Bounty { target, pool });
+        }
+        let avg = self.avg_boredom();
+        if avg >= 0.75 {
+            out.push(VoteOutcome::BoredomEscalation { avg_boredom: avg });
+        }
+        out
+    }
+
+    /// Produce an intercepted vote + betting market report for research (todo Viewers 3).
+    pub fn intercept_report(&self) -> InterceptReport {
+        use std::collections::BTreeMap;
+        let mut sponsor: BTreeMap<ActorId, u32> = BTreeMap::new();
+        let mut torment: BTreeMap<ActorId, u32> = BTreeMap::new();
+        let mut death: BTreeMap<ActorId, u32> = BTreeMap::new();
+        let mut survival: BTreeMap<ActorId, u32> = BTreeMap::new();
+        for v in &self.viewers {
+            if let Some((who, kind)) = v.last_vote {
+                match kind {
+                    VoteKind::Sponsor | VoteKind::Mercy => *sponsor.entry(who).or_default() += 1,
+                    VoteKind::Torment | VoteKind::Sabotage => *torment.entry(who).or_default() += 1,
+                }
+            }
+            if let Some(ref w) = v.wager {
+                if w.on_survival {
+                    *survival.entry(w.target).or_default() += w.stake;
+                } else {
+                    *death.entry(w.target).or_default() += w.stake;
+                }
+            }
+        }
+        InterceptReport {
+            active_viewers: self.viewers.len(),
+            avg_boredom: self.avg_boredom(),
+            sponsor_votes: sponsor.into_iter().collect(),
+            torment_votes: torment.into_iter().collect(),
+            death_bets_pool: death.into_iter().collect(),
+            survival_bets_pool: survival.into_iter().collect(),
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -271,5 +581,33 @@ mod tests {
     fn the_hated_get_harder_storms() {
         assert!(storm_factor(1.0) < 1.0);
         assert!(storm_factor(-1.0) > 1.0);
+    }
+
+    #[test]
+    fn mind_profile_weights_realities_from_memory() {
+        let aggressive = MindProfile::from_memory(&[
+            (1, Did::Killed(ActorId(2))),
+            (2, Did::Killed(ActorId(3))),
+            (3, Did::Killed(ActorId(4))),
+        ]);
+        assert_eq!(aggressive.dominant_habit(), "aggression");
+        assert!(aggressive.reality_weight("conflict") > aggressive.reality_weight("community"));
+    }
+
+    #[test]
+    fn simulated_audience_votes_bets_and_gets_bored() {
+        let mut aud = Audience::seed(42, 36);
+        assert_eq!(aud.viewers.len(), 36);
+        aud.witness(ActorId(1), &Did::Killed(ActorId(2)), 10);
+        let report = aud.intercept_report();
+        assert_eq!(report.active_viewers, 36);
+        assert!(!report.sponsor_votes.is_empty() || !report.torment_votes.is_empty());
+        assert!(!report.death_bets_pool.is_empty() || !report.survival_bets_pool.is_empty());
+        let outcomes = aud.tally_votes();
+        assert!(!outcomes.is_empty());
+        // Long stretch with no action drives boredom escalation.
+        aud.tick_boredom(120.0);
+        assert!(aud.avg_boredom() >= 0.75);
+        assert!(aud.tally_votes().iter().any(|o| matches!(o, VoteOutcome::BoredomEscalation { .. })));
     }
 }

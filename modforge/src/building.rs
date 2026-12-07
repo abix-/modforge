@@ -49,30 +49,55 @@ pub enum Kind {
     /// pillar below, holding up the slab over it, so a floor stands on
     /// stilts with no walls under it.
     Pillar,
+    /// Atlas's ceiling: a flat slab capping a level, held by walls,
+    /// pillars, or adjacent slabs (todo "Recipes": Atlas's building).
+    Ceiling,
+    /// Atlas's ramp: a sloped climb across one cell, standing on a slab
+    /// or held like stairs.
+    Ramp,
+    /// Atlas's gate: a wide doorway on an edge for groups and carts,
+    /// holding up the slab over it.
+    Gate,
 }
 
 impl Kind {
     /// Every kind, in the order the building plan offers them.
-    pub const ALL: [Kind; 9] = [Kind::Foundation, Kind::Wall, Kind::Doorway, Kind::Window, Kind::Railing, Kind::Pillar, Kind::Floor, Kind::Stairs, Kind::Roof];
+    pub const ALL: [Kind; 12] = [
+        Kind::Foundation,
+        Kind::Wall,
+        Kind::Doorway,
+        Kind::Gate,
+        Kind::Window,
+        Kind::Railing,
+        Kind::Pillar,
+        Kind::Floor,
+        Kind::Ceiling,
+        Kind::Stairs,
+        Kind::Ramp,
+        Kind::Roof,
+    ];
 
     /// Whether it stands on a cell's edge (a wall) or fills the cell.
     pub fn on_edge(self) -> bool {
-        matches!(self, Kind::Wall | Kind::Doorway | Kind::Window | Kind::Railing)
+        matches!(self, Kind::Wall | Kind::Doorway | Kind::Gate | Kind::Window | Kind::Railing)
     }
 
     /// Whether it holds up the slab over it from the level below.
     pub fn holds_up(self) -> bool {
-        matches!(self, Kind::Wall | Kind::Doorway | Kind::Window | Kind::Pillar)
+        matches!(self, Kind::Wall | Kind::Doorway | Kind::Gate | Kind::Window | Kind::Pillar)
     }
 
     pub fn name(self) -> &'static str {
         match self {
             Kind::Foundation => "foundation",
             Kind::Floor => "floor",
+            Kind::Ceiling => "ceiling",
             Kind::Stairs => "stairs",
+            Kind::Ramp => "ramp",
             Kind::Roof => "roof",
             Kind::Wall => "wall",
             Kind::Doorway => "doorway",
+            Kind::Gate => "gate",
             Kind::Window => "window",
             Kind::Railing => "railing",
             Kind::Pillar => "pillar",
@@ -276,7 +301,7 @@ impl Build {
         match kind {
             Kind::Foundation => 1.0,
             // A wall stands on the slab of either cell it lies between.
-            Kind::Wall | Kind::Doorway | Kind::Window | Kind::Railing => {
+            Kind::Wall | Kind::Doorway | Kind::Gate | Kind::Window | Kind::Railing => {
                 slot.cells().into_iter().map(|(x, z)| of(Slot::cell(x, z, slot.level))).fold(0.0, f32::max)
             }
             // A pillar stands on the ground, or on the pillar under it.
@@ -285,9 +310,9 @@ impl Build {
                 let under = Slot::cell(slot.x, slot.z, slot.level - 1);
                 if self.pieces.get(&under).is_some_and(|p| p.kind == Kind::Pillar) { of(under) } else { 0.0 }
             }
-            // Stairs stand on the slab of their own cell.
-            Kind::Stairs => of(Slot::cell(slot.x, slot.z, slot.level)).max(self.slab_held(slot, strength)),
-            Kind::Floor | Kind::Roof => self.slab_held(slot, strength),
+            // Stairs and ramps stand on the slab of their own cell.
+            Kind::Stairs | Kind::Ramp => of(Slot::cell(slot.x, slot.z, slot.level)).max(self.slab_held(slot, strength)),
+            Kind::Floor | Kind::Ceiling | Kind::Roof => self.slab_held(slot, strength),
         }
     }
 
@@ -295,7 +320,13 @@ impl Build {
     /// under it, or by a slab beside it, keeping `REACH_KEEPS` of that
     /// one's strength.
     fn slab_held(&self, slot: Slot, strength: &BTreeMap<Slot, f32>) -> f32 {
-        let of = |s: Slot| if self.pieces.get(&s).is_some_and(|p| !p.kind.on_edge() && p.kind != Kind::Stairs && p.kind != Kind::Pillar) { strength.get(&s).copied().unwrap_or(0.0) } else { 0.0 };
+        let of = |s: Slot| {
+            if self.pieces.get(&s).is_some_and(|p| !p.kind.on_edge() && !matches!(p.kind, Kind::Stairs | Kind::Ramp | Kind::Pillar)) {
+                strength.get(&s).copied().unwrap_or(0.0)
+            } else {
+                0.0
+            }
+        };
         let holding = |s: Slot| if self.pieces.get(&s).is_some_and(|p| p.kind.holds_up()) { strength.get(&s).copied().unwrap_or(0.0) } else { 0.0 };
         let below = Slot::edges(slot.x, slot.z, slot.level - 1)
             .into_iter()
