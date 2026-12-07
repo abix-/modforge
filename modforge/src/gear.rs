@@ -69,6 +69,10 @@ pub struct Ranges {
     pub armor: (f32, f32),
     /// Added to the wearer's most health while worn.
     pub health: (f32, f32),
+    /// Movement speed bonus in hundredths while worn (10 is +10% speed).
+    pub speed: (f32, f32),
+    /// Need drain reduction in hundredths while worn (15 is -15% drain).
+    pub needs: (f32, f32),
 }
 
 impl Ranges {
@@ -83,6 +87,8 @@ impl Ranges {
             power: 1.0 + at(self.power) / 100.0,
             armor: at(self.armor),
             health: at(self.health),
+            speed: at(self.speed),
+            needs: at(self.needs),
         }
     }
 }
@@ -91,6 +97,19 @@ impl Ranges {
 /// pieces' affixes together.
 pub fn worn_health(worn: &crate::item::Equipment) -> f32 {
     worn.items().flat_map(|stack| &stack.affixes).map(|a| a.health).sum()
+}
+
+/// Movement speed multiplier from all worn pieces' speed affixes (1.0 when none).
+pub fn worn_speed_mult(worn: &crate::item::Equipment) -> f32 {
+    let bonus: f32 = worn.items().flat_map(|stack| &stack.affixes).map(|a| a.speed).sum();
+    (1.0 + bonus / 100.0).max(0.5)
+}
+
+/// Need drain multiplier from all worn pieces' needs affixes (1.0 when none;
+/// clamped so drain never drops below 25% of normal).
+pub fn worn_needs_mult(worn: &crate::item::Equipment) -> f32 {
+    let reduce: f32 = worn.items().flat_map(|stack| &stack.affixes).map(|a| a.needs).sum();
+    (1.0 - reduce / 100.0).clamp(0.25, 2.0)
 }
 
 /// An item as gear.

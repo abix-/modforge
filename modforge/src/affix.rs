@@ -26,6 +26,12 @@ pub struct Affix {
     /// Added to the wearer's most health while worn (crate::gear).
     #[serde(default)]
     pub health: f32,
+    /// Movement speed bonus in hundredths while worn (10 is +10% speed).
+    #[serde(default)]
+    pub speed: f32,
+    /// Need drain reduction in hundredths while worn (15 is -15% drain).
+    #[serde(default)]
+    pub needs: f32,
 }
 
 /// Roll the affixes of one item from `table`: the first comes one time in
@@ -76,6 +82,8 @@ mod tests {
             power,
             armor: 0.0,
             health: 0.0,
+            speed: 0.0,
+            needs: 0.0,
         };
         vec![a("light", -0.1, 1.0), a("sharp", 0.0, 1.2)]
     }
