@@ -23,6 +23,7 @@ pub mod brain;
 pub mod building;
 pub mod bunker;
 pub mod buying;
+pub mod causal_bus;
 pub mod celebrity;
 pub mod chance;
 pub mod chaos;
@@ -105,6 +106,7 @@ pub mod mining_sim;
 pub mod mission;
 pub mod monument;
 pub mod msvc_std;
+pub mod npc_actions;
 pub mod ops;
 #[cfg(windows)]
 pub mod overlay;

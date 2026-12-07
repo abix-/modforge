@@ -15,6 +15,7 @@ use crate::art_culture::CultureLedger;
 use crate::banking::BankingSystem;
 use crate::black_market::BlackMarketExchange;
 use crate::bounty_board::LegalAndBountyBoard;
+use crate::causal_bus::{CausalBus, WorldImpulse};
 use crate::celebrity::FameLedger;
 use crate::chaos::{ChaosEvent, ChaosWorld};
 use crate::comms::RadioSpectrum;
@@ -143,6 +144,7 @@ pub struct UniverseSim {
     pub maritime: MaritimeBoard,
     pub pirate_radio: PirateBroadcastBoard,
     pub drugs: DrugEconomy,
+    pub causal: CausalBus,
 }
 
 impl UniverseSim {
@@ -220,11 +222,48 @@ impl UniverseSim {
                 .record(day, "mutiny", &[], format!("Unpaid mercenary contract #{mid} mutinied."));
         }
         let _ = self.cults.step_day();
+        let alive_crops_before = self.farms.plots.values().filter(|p| p.alive).count();
         let _ = self.farms.step_day(if storm_active { 0.7 } else { 0.0 });
+        let alive_crops_after = self.farms.plots.values().filter(|p| p.alive).count();
+        if alive_crops_after < alive_crops_before {
+            let lost = (alive_crops_before - alive_crops_after) as u32;
+            self.causal.emit(WorldImpulse::CropWiped {
+                district: "town".into(),
+                crop: "food".into(),
+                severity: 0.7,
+            });
+            // Causal chain: crop wipe -> food price spike + refugee wave + rumor.
+            let _ = self.economy.market.record_demand("food", lost * 10);
+            let _ = self.relief.spawn_wave("outer_farms", lost * 4, lost);
+            self.rumors.post(
+                RumorKind::Shortage,
+                "farms",
+                "town",
+                0.85,
+                day,
+                format!("Storm wiped {lost} surface crop plots - food prices surging!"),
+            );
+        }
         let _ = self.academy.step_day(&mut self.economy.faction_credits);
         let _ = self.fame.step_day(&mut self.economy.faction_credits);
         self.banks.step_day();
-        let _ = self.tourism.step_day(if storm_active { 0.2 } else { 0.85 }, &mut self.economy.faction_credits);
+        let any_insolvent = self.banks.branches.values().any(|b| b.insolvent);
+        if any_insolvent {
+            self.causal.emit(WorldImpulse::BankInsolvent {
+                branch: "town_bank".into(),
+                district: "town".into(),
+            });
+            self.rumors.post(
+                RumorKind::Shortage,
+                "town_bank",
+                "town",
+                0.9,
+                day,
+                "Panic: bank vault insolvent - depositors rushing to withdraw!",
+            );
+        }
+        let safety = if storm_active || any_insolvent { 0.2 } else { 0.85 };
+        let _ = self.tourism.step_day(safety, &mut self.economy.faction_credits);
         for (recv, item, qty) in self.freight.step_day() {
             self.factions.supply_from_delivery(&recv, &item, qty);
         }
@@ -233,6 +272,12 @@ impl UniverseSim {
         let _ = self.patents.step_day(&mut self.economy.faction_credits);
         let _ = self.companions.step_day();
         for (society, suspect) in self.forensics.step_day(0.8) {
+            self.causal.emit(WorldImpulse::ForensicsSolved {
+                society: society.clone(),
+                suspect: suspect.clone(),
+            });
+            // Causal chain: forensics cold-case solve -> active wanted warrant!
+            self.wanted.log_cctv(&society, &suspect, true, false, 3);
             self.chronicle
                 .record(day, "forensics_solved", &[suspect.as_str()], format!("Forensics linked {suspect} to a cold case in {society}."));
         }
@@ -245,9 +290,73 @@ impl UniverseSim {
             *entry = entry.saturating_add(tax);
         }
         for lab_id in drug_rep.raided_labs {
+            if let Some(lab) = self.drugs.labs.get(&lab_id) {
+                self.causal.emit(WorldImpulse::LabRaided {
+                    owner: lab.owner.clone(),
+                    district: lab.district.clone(),
+                    substance: lab.substance.clone(),
+                });
+                // Causal chain: lab raid -> press investigation + chem-residue forensics + rumor!
+                let _ = self.press.open_investigation("town_press", &lab.owner, format!("lab_raid_{lab_id}"));
+                let _ = self.forensics.record_scene(
+                    &lab.district,
+                    &lab.owner,
+                    vec![crate::forensics::TraceKind::ChemResidue],
+                );
+                self.rumors.post(
+                    RumorKind::Crime,
+                    &lab.owner,
+                    &lab.district,
+                    0.9,
+                    day,
+                    format!("Law raided clandestine {} lab in {}!", lab.substance, lab.district),
+                );
+            }
             self.chronicle
                 .record(day, "drug_raid", &[], format!("Law enforcement raided clandestine lab #{lab_id}."));
         }
+        // Causal chain: addicted actors in withdrawal commit desperate petty crimes -> witness + forensics!
+        let withdrawing: Vec<(String, String)> = self
+            .drugs
+            .addictions
+            .keys()
+            .filter(|(actor, sub)| self.drugs.in_withdrawal(actor, sub))
+            .cloned()
+            .collect();
+        for (actor, sub) in withdrawing {
+            self.causal.emit(WorldImpulse::WithdrawalCrime {
+                actor: actor.clone(),
+                district: "town".into(),
+                substance: sub.clone(),
+            });
+            let _ = self.wanted.witness_crime(
+                "bystander",
+                "town",
+                &actor,
+                1,
+                vec![crate::wanted::ClueKind::Face, crate::wanted::ClueKind::Clothing],
+                6.0,
+            );
+            let _ = self.forensics.record_scene("town", &actor, vec![crate::forensics::TraceKind::BootPrint]);
+        }
+        // Causal chain: non-human species biology logically generates poacher contracts -> black market demand!
+        let alien_species: Vec<String> = self
+            .drugs
+            .species_biology
+            .keys()
+            .filter(|s| s.as_str() != "human")
+            .cloned()
+            .collect();
+        for sp in alien_species {
+            for c in self.drugs.generate_poacher_contracts("alien_cartel", &sp) {
+                self.causal.emit(WorldImpulse::PoacherDemand {
+                    buyer_faction: c.buyer_faction.clone(),
+                    substance: c.target_substance.clone(),
+                    bounty: c.bounty_per_unit,
+                });
+            }
+        }
+        let _ = self.causal.drain_for_day(day);
         for (item, seller, winner, price) in self.black_market.step_day() {
             let p = price.max(0) as u32;
             let w_bal = self.economy.faction_credits.entry(winner.clone()).or_default();
