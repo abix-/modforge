@@ -9,20 +9,25 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::bounty_board::LegalAndBountyBoard;
 use crate::chaos::{ChaosEvent, ChaosWorld};
 use crate::comms::RadioSpectrum;
+use crate::contract_sim::LaborBoard;
 use crate::court_drama::SocialGraph;
 use crate::diplomacy::DiplomacyBoard;
 use crate::economy::{DeliveryStatus, EconomyReport, EconomyWorld};
 use crate::ecosystem::EcosystemWorld;
+use crate::election_sim::ElectionBoard;
 use crate::expedition::ExpeditionBoard;
 use crate::faction::{DeterrenceEvent, FactionWorld};
 use crate::gen_world::{KnowledgeLedger, RumorBoard, RumorKind};
 use crate::language::FluencyLedger;
 use crate::logistics::InfrastructureWorld;
 use crate::market_events::MacroEconomy;
+use crate::prison::PrisonSystem;
 use crate::relics::Relic;
 use crate::reputation::ReputationBoard;
+use crate::smuggling::SmugglingNetwork;
 use crate::society::{EspionageNetwork, MediaNetwork, UndergroundWorld, WorldChronicle};
 use crate::stealth::StealthLedger;
 use crate::territory::TerritoryBoard;
@@ -67,6 +72,11 @@ pub struct UniverseSim {
     pub stealth: StealthLedger,
     pub territory: TerritoryBoard,
     pub wanted: WantedWorld,
+    pub legal_bounty: LegalAndBountyBoard,
+    pub labor: LaborBoard,
+    pub prison: PrisonSystem,
+    pub elections: ElectionBoard,
+    pub smuggling: SmugglingNetwork,
 }
 
 impl UniverseSim {
@@ -122,8 +132,16 @@ impl UniverseSim {
             }
         }
 
-        // 6. Advance living food web (poaching collapse -> starving predator raids).
+        // 6. Advance living food web (poaching collapse -> starving predator raids),
+        //    prison sentences, and political elections/referendums.
         let raiding_predators = self.ecosystem.step_day(if storm_active { 0.15 } else { 0.0 });
+        for released in self.prison.step_day() {
+            self.chronicle
+                .record(day, "prison_release", &[released.as_str()], format!("{released} released from detention."));
+        }
+        for outcome in self.elections.step_day(&mut self.factions.governments) {
+            self.chronicle.record(day, "politics", &[], outcome);
+        }
 
         // 7. Advance symmetric living factions & generative Chaos.
         let faction_events = self.factions.step_day(seed);
