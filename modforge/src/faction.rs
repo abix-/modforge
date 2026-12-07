@@ -316,6 +316,272 @@ pub enum LawKind {
     NoContraband,
 }
 
+/// Which real in-world force enforces a law in a given society.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum EnforcerKind {
+    TownPolice,
+    BunkerGarrison,
+    DefenseDrones,
+    BountyHunters,
+    AlienSecurity,
+    MobJustice,
+    None,
+}
+
+/// One live, mutable law on a society's books (can be enacted, modified, or repealed).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LawEntry {
+    pub law: LawKind,
+    pub bounty: u32,
+    pub enforcer: EnforcerKind,
+}
+
+/// Concrete enforcement response issued when a society's live law is broken.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct EnforcementOrder {
+    pub society: String,
+    pub offender: String,
+    pub law: LawKind,
+    pub bounty: u32,
+    pub enforcer: EnforcerKind,
+    pub response_strength: f32,
+}
+
+/// Playable public offices in ANY society (Guild 1: The Guild 2 style,
+/// shared DRY across human towns, rival bunkers, and alien civilizations).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+pub enum OfficeKind {
+    GuardCaptain,
+    Judge,
+    Treasurer,
+    Mayor,
+}
+
+/// Real living actor holding a public office inside a `Government`.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct OfficeHolder {
+    pub office: OfficeKind,
+    pub holder_name: String,
+    pub faction: String,
+    /// Positive = biased toward acquittal/leniency via bribes; negative = harsh.
+    pub bribe_bias: f32,
+}
+
+/// Evidence (real or forged) filed against an actor/faction for a trial.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Evidence {
+    pub id: u64,
+    pub accuser: String,
+    pub accused: String,
+    pub law: LawKind,
+    pub strength: f32,
+    pub forged: bool,
+}
+
+/// Outcome of a public trial presided over by the society's `Judge`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum TrialVerdict {
+    Acquitted,
+    Fined(u32),
+    Exiled,
+    Outlawed,
+}
+
+/// Mutable government & law-enforcement state of ANY society (human town,
+/// rival bunker, or alien civilization). Any faction can fund/defund its
+/// enforcers, change its laws, hold public offices, bribe judges, run trials,
+/// or overthrow/elect a new ruler.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Government {
+    pub society: String,
+    pub ruler: String,
+    pub laws: Vec<LawEntry>,
+    /// 0.0 (defunded/collapsed) to 2.0 (martial-law funded).
+    pub enforcer_funding: f32,
+    /// 0.0..=1.0: low legitimacy opens the society to coups or elections.
+    pub legitimacy: f32,
+    /// 0.0..=0.5: society tax rate controlled by `Treasurer` / `Mayor` (Guild 1).
+    #[serde(default = "default_tax_rate")]
+    pub tax_rate: f32,
+    /// Public offices held by living actors (Guild 1).
+    #[serde(default)]
+    pub offices: BTreeMap<OfficeKind, OfficeHolder>,
+    /// Filed evidence awaiting trial (Guild 1).
+    #[serde(default)]
+    pub docket: Vec<Evidence>,
+}
+
+fn default_tax_rate() -> f32 {
+    0.10
+}
+
+impl Government {
+    pub fn town_default(society: impl Into<String>, ruler: impl Into<String>) -> Self {
+        let ruler_s = ruler.into();
+        let mut offices = BTreeMap::new();
+        offices.insert(OfficeKind::Mayor, OfficeHolder { office: OfficeKind::Mayor, holder_name: "Mayor Hale".into(), faction: ruler_s.clone(), bribe_bias: 0.0 });
+        offices.insert(OfficeKind::Judge, OfficeHolder { office: OfficeKind::Judge, holder_name: "Judge Vance".into(), faction: ruler_s.clone(), bribe_bias: 0.0 });
+        offices.insert(OfficeKind::GuardCaptain, OfficeHolder { office: OfficeKind::GuardCaptain, holder_name: "Sheriff Mercer".into(), faction: ruler_s.clone(), bribe_bias: 0.0 });
+        offices.insert(OfficeKind::Treasurer, OfficeHolder { office: OfficeKind::Treasurer, holder_name: "Clerk Boone".into(), faction: ruler_s.clone(), bribe_bias: 0.0 });
+        Self {
+            society: society.into(),
+            ruler: ruler_s,
+            laws: vec![
+                LawEntry { law: LawKind::LifeSacred, bounty: 1200, enforcer: EnforcerKind::TownPolice },
+                LawEntry { law: LawKind::NoTheft, bounty: 150, enforcer: EnforcerKind::TownPolice },
+                LawEntry { law: LawKind::PayRent, bounty: 50, enforcer: EnforcerKind::TownPolice },
+            ],
+            enforcer_funding: 1.0,
+            legitimacy: 0.8,
+            tax_rate: 0.10,
+            offices,
+            docket: Vec::new(),
+        }
+    }
+
+    pub fn alien_default(society: impl Into<String>, ruler: impl Into<String>) -> Self {
+        let ruler_s = ruler.into();
+        let mut offices = BTreeMap::new();
+        offices.insert(OfficeKind::Mayor, OfficeHolder { office: OfficeKind::Mayor, holder_name: "Chair Vex".into(), faction: ruler_s.clone(), bribe_bias: 0.0 });
+        offices.insert(OfficeKind::Judge, OfficeHolder { office: OfficeKind::Judge, holder_name: "Arbiter Korr".into(), faction: ruler_s.clone(), bribe_bias: 0.0 });
+        offices.insert(OfficeKind::GuardCaptain, OfficeHolder { office: OfficeKind::GuardCaptain, holder_name: "Warden Zyl".into(), faction: ruler_s.clone(), bribe_bias: 0.0 });
+        offices.insert(OfficeKind::Treasurer, OfficeHolder { office: OfficeKind::Treasurer, holder_name: "Factor Orin".into(), faction: ruler_s.clone(), bribe_bias: 0.0 });
+        Self {
+            society: society.into(),
+            ruler: ruler_s,
+            laws: vec![
+                LawEntry { law: LawKind::LifeSacred, bounty: 5000, enforcer: EnforcerKind::AlienSecurity },
+                LawEntry { law: LawKind::NoWallBreach, bounty: 800, enforcer: EnforcerKind::AlienSecurity },
+                LawEntry { law: LawKind::NoRobotDamage, bounty: 250, enforcer: EnforcerKind::DefenseDrones },
+                LawEntry { law: LawKind::NoTheft, bounty: 120, enforcer: EnforcerKind::DefenseDrones },
+            ],
+            enforcer_funding: 1.4,
+            legitimacy: 0.75,
+            tax_rate: 0.15,
+            offices,
+            docket: Vec::new(),
+        }
+    }
+
+    /// Run for a public office; wins if `votes > incumbent_votes`. Winning `Mayor`
+    /// transfers rulership of the society symmetrically (Guild 1).
+    pub fn run_for_office(&mut self, office: OfficeKind, candidate: &str, faction: &str, votes: u32, incumbent_votes: u32) -> bool {
+        if votes <= incumbent_votes {
+            return false;
+        }
+        self.offices.insert(
+            office,
+            OfficeHolder {
+                office,
+                holder_name: candidate.to_string(),
+                faction: faction.to_string(),
+                bribe_bias: 0.0,
+            },
+        );
+        if office == OfficeKind::Mayor {
+            self.ruler = faction.to_string();
+        }
+        true
+    }
+
+    /// Set society tax rate (only the `Treasurer` or `Mayor`/`ruler` may change taxes).
+    pub fn set_tax_rate(&mut self, actor_faction: &str, rate: f32) -> bool {
+        let allowed = self.ruler == actor_faction
+            || self.offices.get(&OfficeKind::Treasurer).is_some_and(|o| o.faction == actor_faction)
+            || self.offices.get(&OfficeKind::Mayor).is_some_and(|o| o.faction == actor_faction);
+        if !allowed {
+            return false;
+        }
+        self.tax_rate = rate.clamp(0.0, 0.5);
+        true
+    }
+
+    /// Bribe an office holder to bias their decisions (e.g. Judge leniency).
+    pub fn bribe_official(&mut self, office: OfficeKind, credits: u32) -> bool {
+        if let Some(holder) = self.offices.get_mut(&office) {
+            holder.bribe_bias = (holder.bribe_bias + (credits as f32) / 500.0).clamp(-2.0, 2.0);
+            self.legitimacy = (self.legitimacy - 0.05).max(0.1);
+            return true;
+        }
+        false
+    }
+
+    /// File real or forged evidence onto the society's trial docket.
+    pub fn file_evidence(&mut self, accuser: &str, accused: &str, law: LawKind, strength: f32, forged: bool) -> u64 {
+        let id = self.docket.len() as u64 + 1;
+        self.docket.push(Evidence {
+            id,
+            accuser: accuser.to_string(),
+            accused: accused.to_string(),
+            law,
+            strength: strength.clamp(0.1, 2.0),
+            forged,
+        });
+        id
+    }
+
+    /// Preside over a trial for `accused` using filed evidence, Judge faction loyalty,
+    /// and accumulated bribes (Guild 1).
+    pub fn run_trial(&mut self, accused: &str, defender_bribe: u32) -> TrialVerdict {
+        let case_strength: f32 = self
+            .docket
+            .iter()
+            .filter(|e| e.accused == accused)
+            .map(|e| e.strength)
+            .sum();
+        self.docket.retain(|e| e.accused != accused);
+        if case_strength <= 0.0 {
+            return TrialVerdict::Acquitted;
+        }
+        let judge_bias = self.offices.get(&OfficeKind::Judge).map_or(0.0, |j| {
+            let loyalty = if j.faction == accused { 1.2 } else { 0.0 };
+            j.bribe_bias + loyalty
+        });
+        let bribe_relief = (defender_bribe as f32) / 600.0 + judge_bias;
+        let score = case_strength - bribe_relief;
+        if score <= 0.3 {
+            TrialVerdict::Acquitted
+        } else if score <= 1.0 {
+            TrialVerdict::Fined((score * 500.0).round() as u32)
+        } else if score <= 1.8 {
+            TrialVerdict::Exiled
+        } else {
+            TrialVerdict::Outlawed
+        }
+    }
+
+    /// Enact or update a law (only the current ruler may legislate).
+    pub fn enact_law(&mut self, actor: &str, entry: LawEntry) -> bool {
+        if self.ruler != actor {
+            return false;
+        }
+        self.laws.retain(|l| l.law != entry.law);
+        self.laws.push(entry);
+        true
+    }
+
+    /// Repeal a law from this society's books (only the current ruler may legislate).
+    pub fn repeal_law(&mut self, actor: &str, law: LawKind) -> bool {
+        if self.ruler != actor {
+            return false;
+        }
+        let before = self.laws.len();
+        self.laws.retain(|l| l.law != law);
+        self.laws.len() < before
+    }
+
+    /// Adjust enforcer funding (defunding to 0.0 collapses enforcement).
+    pub fn adjust_funding(&mut self, delta: f32) {
+        self.enforcer_funding = (self.enforcer_funding + delta).clamp(0.0, 2.0);
+    }
+
+    /// Replace the governing faction via election, buyout, or overthrow.
+    pub fn seize(&mut self, challenger: impl Into<String>, new_legitimacy: f32) {
+        self.ruler = challenger.into();
+        self.legitimacy = new_legitimacy.clamp(0.1, 1.0);
+    }
+}
+
 /// Recorded violation and bounty posted by a society (human or alien).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct CrimeRecord {
@@ -352,6 +618,9 @@ pub struct FactionWorld {
     /// Universal crime & bounty ledger across all societies (human and alien).
     #[serde(default)]
     pub crimes: Vec<CrimeRecord>,
+    /// Live mutable governments & law codes per society (human town, bunker, alien world).
+    #[serde(default)]
+    pub governments: BTreeMap<String, Government>,
     /// Strength an alien security strike brings to bear against an early breach.
     pub alien_strike_force: f32,
 }
@@ -375,6 +644,43 @@ impl FactionWorld {
     pub fn treaty_between(&self, a: &str, b: &str) -> Option<TreatyKind> {
         let (x, y) = if a <= b { (a, b) } else { (b, a) };
         self.treaties.iter().find(|t| t.a == x && t.b == y).map(|t| t.kind)
+    }
+
+    /// Enforce `law` in `society` against `offender` using that society's live
+    /// `Government` (if no government is registered yet, falls back to default
+    /// town/alien law code). Returns `None` if the law was repealed or enforcers
+    /// are defunded to zero.
+    pub fn enforce_law(&mut self, society: &str, offender: &str, law: LawKind) -> Option<EnforcementOrder> {
+        let gov = self.governments.entry(society.to_string()).or_insert_with(|| {
+            if society.contains("alien") {
+                Government::alien_default(society, society)
+            } else {
+                Government::town_default(society, "settlers")
+            }
+        });
+        if gov.enforcer_funding <= 0.05 {
+            return None;
+        }
+        let entry = gov.laws.iter().find(|l| l.law == law)?.clone();
+        if entry.enforcer == EnforcerKind::None {
+            return None;
+        }
+        let funding = gov.enforcer_funding;
+        self.crimes.push(CrimeRecord {
+            society: society.to_string(),
+            offender: offender.to_string(),
+            law,
+            bounty_credits: entry.bounty,
+            day: self.day,
+        });
+        Some(EnforcementOrder {
+            society: society.to_string(),
+            offender: offender.to_string(),
+            law,
+            bounty: entry.bounty,
+            enforcer: entry.enforcer,
+            response_strength: funding,
+        })
     }
 
     /// Record a violation in `society`, posting a bounty proportional to severity.
@@ -770,5 +1076,30 @@ mod tests {
         assert!(world.supply_from_delivery("cut_off", "ammo", 20));
         let restored = world.factions.get_mut("cut_off").unwrap().consume_garrison_upkeep();
         assert!(restored > 0.95, "deliveries restore conserved readiness: {restored}");
+
+        // Mutable Government & per-society law enforcement: seize, repeal, swap enforcer, defund
+        let order = world.enforce_law("town", "raiders", LawKind::LifeSacred).expect("town enforces LifeSacred");
+        assert_eq!(order.enforcer, EnforcerKind::TownPolice);
+        {
+            let gov = world.governments.get_mut("town").unwrap();
+            assert!(!gov.repeal_law("player", LawKind::LifeSacred), "non-ruler cannot repeal");
+            gov.seize("player", 0.65);
+            assert!(gov.enact_law("player", LawEntry { law: LawKind::LifeSacred, bounty: 900, enforcer: EnforcerKind::BountyHunters }));
+        }
+        let order2 = world.enforce_law("town", "raiders", LawKind::LifeSacred).unwrap();
+        assert_eq!(order2.enforcer, EnforcerKind::BountyHunters);
+        world.governments.get_mut("town").unwrap().repeal_law("player", LawKind::LifeSacred);
+        assert!(world.enforce_law("town", "raiders", LawKind::LifeSacred).is_none(), "repealed law stops firing");
+
+        // Guild 1: playable public offices, evidence, bribes, trials, and tax control
+        let mut alien_gov = Government::alien_default("alien_network", "alien_network");
+        assert!(!alien_gov.set_tax_rate("player", 0.05), "outsider cannot change alien taxes");
+        assert!(alien_gov.run_for_office(OfficeKind::Treasurer, "Player Rep", "player", 80, 50));
+        assert!(alien_gov.set_tax_rate("player", 0.05), "Treasurer can change taxes");
+        alien_gov.file_evidence("alien_network", "player", LawKind::NoTheft, 1.4, false);
+        assert_eq!(alien_gov.run_trial("player", 0), TrialVerdict::Exiled);
+        alien_gov.file_evidence("alien_network", "player", LawKind::NoTheft, 1.4, true);
+        assert!(alien_gov.bribe_official(OfficeKind::Judge, 800));
+        assert_eq!(alien_gov.run_trial("player", 0), TrialVerdict::Acquitted, "bribed Judge acquits");
     }
 }
