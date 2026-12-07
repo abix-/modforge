@@ -264,6 +264,27 @@ pub enum TreatyKind {
     War,
 }
 
+/// Universal law enforceable by any society (human town, bunker, or alien world).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum LawKind {
+    NoTheft,
+    NoRobotDamage,
+    LifeSacred,
+    NoWallBreach,
+    PayRent,
+    NoContraband,
+}
+
+/// Recorded violation and bounty posted by a society (human or alien).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct CrimeRecord {
+    pub society: String,
+    pub offender: String,
+    pub law: LawKind,
+    pub bounty_credits: u32,
+    pub day: u32,
+}
+
 /// Active diplomatic treaty between two factions.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Treaty {
@@ -287,6 +308,9 @@ pub struct FactionWorld {
     /// Active trade routes exchanging resources between factions.
     #[serde(default)]
     pub trade_routes: Vec<TradeRoute>,
+    /// Universal crime & bounty ledger across all societies (human and alien).
+    #[serde(default)]
+    pub crimes: Vec<CrimeRecord>,
     /// Strength an alien security strike brings to bear against an early breach.
     pub alien_strike_force: f32,
 }
@@ -310,6 +334,34 @@ impl FactionWorld {
     pub fn treaty_between(&self, a: &str, b: &str) -> Option<TreatyKind> {
         let (x, y) = if a <= b { (a, b) } else { (b, a) };
         self.treaties.iter().find(|t| t.a == x && t.b == y).map(|t| t.kind)
+    }
+
+    /// Record a violation in `society`, posting a bounty proportional to severity.
+    pub fn report_crime(&mut self, society: &str, offender: &str, law: LawKind) -> u32 {
+        let bounty = match law {
+            LawKind::PayRent => 40,
+            LawKind::NoTheft | LawKind::NoContraband => 120,
+            LawKind::NoRobotDamage => 250,
+            LawKind::NoWallBreach => 800,
+            LawKind::LifeSacred => 5000,
+        };
+        self.crimes.push(CrimeRecord {
+            society: society.to_string(),
+            offender: offender.to_string(),
+            law,
+            bounty_credits: bounty,
+            day: self.day,
+        });
+        bounty
+    }
+
+    /// Total active bounty on `offender` in `society`.
+    pub fn bounty_on(&self, society: &str, offender: &str) -> u32 {
+        self.crimes
+            .iter()
+            .filter(|c| c.society == society && c.offender == offender)
+            .map(|c| c.bounty_credits)
+            .sum()
     }
 
     /// Combined strength of `leader` plus all living factions with an `Alliance` treaty.
@@ -645,5 +697,11 @@ mod tests {
         assert!(world.aid_faction("player", "bunker_west", "water", 10).is_some());
         assert_eq!(world.treaty_between("player", "bunker_west"), Some(TreatyKind::Alliance));
         assert!(world.coalition_strength("player") > 70.0);
+
+        // Universal laws & bounties: robot damage vs. sacred alien life
+        let robot_b = world.report_crime("alien_network", "player", LawKind::NoRobotDamage);
+        let life_b = world.report_crime("alien_network", "player", LawKind::LifeSacred);
+        assert!(life_b > robot_b * 10);
+        assert_eq!(world.bounty_on("alien_network", "player"), robot_b + life_b);
     }
 }

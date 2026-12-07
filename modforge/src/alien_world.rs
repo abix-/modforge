@@ -219,6 +219,118 @@ pub struct RivalAlienNetwork {
     pub willing_to_sabotage_main: bool,
 }
 
+/// A member of the ruling alien Board of Directors (soft-bodied 1% elite
+/// shielded by automated defense drones; todo Alien Power 2 & 3).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct BoardMember {
+    pub id: u64,
+    pub name: String,
+    pub title: String,
+    pub alive: bool,
+    pub defense_drones: u32,
+    pub drone_strength: f32,
+    pub soft_body_hp: f32,
+}
+
+/// Escalation level caused by harming automated defenses vs. actual alien life (Alien Power 3).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum AlienOutrage {
+    Calm,
+    PropertyAlert,
+    SecurityLockdown,
+    ExistentialTaboo,
+}
+
+/// Political control state of the alien civilization (Alien Power 2).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct AlienPolitics {
+    pub president: String,
+    pub player_approval: f32,
+    pub board: Vec<BoardMember>,
+    pub robots_destroyed: u32,
+    pub aliens_killed: u32,
+    pub outrage: AlienOutrage,
+}
+
+impl AlienPolitics {
+    pub fn new(seed: u64, species: &str) -> Self {
+        const TITLES: [&str; 4] = ["Chair of Ratings", "Director of Sponsors", "Chief Security Oligarch", "Minister of Broadcast"];
+        let board = (0..4u64)
+            .map(|i| BoardMember {
+                id: i + 1,
+                name: format!("{species} Elder #{}", i + 1),
+                title: TITLES[i as usize].to_string(),
+                alive: true,
+                defense_drones: 6 + (salted_index(seed, 200 + i, 8) as u32),
+                drone_strength: 25.0,
+                soft_body_hp: 30.0,
+            })
+            .collect();
+        Self {
+            president: format!("{species} Prime Oligarch"),
+            player_approval: 0.05,
+            board,
+            robots_destroyed: 0,
+            aliens_killed: 0,
+            outrage: AlienOutrage::Calm,
+        }
+    }
+
+    /// Campaign for alien President using viewer popularity & alien worker unrest.
+    pub fn campaign(&mut self, popularity: f32, alien_unrest: f32) -> bool {
+        let gain = 0.08 + popularity.max(0.0) * 0.25 + alien_unrest * 0.30;
+        self.player_approval = (self.player_approval + gain).clamp(0.0, 1.0);
+        if self.player_approval >= 0.51 && self.outrage != AlienOutrage::ExistentialTaboo {
+            self.president = "player".to_string();
+            return true;
+        }
+        false
+    }
+
+    /// Destroying an automated defense robot is bad (security alert), NOT the ultimate taboo.
+    pub fn record_robot_destroyed(&mut self, count: u32) {
+        self.robots_destroyed += count;
+        if self.outrage == AlienOutrage::Calm {
+            self.outrage = AlienOutrage::PropertyAlert;
+        } else if self.robots_destroyed >= 10 && self.outrage == AlienOutrage::PropertyAlert {
+            self.outrage = AlienOutrage::SecurityLockdown;
+        }
+    }
+
+    /// Killing an actual alien is the WORST thing possible from the alien perspective!
+    pub fn record_alien_killed(&mut self, board_member_id: Option<u64>) {
+        self.aliens_killed += 1;
+        self.outrage = AlienOutrage::ExistentialTaboo;
+        self.player_approval = (self.player_approval - 0.5).max(0.0);
+        if let Some(bid) = board_member_id
+            && let Some(m) = self.board.iter_mut().find(|m| m.id == bid)
+        {
+            m.alive = false;
+        }
+    }
+}
+
+/// Symmetric cast of the Truman Show (Wall Break 5): who runs the broadcast
+/// vs. who is trapped inside the set playing for the audience's enjoyment.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ShowCast {
+    pub showrunner_faction: String,
+    pub audience_faction: String,
+    pub contestants: Vec<String>,
+    pub reversed: bool,
+}
+
+impl Default for ShowCast {
+    fn default() -> Self {
+        Self {
+            showrunner_faction: "alien_network".to_string(),
+            audience_faction: "alien_citizens".to_string(),
+            contestants: vec!["player".to_string(), "bunker_east".to_string(), "bunker_north".to_string()],
+            reversed: false,
+        }
+    }
+}
+
 /// The complete generated alien civilization, studio, and reachable home world (Wall Break 3).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct AlienCivilization {
@@ -232,6 +344,10 @@ pub struct AlienCivilization {
     pub research_level: u32,
     #[serde(default)]
     pub rival_networks: Vec<RivalAlienNetwork>,
+    #[serde(default)]
+    pub politics: Option<AlienPolitics>,
+    #[serde(default)]
+    pub show_cast: ShowCast,
     pub studio: StudioLayout,
     pub biomes: Vec<AlienBiome>,
     pub settlements: Vec<AlienSettlement>,
@@ -390,6 +506,8 @@ impl AlienCivilization {
             },
         ];
 
+        let politics = Some(AlienPolitics::new(seed, &species_name));
+
         Self {
             seed,
             species_name,
@@ -399,6 +517,8 @@ impl AlienCivilization {
             research_focus,
             research_level: 1,
             rival_networks,
+            politics,
+            show_cast: ShowCast::default(),
             studio,
             biomes,
             settlements,
@@ -441,6 +561,24 @@ impl AlienCivilization {
         fac.garrison_strength = (fac.garrison_strength * 0.6).max(5.0);
         net.market_share = (net.market_share + 0.08).min(0.65);
         Ok(format!("{} sabotaged {} (garrison now {:.0})", net.name, fac.name, fac.garrison_strength))
+    }
+
+    /// Reverse the Truman Show (Wall Break 5): once the player controls the
+    /// network (by war, stock takeover, or election), cast the alien elites as
+    /// contestants inside the set while human bunker people watch and vote!
+    pub fn reverse_the_show(&mut self, new_showrunner: &str) -> Vec<String> {
+        let elites: Vec<String> = self
+            .politics
+            .as_ref()
+            .map(|p| p.board.iter().filter(|b| b.alive).map(|b| b.name.clone()).collect())
+            .unwrap_or_else(|| vec![format!("{} Oligarch", self.species_name)]);
+        self.show_cast = ShowCast {
+            showrunner_faction: new_showrunner.to_string(),
+            audience_faction: format!("{new_showrunner}_bunkers"),
+            contestants: elites.clone(),
+            reversed: true,
+        };
+        elites
     }
 
     /// Coordinates and salvage yield of a downed alien sensor drone knocked out
@@ -498,5 +636,11 @@ mod tests {
         assert!(civ.cut_rival_deal(0, 1).is_ok());
         assert!(civ.war.facilities[0].garrison_strength < before);
         assert!(civ.is_beyond_wall([civ.studio.wall_radius + 50.0, 0.0, 0.0]));
+
+        // Reverse the Truman Show: cast the alien Board as contestants!
+        let cast = civ.reverse_the_show("player");
+        assert!(civ.show_cast.reversed);
+        assert_eq!(civ.show_cast.showrunner_faction, "player");
+        assert!(!cast.is_empty());
     }
 }

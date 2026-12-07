@@ -63,6 +63,15 @@ pub struct Enterprise {
     pub ad_spend_per_day: u32,
     pub unit_price: u32,
     pub active: bool,
+    /// Alien stock market fields (todo Alien Power 1): share price & ownership map (faction -> shares out of 1000).
+    #[serde(default = "default_share_price")]
+    pub share_price: f32,
+    #[serde(default)]
+    pub shares_held: BTreeMap<String, u32>,
+}
+
+fn default_share_price() -> f32 {
+    10.0
 }
 
 impl Enterprise {
@@ -132,6 +141,40 @@ pub struct EconomyReport {
     pub avg_human_unrest: f32,
 }
 
+/// Any ownable house, apartment, or building in the human or alien world (Economy 3).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Property {
+    pub id: u64,
+    pub name: String,
+    pub is_alien_world: bool,
+    pub owner_faction: String,
+    pub tenant_name: Option<String>,
+    pub sale_price: u32,
+    pub rent_per_day: u32,
+}
+
+/// Kind of open contract any faction (human or alien) can post or accept.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ContractKind {
+    EscortDelivery,
+    SabotageEnterprise,
+    RaidBunker,
+    DeliverGoods,
+    ElectionCampaign,
+}
+
+/// A live contract posted on the shared human/alien market.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Contract {
+    pub id: u64,
+    pub issuer: String,
+    pub target: String,
+    pub kind: ContractKind,
+    pub reward_credits: u32,
+    pub claimed_by: Option<String>,
+    pub completed: bool,
+}
+
 /// The unified DRY economy world running human bunkers and alien society alike.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct EconomyWorld {
@@ -139,10 +182,19 @@ pub struct EconomyWorld {
     pub next_id: u64,
     pub enterprises: BTreeMap<u64, Enterprise>,
     pub deliveries: Vec<Delivery>,
+    /// Ownable properties (human houses, alien residences, apartments) with rent & eviction.
+    #[serde(default)]
+    pub properties: BTreeMap<u64, Property>,
+    /// Open contracts posted by human bunkers, rival alien networks, or elites.
+    #[serde(default)]
+    pub contracts: Vec<Contract>,
     /// Total ad revenue collected by the alien TV company from alien businesses.
     pub network_ad_treasury: u32,
     /// Stolen goods held by raiding factions awaiting transfer.
     pub raided_loot: BTreeMap<String, BTreeMap<String, u32>>,
+    /// Liquid credits held by each faction for stock market & property trading.
+    #[serde(default)]
+    pub faction_credits: BTreeMap<String, u32>,
 }
 
 impl EconomyWorld {
@@ -156,6 +208,84 @@ impl EconomyWorld {
         ent.id = id;
         self.enterprises.insert(id, ent);
         id
+    }
+
+    pub fn add_property(&mut self, mut prop: Property) -> u64 {
+        let id = self.alloc_id();
+        prop.id = id;
+        self.properties.insert(id, prop);
+        id
+    }
+
+    /// Post a new contract (escort, sabotage, raid, delivery, campaign) on the market.
+    pub fn post_contract(&mut self, issuer: &str, target: &str, kind: ContractKind, reward_credits: u32) -> u64 {
+        let id = self.alloc_id();
+        self.contracts.push(Contract {
+            id,
+            issuer: issuer.to_string(),
+            target: target.to_string(),
+            kind,
+            reward_credits,
+            claimed_by: None,
+            completed: false,
+        });
+        id
+    }
+
+    /// Claim and complete a contract, paying `reward_credits` into `contractor`'s balance.
+    pub fn complete_contract(&mut self, contract_id: u64, contractor: &str) -> Result<u32, String> {
+        let Some(c) = self.contracts.iter_mut().find(|c| c.id == contract_id) else {
+            return Err("contract not found".to_string());
+        };
+        if c.completed {
+            return Err("contract already completed".to_string());
+        }
+        c.claimed_by = Some(contractor.to_string());
+        c.completed = true;
+        let reward = c.reward_credits;
+        *self.faction_credits.entry(contractor.to_string()).or_default() += reward;
+        Ok(reward)
+    }
+
+    /// Buy any human or alien property at `sale_price` (Economy 3).
+    pub fn buy_property(&mut self, buyer: &str, property_id: u64) -> Result<(), String> {
+        let price = self
+            .properties
+            .get(&property_id)
+            .ok_or_else(|| "property not found".to_string())?
+            .sale_price;
+        let bal = self.faction_credits.entry(buyer.to_string()).or_default();
+        if *bal < price {
+            return Err(format!("need {price} credits, have {bal}"));
+        }
+        *bal -= price;
+        if let Some(p) = self.properties.get_mut(&property_id) {
+            p.owner_faction = buyer.to_string();
+        }
+        Ok(())
+    }
+
+    /// Set daily rent on a property owned by `owner`.
+    pub fn set_rent(&mut self, owner: &str, property_id: u64, rent: u32) -> Result<(), String> {
+        let Some(p) = self.properties.get_mut(&property_id) else {
+            return Err("property not found".to_string());
+        };
+        if p.owner_faction != owner {
+            return Err("not the owner".to_string());
+        }
+        p.rent_per_day = rent;
+        Ok(())
+    }
+
+    /// Evict the current tenant from a property owned by `owner` (or move someone else in).
+    pub fn evict_tenant(&mut self, owner: &str, property_id: u64, replacement: Option<String>) -> Result<Option<String>, String> {
+        let Some(p) = self.properties.get_mut(&property_id) else {
+            return Err("property not found".to_string());
+        };
+        if p.owner_faction != owner {
+            return Err("not the owner".to_string());
+        }
+        Ok(std::mem::replace(&mut p.tenant_name, replacement))
     }
 
     /// Dispatch a real shipment from `from_id` to `to_id`, removing stock at origin.
@@ -230,10 +360,55 @@ impl EconomyWorld {
         };
         e.active = false;
         e.ad_spend_per_day = 0;
+        // Sabotage crashes share price (enabling cheap hostile takeover!).
+        e.share_price = (e.share_price * 0.45).max(1.0);
         for w in &mut e.workers {
             w.unrest = (w.unrest + 0.35).min(1.0);
         }
         true
+    }
+
+    /// Buy `shares` (out of 1000 total) in `enterprise_id` on the alien stock market.
+    /// Exceeding 500 shares (>50%) triggers a hostile takeover transferring `owner_faction`!
+    pub fn buy_shares(&mut self, buyer: &str, enterprise_id: u64, shares: u32) -> Result<bool, String> {
+        if shares == 0 {
+            return Err("must buy at least 1 share".to_string());
+        }
+        let price = self
+            .enterprises
+            .get(&enterprise_id)
+            .ok_or_else(|| "enterprise not found".to_string())?
+            .share_price;
+        let cost = (price * shares as f32).ceil() as u32;
+        let bal = self.faction_credits.entry(buyer.to_string()).or_default();
+        if *bal < cost {
+            return Err(format!("need {cost} credits, have {bal}"));
+        }
+        *bal -= cost;
+        let ent = self.enterprises.get_mut(&enterprise_id).unwrap();
+        let held = ent.shares_held.entry(buyer.to_string()).or_default();
+        *held = (*held + shares).min(1000);
+        // Buying pressure nudges share price up.
+        ent.share_price *= 1.0 + (shares as f32 / 2000.0);
+        if *held > 500 && ent.owner_faction != buyer {
+            ent.owner_faction = buyer.to_string();
+            return Ok(true); // Hostile takeover!
+        }
+        Ok(false)
+    }
+
+    /// Sell `shares` back to the market at current `share_price`.
+    pub fn sell_shares(&mut self, seller: &str, enterprise_id: u64, shares: u32) -> Result<u32, String> {
+        let ent = self.enterprises.get_mut(&enterprise_id).ok_or_else(|| "enterprise not found".to_string())?;
+        let held = ent.shares_held.entry(seller.to_string()).or_default();
+        if *held < shares {
+            return Err("not enough shares held".to_string());
+        }
+        *held -= shares;
+        let proceeds = (ent.share_price * shares as f32).floor() as u32;
+        ent.share_price = (ent.share_price * (1.0 - shares as f32 / 2500.0)).max(1.0);
+        *self.faction_credits.entry(seller.to_string()).or_default() += proceeds;
+        Ok(proceeds)
     }
 
     /// Advance one economic day across all human and alien enterprises, jobs,
@@ -291,6 +466,13 @@ impl EconomyWorld {
             }
         }
 
+        // 3.5. Collect daily rent on all occupied properties into their owners' credits.
+        for prop in self.properties.values() {
+            if prop.tenant_name.is_some() && prop.rent_per_day > 0 {
+                *self.faction_credits.entry(prop.owner_faction.clone()).or_default() += prop.rent_per_day;
+            }
+        }
+
         // 4. Measure average worker unrest in alien vs. human enterprises.
         let (mut a_sum, mut a_cnt, mut h_sum, mut h_cnt) = (0.0f32, 0usize, 0.0f32, 0usize);
         for ent in self.enterprises.values() {
@@ -343,6 +525,8 @@ mod tests {
             ad_spend_per_day: 0,
             unit_price: 8,
             active: true,
+            share_price: 10.0,
+            shares_held: BTreeMap::new(),
         });
 
         // Alien sponsor factory producing neural snacks & buying TV commercials
@@ -381,6 +565,8 @@ mod tests {
             ad_spend_per_day: 40,
             unit_price: 15,
             active: true,
+            share_price: 20.0,
+            shares_held: BTreeMap::new(),
         });
 
         let day1 = econ.step_day();
@@ -398,5 +584,34 @@ mod tests {
         let day2 = econ.step_day();
         assert_eq!(day2.ad_revenue_to_network, 0);
         assert!(day2.avg_alien_unrest > 0.3);
+
+        // Sabotage crashed share_price -> player buys >50% equity for a hostile takeover!
+        econ.faction_credits.insert("player".into(), 20_000);
+        let takeover = econ.buy_shares("player", alien_corp, 501).unwrap();
+        assert!(takeover, "owning >50% shares transfers corporate control");
+        assert_eq!(econ.enterprises[&alien_corp].owner_faction, "player");
+
+        // Property ownership, rent collection, and eviction (Economy 3)
+        let prop_id = econ.add_property(Property {
+            id: 0,
+            name: "Spire Penthouse #4".into(),
+            is_alien_world: true,
+            owner_faction: "alien_network".into(),
+            tenant_name: Some("Zor_ad".into()),
+            sale_price: 500,
+            rent_per_day: 25,
+        });
+        econ.buy_property("player", prop_id).unwrap();
+        econ.set_rent("player", prop_id, 60).unwrap();
+        let before = econ.faction_credits["player"];
+        econ.step_day();
+        assert_eq!(econ.faction_credits["player"], before + 60);
+        let evicted = econ.evict_tenant("player", prop_id, Some("Mina (Bunker Utopia)".into())).unwrap();
+        assert_eq!(evicted.as_deref(), Some("Zor_ad"));
+
+        // Shared contract market (e.g., rival alien network hiring player to sabotage)
+        let cid = econ.post_contract("FringeFeed", "Alien Sponsor Snacks", ContractKind::SabotageEnterprise, 750);
+        let paid = econ.complete_contract(cid, "player").unwrap();
+        assert_eq!(paid, 750);
     }
 }
