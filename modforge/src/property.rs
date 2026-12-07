@@ -18,7 +18,26 @@ pub enum PropertyKind {
     SafeHouse,
 }
 
-/// One ownable property deed.
+/// Axis-aligned 2D world property lines for a deeded parcel (`min..max` metres).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct ParcelBounds {
+    pub min_x: f32,
+    pub min_z: f32,
+    pub max_x: f32,
+    pub max_z: f32,
+}
+
+impl ParcelBounds {
+    pub fn contains(self, x: f32, z: f32) -> bool {
+        x >= self.min_x && x <= self.max_x && z >= self.min_z && z <= self.max_z
+    }
+
+    pub fn area(self) -> f32 {
+        (self.max_x - self.min_x).max(0.0) * (self.max_z - self.min_z).max(0.0)
+    }
+}
+
+/// One ownable property deed with exact world property lines and recurring bills.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct PropertyDeed {
     pub id: u64,
@@ -33,6 +52,16 @@ pub struct PropertyDeed {
     pub tenant: Option<String>,
     pub daily_rent: i64,
     pub lender: Option<String>,
+    #[serde(default)]
+    pub bounds: ParcelBounds,
+    #[serde(default)]
+    pub tier: u32,
+    #[serde(default)]
+    pub daily_utility_bill: i64,
+    #[serde(default)]
+    pub daily_tv_bill: i64,
+    #[serde(default)]
+    pub for_sale: bool,
 }
 
 /// Complete real-estate ledger across all districts and factions.
@@ -68,9 +97,65 @@ impl PropertyLedger {
                 tenant: None,
                 daily_rent: 0,
                 lender: None,
+                bounds: ParcelBounds::default(),
+                tier: 1,
+                daily_utility_bill: 8,
+                daily_tv_bill: 4,
+                for_sale: true,
             },
         );
         id
+    }
+
+    /// Register a deeded world parcel with exact 2D property lines and tier-scaled bills.
+    #[allow(clippy::too_many_arguments)]
+    pub fn register_parcel(
+        &mut self,
+        name: impl Into<String>,
+        district: impl Into<String>,
+        kind: PropertyKind,
+        owner: impl Into<String>,
+        bounds: ParcelBounds,
+        tier: u32,
+        for_sale: bool,
+    ) -> u64 {
+        let t = tier.max(1);
+        let value = (18_000.0 * (1.55f32).powi((t - 1).min(20) as i32)) as i64;
+        let id = self.list_property(name, district, kind, owner, value);
+        if let Some(d) = self.deeds.get_mut(&id) {
+            d.bounds = bounds;
+            d.tier = t;
+            d.daily_utility_bill = (6 * t as i64).max(4);
+            d.daily_tv_bill = (3 * t as i64).max(2);
+            d.for_sale = for_sale;
+        }
+        id
+    }
+
+    /// Look up which deeded parcel owns world point `(x, z)` by exact property lines.
+    pub fn parcel_at(&self, x: f32, z: f32) -> Option<&PropertyDeed> {
+        self.deeds.values().find(|d| d.bounds.area() > 0.0 && d.bounds.contains(x, z))
+    }
+
+    /// Direct deed sale transferring ownership cleanly and clearing `for_sale`.
+    pub fn sell_deed(&mut self, deed_id: u64, buyer: impl Into<String>, price: i64) -> Option<(String, i64)> {
+        let deed = self.deeds.get_mut(&deed_id)?;
+        if !deed.for_sale || price < deed.market_value {
+            return None;
+        }
+        let prev_owner = std::mem::replace(&mut deed.owner, buyer.into());
+        deed.for_sale = false;
+        deed.missed_payments = 0;
+        Some((prev_owner, price))
+    }
+
+    /// Total daily living bills (mortgage/rent + power/water + TV) due on a parcel.
+    pub fn daily_bills_due(&self, deed_id: u64) -> i64 {
+        let Some(d) = self.deeds.get(&deed_id) else {
+            return 0;
+        };
+        let housing = if d.daily_rent > 0 { d.daily_rent } else { d.daily_mortgage_due };
+        housing + d.daily_utility_bill + d.daily_tv_bill
     }
 
     pub fn buy_with_mortgage(

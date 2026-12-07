@@ -460,6 +460,46 @@ impl Town {
         district_tier + part_bonus
     }
 
+    /// Every lot in town as a deeded parcel with exact world property-line
+    /// bounds, neighborhood district name, income tier (`1..infinity`), and
+    /// house vs commercial storefront kind (`modforge::property`).
+    pub fn parcels(&self) -> Vec<(String, String, crate::property::PropertyKind, crate::property::ParcelBounds, u32)> {
+        let half_w = self.lot.x * 0.5;
+        let half_d = self.lot.y * 0.5;
+        self.lots
+            .iter()
+            .enumerate()
+            .map(|(i, lot)| {
+                let tier = self.tier_of(i);
+                let front_x_dominant = lot.front.x.abs() >= lot.front.y.abs();
+                let (hx, hz) = if front_x_dominant { (half_d, half_w) } else { (half_w, half_d) };
+                let bounds = crate::property::ParcelBounds {
+                    min_x: lot.at.x - hx,
+                    min_z: lot.at.y - hz,
+                    max_x: lot.at.x + hx,
+                    max_z: lot.at.y + hz,
+                };
+                let district = match lot.part {
+                    Part::MainStreet => "main_street".to_string(),
+                    Part::CulDeSac => format!("culdesac_t{}", self.neighborhood_bias(i) + 1),
+                    Part::Edge => "town_edge".to_string(),
+                    Part::Residential => format!("neighborhood_t{}", self.neighborhood_bias(i) + 1),
+                };
+                let (name, kind) = if lot.house {
+                    (format!("Lot #{} Residence", i + 1), crate::property::PropertyKind::House)
+                } else {
+                    let place_name = self
+                        .places
+                        .iter()
+                        .find(|(idx, _)| *idx == i)
+                        .map_or("Commercial Lot", |(_, p)| p.name.as_str());
+                    (format!("Lot #{} ({})", i + 1, place_name), crate::property::PropertyKind::Storefront)
+                };
+                (name, district, kind, bounds, tier)
+            })
+            .collect()
+    }
+
     /// The tier of what stands on lot `i` (topside-town "Tiers"), rolled
     /// once from its kind's usual tier + its neighborhood's wealth bias +
     /// radial distance: the same every time for a seed, and another in another world.
