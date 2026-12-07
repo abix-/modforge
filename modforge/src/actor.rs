@@ -143,6 +143,36 @@ impl Dynasty {
     }
 }
 
+/// Emergent role derived directly from live simulation entities (ZERO hardcoded
+/// profession enums or cast shortlists. Dwarf Fortress / Guild 2 principle):
+/// a baker exists because an `Enterprise` produces bread; a judge exists because
+/// a `Government` has a `Judge` office; a poacher exists because a `LawCode`
+/// leaves a species unprotected and an actor's `Disposition` exploits that gap.
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+pub enum WorldRoleSource {
+    EnterpriseWorker {
+        enterprise_name: String,
+        output_good: String,
+        wage: u32,
+    },
+    GovernmentOfficial {
+        society: String,
+        office_title: String,
+    },
+    LawEnforcer {
+        society: String,
+        enforcer_label: String,
+        funding: f32,
+    },
+    PropertyResident {
+        property_name: String,
+        is_owner: bool,
+    },
+    FreeAgent {
+        disposition: Disposition,
+    },
+}
+
 /// Capabilities gated purely by `Sentience` and `intelligence` (0.0..=1.0).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Capability {
@@ -507,6 +537,95 @@ impl ActorDef {
             loot_tier_bonus: ((score / 1.5).floor() as u32).min(4) + hoarder,
             guaranteed_socketables: (self.mutations.len() as u32 / 2) + hoarder,
             x_tier_bonus_odds: (score * 0.08).clamp(0.0, 0.75),
+        }
+    }
+
+    /// Synthesize ANY living actor directly from live world state (`species`,
+    /// `WorldRoleSource`, `faction`, `tech_tier`, `seed`) with ZERO hardcoded
+    /// cast or profession lists (Cast Gen 1).
+    pub fn from_world_role(
+        species: &str,
+        role: &WorldRoleSource,
+        faction: Option<String>,
+        tech_tier: u32,
+        seed: u64,
+    ) -> Self {
+        use crate::roll::salted_index;
+        let tier = tech_tier.max(1) as f32;
+        let (title, behaviour, hp_base, sight, reach, weapon) = match role {
+            WorldRoleSource::EnterpriseWorker { enterprise_name, output_good, .. } => (
+                format!("{enterprise_name} ({output_good})"),
+                Behaviour::Guard,
+                80.0 + tier * 5.0,
+                22.0,
+                1.6,
+                None,
+            ),
+            WorldRoleSource::GovernmentOfficial { society, office_title } => (
+                format!("{society} {office_title}"),
+                Behaviour::Guard,
+                85.0 + tier * 6.0,
+                24.0,
+                1.6,
+                None,
+            ),
+            WorldRoleSource::LawEnforcer { society, enforcer_label, funding } => (
+                format!("{society} {enforcer_label}"),
+                Behaviour::Guard,
+                100.0 + funding * 35.0 + tier * 8.0,
+                32.0,
+                2.0,
+                Some("pipe".to_string()),
+            ),
+            WorldRoleSource::PropertyResident { property_name, is_owner } => (
+                format!("{} of {property_name}", if *is_owner { "Owner" } else { "Tenant" }),
+                Behaviour::Guard,
+                75.0 + tier * 4.0,
+                22.0,
+                1.5,
+                None,
+            ),
+            WorldRoleSource::FreeAgent { disposition } => {
+                let aggressive = matches!(disposition, Disposition::Poacher | Disposition::Thief | Disposition::Vigilante);
+                (
+                    format!("{species} {disposition:?}"),
+                    if aggressive { Behaviour::Hunter } else { Behaviour::Guard },
+                    75.0 + tier * 6.0,
+                    24.0 + if aggressive { 6.0 } else { 0.0 },
+                    1.8,
+                    if aggressive { Some("pipe".to_string()) } else { None },
+                )
+            }
+        };
+        let skin_colour = if species.eq_ignore_ascii_case("human") {
+            None
+        } else {
+            Some([
+                0.20 + (salted_index(seed, 11, 65) as f32) / 100.0,
+                0.30 + (salted_index(seed, 12, 65) as f32) / 100.0,
+                0.25 + (salted_index(seed, 13, 65) as f32) / 100.0,
+            ])
+        };
+        Self {
+            name: title,
+            species: species.to_string(),
+            skin_colour,
+            sentience: Sentience::Sapient,
+            intelligence: (0.45 + (salted_index(seed, 14, 50) as f32) / 100.0).clamp(0.4, 0.98),
+            faction,
+            behaviour,
+            max_health: hp_base,
+            protection: Protection::default(),
+            weapon,
+            weapon_layers: Vec::new(),
+            sight,
+            reach,
+            carries: Vec::new(),
+            mutations: Vec::new(),
+            rarity: Rarity::Normal,
+            creature_goal: None,
+            rules: RuleGraph::default(),
+            lineage: Lineage::default(),
         }
     }
 }
@@ -1278,5 +1397,33 @@ mod tests {
         assert!(!dyn_house.is_extinct());
         assert_eq!(dyn_house.record_permadeath(ActorId(2)), None);
         assert!(dyn_house.is_extinct(), "last member dying ends the dynasty");
+
+        // Cast Gen 1: zero hardcoded profession lists - actors derive directly from world state
+        let baker = ActorDef::from_world_role(
+            "human",
+            &WorldRoleSource::EnterpriseWorker {
+                enterprise_name: "Corner Bakery".into(),
+                output_good: "bread".into(),
+                wage: 14,
+            },
+            Some("settlers".into()),
+            1,
+            101,
+        );
+        let alien_judge = ActorDef::from_world_role(
+            "vakkex",
+            &WorldRoleSource::GovernmentOfficial {
+                society: "alien_network".into(),
+                office_title: "Judge".into(),
+            },
+            Some("alien_network".into()),
+            5,
+            202,
+        );
+        assert_eq!(baker.species, "human");
+        assert!(baker.name.contains("bread"));
+        assert_eq!(alien_judge.species, "vakkex");
+        assert!(alien_judge.skin_colour.is_some());
+        assert!(alien_judge.max_health > baker.max_health);
     }
 }
