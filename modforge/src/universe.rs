@@ -48,6 +48,7 @@ use crate::market_events::MacroEconomy;
 use crate::medical_sim::MedicalSystem;
 use crate::mercenary::MercenaryBoard;
 use crate::mining_sim::SubsurfaceMap;
+use crate::npc_memory_drama::DramaLedger;
 use crate::pet_taming::CompanionRoster;
 use crate::power_politics::CivicStabilityBoard;
 use crate::prison::PrisonSystem;
@@ -153,6 +154,7 @@ pub struct UniverseSim {
     pub households: HouseholdLedger,
     pub contracts: ContractBoard,
     pub stability: CivicStabilityBoard,
+    pub drama: DramaLedger,
 }
 
 impl UniverseSim {
