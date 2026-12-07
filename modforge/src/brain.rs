@@ -870,8 +870,8 @@ pub fn knows_better(t: &mut Think, _: &Target) -> bool {
 /// radius, off their map when any such spot is.
 pub fn enter_wander(t: &mut Think, _: &Target) -> Option<Target> {
     // Active daytime town life: stroll, visit neighbors/shops, and patrol
-    // ~55% of idle thinks (instead of standing frozen 90% of the time).
-    let chance = if t.p.night { 120 } else { 550 };
+    // ~88% of idle thinks (brief 12% natural pauses instead of standing frozen).
+    let chance = if t.p.night { 120 } else { 880 };
     if !t.roll.chance(chance) {
         return Some(Target::None);
     }
