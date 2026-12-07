@@ -15,6 +15,7 @@ pub mod args;
 pub mod biome;
 pub mod brain;
 pub mod building;
+pub mod bunker;
 pub mod buying;
 pub mod chance;
 pub mod client;

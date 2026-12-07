@@ -163,6 +163,27 @@ pub struct ResourceNode {
     pub contested_by: Vec<String>,
 }
 
+/// Strategic goal pursued by a living faction (todo Factions 1).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum FactionGoal {
+    ExpandIndustry,
+    DominateResources,
+    UncoverShow,
+    FortifyDeep,
+    ConquerRivals,
+    ServeAliens,
+}
+
+/// Active trade route exchanging goods between two allied or trading factions.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TradeRoute {
+    pub from: String,
+    pub to: String,
+    pub sends: String,
+    pub receives: String,
+    pub qty: u32,
+}
+
 /// Symmetric live state for every faction in the universe (player, rival
 /// human bunkers, and alien factions all obey the exact same rules).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -180,6 +201,8 @@ pub struct FactionState {
     pub show_awareness: f32,
     /// True once this faction has literally breached the set wall.
     pub wall_breached: bool,
+    #[serde(default)]
+    pub goal: Option<FactionGoal>,
     pub stockpile: BTreeMap<String, u32>,
     pub businesses: Vec<Business>,
 }
@@ -197,6 +220,7 @@ impl FactionState {
             strength: if is_alien { 100.0 } else { 10.0 },
             show_awareness: if is_alien { 1.0 } else { 0.0 },
             wall_breached: is_alien,
+            goal: Some(if is_alien { FactionGoal::ServeAliens } else { FactionGoal::ExpandIndustry }),
             stockpile: BTreeMap::new(),
             businesses: Vec::new(),
         }
@@ -227,6 +251,26 @@ pub enum DeterrenceEvent {
     RivalBreachedWall { faction: String },
     OverwhelmingStrike { target: String, attacker_strength: f32, defender_strength: f32, wiped_out: bool },
     ResourceContested { node_id: u64, resource: String, challenger: String, holder: Option<String> },
+    BunkerAssault { attacker: String, defender: String, breached: bool, looted: u32 },
+    TreatySigned { a: String, b: String, kind: TreatyKind },
+}
+
+/// Diplomatic agreement between any two living factions (todo Factions 3).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum TreatyKind {
+    TradePact,
+    Alliance,
+    NonAggression,
+    War,
+}
+
+/// Active diplomatic treaty between two factions.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Treaty {
+    pub a: String,
+    pub b: String,
+    pub kind: TreatyKind,
+    pub since_day: u32,
 }
 
 /// Symmetric multi-faction strategic layer: rival bunkers and alien factions
@@ -237,6 +281,12 @@ pub struct FactionWorld {
     pub day: u32,
     pub factions: BTreeMap<String, FactionState>,
     pub nodes: Vec<ResourceNode>,
+    /// Active diplomatic treaties between factions (todo Factions 3).
+    #[serde(default)]
+    pub treaties: Vec<Treaty>,
+    /// Active trade routes exchanging resources between factions.
+    #[serde(default)]
+    pub trade_routes: Vec<TradeRoute>,
     /// Strength an alien security strike brings to bear against an early breach.
     pub alien_strike_force: f32,
 }
@@ -244,6 +294,89 @@ pub struct FactionWorld {
 impl FactionWorld {
     pub fn add_faction(&mut self, state: FactionState) {
         self.factions.insert(state.name.clone(), state);
+    }
+
+    /// Sign or update a diplomatic treaty between two living factions (todo Factions 3).
+    pub fn sign_treaty(&mut self, a: &str, b: &str, kind: TreatyKind) -> Option<DeterrenceEvent> {
+        if a == b || !self.factions.contains_key(a) || !self.factions.contains_key(b) {
+            return None;
+        }
+        let (x, y) = if a <= b { (a.to_string(), b.to_string()) } else { (b.to_string(), a.to_string()) };
+        self.treaties.retain(|t| !(t.a == x && t.b == y));
+        self.treaties.push(Treaty { a: x.clone(), b: y.clone(), kind, since_day: self.day });
+        Some(DeterrenceEvent::TreatySigned { a: x, b: y, kind })
+    }
+
+    pub fn treaty_between(&self, a: &str, b: &str) -> Option<TreatyKind> {
+        let (x, y) = if a <= b { (a, b) } else { (b, a) };
+        self.treaties.iter().find(|t| t.a == x && t.b == y).map(|t| t.kind)
+    }
+
+    /// Combined strength of `leader` plus all living factions with an `Alliance` treaty.
+    pub fn coalition_strength(&self, leader: &str) -> f32 {
+        let base = self.factions.get(leader).filter(|f| f.alive).map_or(0.0, |f| f.strength);
+        let allies: f32 = self
+            .factions
+            .values()
+            .filter(|f| f.alive && f.name != leader && self.treaty_between(leader, &f.name) == Some(TreatyKind::Alliance))
+            .map(|f| f.strength * 0.75)
+            .sum();
+        base + allies
+    }
+
+    /// Run daily resource exchanges across all active trade routes between living factions.
+    pub fn step_trade(&mut self) {
+        let routes = self.trade_routes.clone();
+        for r in routes {
+            let can_from = self.factions.get(&r.from).is_some_and(|f| f.alive && f.resource_count(&r.sends) >= r.qty);
+            let can_to = self.factions.get(&r.to).is_some_and(|f| f.alive && f.resource_count(&r.receives) >= r.qty);
+            if can_from && can_to {
+                if let Some(a) = self.factions.get_mut(&r.from) {
+                    *a.stockpile.entry(r.sends.clone()).or_default() -= r.qty;
+                    a.add_resource(&r.receives, r.qty);
+                }
+                if let Some(b) = self.factions.get_mut(&r.to) {
+                    *b.stockpile.entry(r.receives.clone()).or_default() -= r.qty;
+                    b.add_resource(&r.sends, r.qty);
+                }
+            }
+        }
+    }
+
+    /// Launch a bunker assault from `attacker` against `defender` (todo Bunker 2).
+    pub fn assault_bunker(&mut self, attacker: &str, defender: &str, defender_bunker: &mut crate::bunker::BunkerComplex) -> Option<DeterrenceEvent> {
+        let atk_str = self.factions.get(attacker).filter(|f| f.alive)?.strength;
+        let def_str = self.factions.get(defender).filter(|f| f.alive)?.strength;
+        let outcome = defender_bunker.resolve_assault(attacker, atk_str, def_str);
+        let mut looted = 0u32;
+        if outcome.breached {
+            let stolen: Vec<(String, u32)> = self
+                .factions
+                .get_mut(defender)
+                .map(|d| {
+                    d.stockpile
+                        .iter_mut()
+                        .map(|(k, v)| {
+                            let take = ((*v as f32) * outcome.loot_share).floor() as u32;
+                            *v = v.saturating_sub(take);
+                            (k.clone(), take)
+                        })
+                        .collect()
+                })
+                .unwrap_or_default();
+            if let Some(a) = self.factions.get_mut(attacker) {
+                for (k, qty) in stolen {
+                    looted += qty;
+                    a.add_resource(&k, qty);
+                }
+            }
+        }
+        Some(DeterrenceEvent::BunkerAssault {
+            attacker: attacker.to_string(),
+            defender: defender.to_string(),
+            breached: outcome.breached,
+            looted,
+        })
     }
 
     /// Advance one simulated day for every living faction (player + rivals + aliens).

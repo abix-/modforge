@@ -6,6 +6,8 @@
 //! when it starts); the clock is plain arithmetic toward that moment; the
 //! consumer decides what counts as shelter and rolls the new world.
 
+use serde::{Deserialize, Serialize};
+
 /// How long each part of a storm lasts, in seconds; read from a game's
 /// content (topside's content/storm.yaml).
 #[derive(Clone, Copy, Debug, PartialEq, serde::Deserialize)]
@@ -230,6 +232,254 @@ pub fn storm_at(from: f32, days: (f32, f32), day_secs: f32, seed: u64) -> f32 {
     from + (low + (high - low) * share) * day_secs
 }
 
+// ---------------------------------------------------------------------------
+// Storm Gen 1 & 2: compositional unpredictable storms + unknown-until-researched
+// ---------------------------------------------------------------------------
+
+/// What a compositional storm targets (todo Storm Gen 1).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum StormTarget {
+    EveryoneOutside,
+    LivestockOnly,
+    ElectronicsOnly,
+    OpenDoorsOnly,
+    MetalGearOnly,
+    TopsideStructuresOnly,
+    Everything,
+}
+
+impl StormTarget {
+    pub const ALL: [StormTarget; 7] = [
+        StormTarget::EveryoneOutside,
+        StormTarget::LivestockOnly,
+        StormTarget::ElectronicsOnly,
+        StormTarget::OpenDoorsOnly,
+        StormTarget::MetalGearOnly,
+        StormTarget::TopsideStructuresOnly,
+        StormTarget::Everything,
+    ];
+}
+
+/// How a compositional storm penetrates shelters and bunkers.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum StormPenetration {
+    SurfaceOnly,
+    /// Seeps into bunkers unless exterior/room doors are closed.
+    OpenDoorSeepage,
+    /// Vertical lightning column punching 4+ subterranean levels down.
+    VerticalBolt { depth_levels: u32 },
+    /// Slow thermal / fire seepage into shallow bunker floors.
+    ThermalSeep,
+    /// Electromagnetic pulse knocking out unshielded power grids.
+    EmpPulse,
+    /// Full reality shift wiping topside while deep bunkers endure.
+    RealityShift,
+}
+
+/// Concrete hazard delivered by a compositional storm.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum StormHazard {
+    ScorchSurface,
+    FireSeep,
+    LightningColumn,
+    PowerKnockout,
+    WorldWipe,
+    LivestockCull,
+    Corrosion,
+    MemoryFog,
+}
+
+impl StormHazard {
+    pub const ALL: [StormHazard; 8] = [
+        StormHazard::ScorchSurface,
+        StormHazard::FireSeep,
+        StormHazard::LightningColumn,
+        StormHazard::PowerKnockout,
+        StormHazard::WorldWipe,
+        StormHazard::LivestockCull,
+        StormHazard::Corrosion,
+        StormHazard::MemoryFog,
+    ];
+}
+
+/// One compositionally generated storm with atmospheric tells and hidden mechanics.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GeneratedStorm {
+    pub signature_id: u64,
+    pub sky_tell: String,
+    pub sound_tell: String,
+    pub target: StormTarget,
+    pub penetration: StormPenetration,
+    pub hazards: Vec<StormHazard>,
+}
+
+impl GeneratedStorm {
+    /// Roll an unpredictable storm from `seed` and `storm_num` (the only pattern
+    /// is the lack of a pattern; deterministic for the same seed and storm).
+    pub fn roll(seed: u64, storm_num: u32) -> Self {
+        const SKIES: [&str; 8] = [
+            "bruised violet",
+            "ash amber",
+            "sickly green",
+            "bleached white",
+            "copper red",
+            "static blue",
+            "pitch black",
+            "oil-slick iridescence",
+        ];
+        const SOUNDS: [&str; 8] = [
+            "low metallic hum",
+            "crackling glass wind",
+            "distant thunder choir",
+            "dead silence",
+            "hissing steam roar",
+            "high-pitched whine",
+            "sub-bass thumping",
+            "sizzling static",
+        ];
+        let s = seed ^ (u64::from(storm_num).wrapping_mul(0x9E37_79B9_7F4A_7C15));
+        let target = StormTarget::ALL[crate::roll::salted_index(s, 1, StormTarget::ALL.len() as u64) as usize];
+        let penetration = match crate::roll::salted_index(s, 2, 6) {
+            0 => StormPenetration::SurfaceOnly,
+            1 => StormPenetration::OpenDoorSeepage,
+            2 => StormPenetration::VerticalBolt {
+                depth_levels: 4 + (crate::roll::salted_index(s, 3, 4) as u32),
+            },
+            3 => StormPenetration::ThermalSeep,
+            4 => StormPenetration::EmpPulse,
+            _ => StormPenetration::RealityShift,
+        };
+        let hazard_count = 1 + (crate::roll::salted_index(s, 4, 3) as usize);
+        let mut hazards = Vec::with_capacity(hazard_count);
+        for i in 0..hazard_count {
+            let h = StormHazard::ALL[crate::roll::salted_index(s, 10 + i as u64, StormHazard::ALL.len() as u64) as usize];
+            if !hazards.contains(&h) {
+                hazards.push(h);
+            }
+        }
+        let sky_tell = SKIES[crate::roll::salted_index(s, 20, SKIES.len() as u64) as usize].to_string();
+        let sound_tell = SOUNDS[crate::roll::salted_index(s, 21, SOUNDS.len() as u64) as usize].to_string();
+        let signature_id = crate::roll::salted_index(s, 99, 1_000_000) + 1;
+        Self {
+            signature_id,
+            sky_tell,
+            sound_tell,
+            target,
+            penetration,
+            hazards,
+        }
+    }
+
+    /// Whether this storm hits a target at subterranean `depth` (0 = topside),
+    /// given whether doors are sealed, whether the target is livestock, or electronics.
+    pub fn hits(&self, depth: u32, doors_sealed: bool, is_livestock: bool, is_electronics: bool) -> bool {
+        let target_match = match self.target {
+            StormTarget::LivestockOnly => is_livestock,
+            StormTarget::ElectronicsOnly => is_electronics,
+            StormTarget::OpenDoorsOnly => !doors_sealed,
+            StormTarget::EveryoneOutside => depth == 0,
+            StormTarget::MetalGearOnly | StormTarget::TopsideStructuresOnly => depth == 0,
+            StormTarget::Everything => true,
+        };
+        if !target_match {
+            return false;
+        }
+        match self.penetration {
+            StormPenetration::SurfaceOnly | StormPenetration::RealityShift => depth == 0,
+            StormPenetration::OpenDoorSeepage => depth == 0 || !doors_sealed,
+            StormPenetration::VerticalBolt { depth_levels } => depth <= depth_levels,
+            StormPenetration::ThermalSeep => depth <= 1 || !doors_sealed,
+            StormPenetration::EmpPulse => is_electronics && depth <= 2,
+        }
+    }
+
+    /// True if this storm knocks out power grids at `depth`.
+    pub fn knocks_out_power(&self, depth: u32) -> bool {
+        (self.penetration == StormPenetration::EmpPulse || self.hazards.contains(&StormHazard::PowerKnockout))
+            && depth <= 2
+    }
+
+    pub fn scorches_surface(&self) -> bool {
+        self.hazards.contains(&StormHazard::ScorchSurface)
+    }
+
+    pub fn wipes_topside(&self) -> bool {
+        self.penetration == StormPenetration::RealityShift || self.hazards.contains(&StormHazard::WorldWipe)
+    }
+
+    pub fn targets_livestock_only(&self) -> bool {
+        self.target == StormTarget::LivestockOnly || self.hazards.contains(&StormHazard::LivestockCull)
+    }
+
+    /// Sky tint RGB matching this storm's atmospheric tell (visual cue before research).
+    pub fn sky_rgb(&self) -> [f32; 3] {
+        match self.sky_tell.as_str() {
+            "bruised violet" => [0.38, 0.20, 0.48],
+            "ash amber" => [0.76, 0.46, 0.18],
+            "sickly green" => [0.32, 0.56, 0.22],
+            "bleached white" => [0.92, 0.92, 0.88],
+            "copper red" => [0.74, 0.26, 0.16],
+            "static blue" => [0.18, 0.48, 0.82],
+            "pitch black" => [0.06, 0.06, 0.09],
+            _ => [0.42, 0.36, 0.52],
+        }
+    }
+
+    /// Describe this storm for a faction that may or may not have researched its signature (Storm Gen 2).
+    pub fn describe(&self, known: bool) -> String {
+        if !known {
+            format!("Unknown storm: {} sky, {}", self.sky_tell, self.sound_tell)
+        } else {
+            format!(
+                "Storm #{} ({} sky, {}): target {:?}, penetration {:?}, hazards {:?}",
+                self.signature_id, self.sky_tell, self.sound_tell, self.target, self.penetration, self.hazards
+            )
+        }
+    }
+}
+
+/// How an informed faction prepares for a coming storm once it knows the signature.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum StormPrep {
+    Unprepared,
+    SealDoors,
+    DisconnectPower,
+    RetreatDeep,
+    ShelterLivestock,
+    BraceForWipe,
+}
+
+/// Per-faction memory of researched or survived storm signatures (todo Storm Gen 2).
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StormIntel {
+    pub known_signatures: std::collections::BTreeMap<String, std::collections::BTreeSet<u64>>,
+}
+
+impl StormIntel {
+    pub fn learn(&mut self, faction: &str, signature_id: u64) {
+        self.known_signatures.entry(faction.to_string()).or_default().insert(signature_id);
+    }
+
+    pub fn knows(&self, faction: &str, signature_id: u64) -> bool {
+        self.known_signatures.get(faction).is_some_and(|s| s.contains(&signature_id))
+    }
+
+    /// Choose the right countermeasure if `faction` knows this storm's signature.
+    pub fn prep_for(&self, faction: &str, storm: &GeneratedStorm) -> StormPrep {
+        if !self.knows(faction, storm.signature_id) {
+            return StormPrep::Unprepared;
+        }
+        match storm.penetration {
+            StormPenetration::OpenDoorSeepage | StormPenetration::ThermalSeep => StormPrep::SealDoors,
+            StormPenetration::EmpPulse => StormPrep::DisconnectPower,
+            StormPenetration::VerticalBolt { .. } => StormPrep::RetreatDeep,
+            StormPenetration::RealityShift => StormPrep::BraceForWipe,
+            StormPenetration::SurfaceOnly if storm.target == StormTarget::LivestockOnly => StormPrep::ShelterLivestock,
+            StormPenetration::SurfaceOnly => StormPrep::SealDoors,
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -287,5 +537,40 @@ mod tests {
             storm_at(0.0, (1.0, 3.0), 1200.0, 9),
             storm_at(0.0, (1.0, 3.0), 1200.0, 9)
         );
+    }
+
+    #[test]
+    fn generated_storms_vary_and_stay_unknown_until_researched() {
+        let storms: Vec<GeneratedStorm> = (0..12).map(|i| GeneratedStorm::roll(1337, i)).collect();
+        assert!(storms.iter().any(|s| s.target != storms[0].target), "targets must vary");
+        assert!(storms.iter().any(|s| s.penetration != storms[0].penetration), "penetrations must vary");
+
+        let bolt = GeneratedStorm {
+            signature_id: 77,
+            sky_tell: "static blue".into(),
+            sound_tell: "crackling glass wind".into(),
+            target: StormTarget::Everything,
+            penetration: StormPenetration::VerticalBolt { depth_levels: 5 },
+            hazards: vec![StormHazard::LightningColumn, StormHazard::PowerKnockout],
+        };
+        assert!(bolt.hits(4, true, false, false), "vertical bolt punches 4+ levels underground");
+        assert!(!bolt.hits(6, true, false, false), "deep level 6 is below bolt reach");
+        assert!(bolt.knocks_out_power(2));
+
+        let seep = GeneratedStorm {
+            signature_id: 88,
+            sky_tell: "ash amber".into(),
+            sound_tell: "hissing steam roar".into(),
+            target: StormTarget::OpenDoorsOnly,
+            penetration: StormPenetration::OpenDoorSeepage,
+            hazards: vec![StormHazard::FireSeep],
+        };
+        assert!(seep.hits(1, false, false, false), "open door lets fire seep into bunker");
+        assert!(!seep.hits(1, true, false, false), "closed door seals out seepage");
+
+        let mut intel = StormIntel::default();
+        assert!(seep.describe(intel.knows("player", seep.signature_id)).starts_with("Unknown storm:"));
+        intel.learn("player", seep.signature_id);
+        assert!(seep.describe(intel.knows("player", seep.signature_id)).contains("FireSeep"));
     }
 }

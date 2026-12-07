@@ -210,6 +210,15 @@ impl WarFront {
     }
 }
 
+/// A rival alien TV network inside the alien civilization (Wall Break 3:
+/// the alien society is not a monolith; players can even cut deals with rivals).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct RivalAlienNetwork {
+    pub name: String,
+    pub market_share: f32,
+    pub willing_to_sabotage_main: bool,
+}
+
 /// The complete generated alien civilization, studio, and reachable home world (Wall Break 3).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct AlienCivilization {
@@ -219,6 +228,10 @@ pub struct AlienCivilization {
     pub purpose: AlienPurpose,
     pub traits: Vec<AlienTrait>,
     pub research_focus: Vec<String>,
+    #[serde(default)]
+    pub research_level: u32,
+    #[serde(default)]
+    pub rival_networks: Vec<RivalAlienNetwork>,
     pub studio: StudioLayout,
     pub biomes: Vec<AlienBiome>,
     pub settlements: Vec<AlienSettlement>,
@@ -364,6 +377,19 @@ impl AlienCivilization {
             },
         ];
 
+        let rival_networks = vec![
+            RivalAlienNetwork {
+                name: format!("{species_name} FringeFeed"),
+                market_share: 0.22,
+                willing_to_sabotage_main: true,
+            },
+            RivalAlienNetwork {
+                name: format!("{species_name} Underground"),
+                market_share: 0.11,
+                willing_to_sabotage_main: true,
+            },
+        ];
+
         Self {
             seed,
             species_name,
@@ -371,6 +397,8 @@ impl AlienCivilization {
             purpose,
             traits,
             research_focus,
+            research_level: 1,
+            rival_networks,
             studio,
             biomes,
             settlements,
@@ -380,6 +408,39 @@ impl AlienCivilization {
                 status: Some(WarStatus::Hidden),
             },
         }
+    }
+
+    /// True once an actor has physically crossed outside the Truman-Show set wall.
+    pub fn is_beyond_wall(&self, pos: [f32; 3]) -> bool {
+        let r2 = pos[0] * pos[0] + pos[2] * pos[2];
+        r2 > self.studio.wall_radius * self.studio.wall_radius
+    }
+
+    /// Alien TV company advances its own research and fortifies garrisons over time.
+    pub fn step_alien_research(&mut self) {
+        self.research_level += 1;
+        for f in &mut self.war.facilities {
+            if f.owner == "alien_network" && f.online {
+                f.garrison_strength += 3.5;
+            }
+        }
+    }
+
+    /// Cut a deal with a rival alien TV network to sabotage a main-studio facility
+    /// (reduces its garrison by 40% and shifts alien market share).
+    pub fn cut_rival_deal(&mut self, network_idx: usize, facility_id: u64) -> Result<String, String> {
+        let Some(net) = self.rival_networks.get_mut(network_idx) else {
+            return Err("rival alien network not found".to_string());
+        };
+        if !net.willing_to_sabotage_main {
+            return Err("network refuses sabotage".to_string());
+        }
+        let Some(fac) = self.war.facilities.iter_mut().find(|f| f.id == facility_id) else {
+            return Err("target facility not found".to_string());
+        };
+        fac.garrison_strength = (fac.garrison_strength * 0.6).max(5.0);
+        net.market_share = (net.market_share + 0.08).min(0.65);
+        Ok(format!("{} sabotaged {} (garrison now {:.0})", net.name, fac.name, fac.garrison_strength))
     }
 }
 
@@ -422,5 +483,10 @@ mod tests {
         // Player can also choose to shut down the show entirely
         assert!(civ.war.shut_down(5, "player"));
         assert_eq!(civ.war.status, Some(WarStatus::ShowShutDown));
+        // Rival alien network sabotage weakens facilities
+        let before = civ.war.facilities[0].garrison_strength;
+        assert!(civ.cut_rival_deal(0, 1).is_ok());
+        assert!(civ.war.facilities[0].garrison_strength < before);
+        assert!(civ.is_beyond_wall([civ.studio.wall_radius + 50.0, 0.0, 0.0]));
     }
 }
