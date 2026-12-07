@@ -11,6 +11,12 @@ use serde::{Deserialize, Serialize};
 
 use crate::agriculture::FarmGrid;
 use crate::alchemy::ChemLab;
+use crate::alchemy_brew::AlchemyMastery;
+use crate::bunker_hydro::HydroBed;
+use crate::caravan_trade::HaulRig;
+use crate::salvage_blueprint::BlueprintTable;
+use crate::tool_mastery::ForgeMastery;
+use crate::trap_defense::DefenseUnit;
 use crate::art_culture::CultureLedger;
 use crate::banking::BankingSystem;
 use crate::base_automation::BaseCircuit;
@@ -163,6 +169,12 @@ pub struct UniverseSim {
     pub base_circuit: BaseCircuit,
     pub base_compound: BaseCompound,
     pub furnaces: std::collections::BTreeMap<u64, FurnaceState>,
+    pub forge_mastery: ForgeMastery,
+    pub alchemy_mastery: AlchemyMastery,
+    pub bp_table: BlueprintTable,
+    pub defenses: Vec<DefenseUnit>,
+    pub hydro_beds: Vec<HydroBed>,
+    pub haul_rigs: Vec<HaulRig>,
 }
 
 impl UniverseSim {
