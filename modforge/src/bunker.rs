@@ -94,6 +94,8 @@ pub enum Fortification {
     Airlock,
     SensorGrid,
     GeothermalTap,
+    LightningRod,
+    CapacitorBank,
 }
 
 impl Fortification {
@@ -104,7 +106,7 @@ impl Fortification {
             Fortification::Airlock => 8.0,
             Fortification::SensorGrid => 10.0,
             Fortification::EmpShield => 4.0,
-            Fortification::GeothermalTap => 0.0,
+            Fortification::GeothermalTap | Fortification::LightningRod | Fortification::CapacitorBank => 0.0,
         }
     }
 
@@ -115,6 +117,7 @@ impl Fortification {
             Fortification::EmpShield => 6.0,
             Fortification::SensorGrid => 2.5,
             Fortification::BlastDoor | Fortification::Airlock => 0.5,
+            Fortification::LightningRod | Fortification::CapacitorBank => 0.0,
         }
     }
 }
@@ -168,6 +171,12 @@ pub struct BunkerComplex {
     pub rooms: BTreeMap<RoomCoord, BunkerRoom>,
     #[serde(default)]
     pub tunnels: Vec<Tunnel>,
+    /// True = bunker dark-mode (cuts power/radio signature to evade scans and power-attracted storms).
+    #[serde(default)]
+    pub dark_mode: bool,
+    /// Energy harvested from electrical/EMP storms stored in CapacitorBanks (kWh).
+    #[serde(default)]
+    pub stored_energy_kwh: f32,
 }
 
 impl Default for BunkerComplex {
@@ -191,7 +200,14 @@ impl BunkerComplex {
                 fortifications: Vec::new(),
             },
         );
-        Self { owner: owner.into(), origin, rooms, tunnels: Vec::new() }
+        Self {
+            owner: owner.into(),
+            origin,
+            rooms,
+            tunnels: Vec::new(),
+            dark_mode: false,
+            stored_energy_kwh: 0.0,
+        }
     }
 
     /// Cost of excavating horizontally vs. vertically at `depth`.
@@ -281,7 +297,38 @@ impl BunkerComplex {
     pub fn scan_visibility(&self) -> f32 {
         let shallow = self.rooms.keys().filter(|c| c.depth == 1).count() as f32;
         let deep = self.rooms.keys().filter(|c| c.depth >= 3).count() as f32;
-        ((shallow * 0.12) - (deep * 0.04)).clamp(0.05, 1.0)
+        let base = ((shallow * 0.12) - (deep * 0.04)).clamp(0.05, 1.0);
+        if self.dark_mode { (base * 0.3).clamp(0.02, 1.0) } else { base }
+    }
+
+    /// Count installed LightningRods (for storm energy harvesting).
+    pub fn lightning_rod_count(&self) -> usize {
+        self.rooms
+            .values()
+            .filter(|r| r.fortifications.contains(&Fortification::LightningRod))
+            .count()
+    }
+
+    /// Maximum stored storm energy (kWh) from installed CapacitorBanks.
+    pub fn capacitor_capacity_kwh(&self) -> f32 {
+        let banks = self
+            .rooms
+            .values()
+            .filter(|r| r.fortifications.contains(&Fortification::CapacitorBank))
+            .count();
+        (banks as f32) * 120.0
+    }
+
+    /// Harvest `kw` of storm power for `dt_secs` into CapacitorBanks; returns kWh stored.
+    pub fn harvest_storm(&mut self, kw: f32, dt_secs: f32) -> f32 {
+        let cap = self.capacitor_capacity_kwh();
+        if cap <= 0.0 || kw <= 0.0 || dt_secs <= 0.0 {
+            return 0.0;
+        }
+        let added = (kw * dt_secs) / 3600.0;
+        let before = self.stored_energy_kwh;
+        self.stored_energy_kwh = (self.stored_energy_kwh + added).min(cap);
+        self.stored_energy_kwh - before
     }
 
     /// Install a fortification or subsystem in an existing bunker room.

@@ -302,8 +302,79 @@ impl StormHazard {
     ];
 }
 
+/// Spatial footprint of a compositional storm (not always map-wide).
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub enum StormShape {
+    MapWide,
+    SweepingFront { dir_x: f32, dir_z: f32, width_m: f32 },
+    LocalizedEye { centre: [f32; 2], radius_m: f32 },
+    HighGroundOnly,
+    ValleyFog,
+}
+
+/// What a storm is drawn toward (rewards bunker dark-mode stealth).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum StormAttractor {
+    None,
+    ActivePower,
+    RadioBroadcast,
+    MetalStockpile,
+    CrowdHeat,
+}
+
+impl StormAttractor {
+    pub const ALL: [StormAttractor; 5] = [
+        StormAttractor::None,
+        StormAttractor::ActivePower,
+        StormAttractor::RadioBroadcast,
+        StormAttractor::MetalStockpile,
+        StormAttractor::CrowdHeat,
+    ];
+}
+
+/// High-risk, high-gain opportunity opened by an active storm (todo Risk 1).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum StormOpportunity {
+    FulguriteCrystals,
+    DownedAlienDrone,
+    ExposedCache,
+    CapacitorHarvest,
+    StealthWindow,
+    LiveResearchBoost,
+}
+
+impl StormOpportunity {
+    pub const ALL: [StormOpportunity; 6] = [
+        StormOpportunity::FulguriteCrystals,
+        StormOpportunity::DownedAlienDrone,
+        StormOpportunity::ExposedCache,
+        StormOpportunity::CapacitorHarvest,
+        StormOpportunity::StealthWindow,
+        StormOpportunity::LiveResearchBoost,
+    ];
+}
+
+/// DRY variable timing, intensity curve, false-eye rhythm, and risk-reward
+/// envelope rolled uniquely for every storm (never predictable).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct StormEnvelope {
+    pub warning_secs: f32,
+    pub duration_secs: f32,
+    pub base_intensity: f32,
+    /// Fraction of duration (0.2..=0.85) where a mid-storm surge spikes.
+    pub surge_at: f32,
+    pub surge_mult: f32,
+    /// True = storm has a deceptive calm eye in the middle before wave 2 hits harder.
+    pub has_false_eye: bool,
+    pub shape: StormShape,
+    pub attractor: StormAttractor,
+    /// True = alien cameras and studio telemetry are blinded (stealth window!).
+    pub camera_blackout: bool,
+    pub opportunity: StormOpportunity,
+}
+
 /// One compositionally generated storm with atmospheric tells and hidden mechanics.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct GeneratedStorm {
     pub signature_id: u64,
     pub sky_tell: String,
@@ -311,6 +382,7 @@ pub struct GeneratedStorm {
     pub target: StormTarget,
     pub penetration: StormPenetration,
     pub hazards: Vec<StormHazard>,
+    pub envelope: StormEnvelope,
 }
 
 impl GeneratedStorm {
@@ -360,6 +432,47 @@ impl GeneratedStorm {
         let sky_tell = SKIES[crate::roll::salted_index(s, 20, SKIES.len() as u64) as usize].to_string();
         let sound_tell = SOUNDS[crate::roll::salted_index(s, 21, SOUNDS.len() as u64) as usize].to_string();
         let signature_id = crate::roll::salted_index(s, 99, 1_000_000) + 1;
+
+        let warning_secs = 15.0 + (crate::roll::salted_index(s, 30, 180) as f32);
+        let duration_secs = 20.0 + (crate::roll::salted_index(s, 31, 160) as f32);
+        let base_intensity = 0.6 + (crate::roll::salted_index(s, 32, 180) as f32) / 100.0;
+        let surge_at = 0.25 + (crate::roll::salted_index(s, 33, 55) as f32) / 100.0;
+        let surge_mult = 1.25 + (crate::roll::salted_index(s, 34, 175) as f32) / 100.0;
+        let has_false_eye = crate::roll::salted_index(s, 35, 3) == 0;
+        let shape = match crate::roll::salted_index(s, 36, 5) {
+            0 => StormShape::MapWide,
+            1 => {
+                let ang = (crate::roll::salted_index(s, 37, 360) as f32).to_radians();
+                StormShape::SweepingFront { dir_x: ang.cos(), dir_z: ang.sin(), width_m: 120.0 + (crate::roll::salted_index(s, 38, 160) as f32) }
+            }
+            2 => {
+                let cx = (crate::roll::salted_index(s, 39, 400) as f32) - 200.0;
+                let cz = (crate::roll::salted_index(s, 40, 400) as f32) - 200.0;
+                StormShape::LocalizedEye { centre: [cx, cz], radius_m: 140.0 + (crate::roll::salted_index(s, 41, 180) as f32) }
+            }
+            3 => StormShape::HighGroundOnly,
+            _ => StormShape::ValleyFog,
+        };
+        let attractor = StormAttractor::ALL[crate::roll::salted_index(s, 42, StormAttractor::ALL.len() as u64) as usize];
+        let camera_blackout = penetration == StormPenetration::EmpPulse || crate::roll::salted_index(s, 43, 4) == 0;
+        let opportunity = match penetration {
+            StormPenetration::VerticalBolt { .. } => StormOpportunity::FulguriteCrystals,
+            StormPenetration::EmpPulse => StormOpportunity::DownedAlienDrone,
+            _ if camera_blackout => StormOpportunity::StealthWindow,
+            _ => StormOpportunity::ALL[crate::roll::salted_index(s, 44, StormOpportunity::ALL.len() as u64) as usize],
+        };
+        let envelope = StormEnvelope {
+            warning_secs,
+            duration_secs,
+            base_intensity,
+            surge_at,
+            surge_mult,
+            has_false_eye,
+            shape,
+            attractor,
+            camera_blackout,
+            opportunity,
+        };
         Self {
             signature_id,
             sky_tell,
@@ -367,6 +480,66 @@ impl GeneratedStorm {
             target,
             penetration,
             hazards,
+            envelope,
+        }
+    }
+
+    /// Evaluate live storm intensity at `elapsed_secs` and world position `[x, y, z]`,
+    /// factoring in false-eye dips, mid-storm surges, spatial shape, and dark-mode stealth.
+    pub fn intensity_at(&self, elapsed_secs: f32, pos: [f32; 3], power_active: bool) -> f32 {
+        let dur = self.envelope.duration_secs.max(1.0);
+        let frac = (elapsed_secs / dur).clamp(0.0, 1.0);
+        // False eye: deceptive calm between 42% and 56% of duration, then wave 2 hits harder.
+        if self.envelope.has_false_eye && (0.42..=0.56).contains(&frac) {
+            return 0.05;
+        }
+        let mut mult = self.envelope.base_intensity;
+        if (frac - self.envelope.surge_at).abs() <= 0.12 {
+            mult *= self.envelope.surge_mult;
+        }
+        if self.envelope.has_false_eye && frac > 0.56 {
+            mult *= 1.35;
+        }
+        // Spatial shape modifier
+        let spatial = match self.envelope.shape {
+            StormShape::MapWide => 1.0,
+            StormShape::LocalizedEye { centre, radius_m } => {
+                let dx = pos[0] - centre[0];
+                let dz = pos[2] - centre[1];
+                let dist = (dx * dx + dz * dz).sqrt();
+                if dist <= radius_m { 1.0 + 0.8 * (1.0 - dist / radius_m.max(1.0)) } else { 0.25 }
+            }
+            StormShape::SweepingFront { dir_x, dir_z, width_m } => {
+                let front_pos = (frac - 0.5) * 600.0;
+                let proj = pos[0] * dir_x + pos[2] * dir_z;
+                if (proj - front_pos).abs() <= width_m * 0.5 { 1.4 } else { 0.3 }
+            }
+            StormShape::HighGroundOnly => if pos[1] > 2.0 { 1.4 } else { 0.4 },
+            StormShape::ValleyFog => if pos[1] <= 1.0 { 1.4 } else { 0.35 },
+        };
+        // Attractor modifier: cutting power (dark-mode) cuts ActivePower storm intensity in half.
+        let attr = if self.envelope.attractor == StormAttractor::ActivePower && !power_active {
+            0.45
+        } else if self.envelope.attractor == StormAttractor::ActivePower && power_active {
+            1.35
+        } else {
+            1.0
+        };
+        (mult * spatial * attr).max(0.0)
+    }
+
+    /// Kilowatts harvestable by a bunker's lightning rods / capacitor banks during this storm.
+    pub fn harvestable_kw(&self, rod_count: usize) -> f32 {
+        if rod_count == 0 {
+            return 0.0;
+        }
+        let electrical = matches!(self.penetration, StormPenetration::VerticalBolt { .. } | StormPenetration::EmpPulse)
+            || self.hazards.contains(&StormHazard::LightningColumn)
+            || self.envelope.opportunity == StormOpportunity::CapacitorHarvest;
+        if electrical {
+            (rod_count as f32) * 25.0 * self.envelope.base_intensity
+        } else {
+            (rod_count as f32) * 4.0 * self.envelope.base_intensity
         }
     }
 
@@ -545,26 +718,21 @@ mod tests {
         assert!(storms.iter().any(|s| s.target != storms[0].target), "targets must vary");
         assert!(storms.iter().any(|s| s.penetration != storms[0].penetration), "penetrations must vary");
 
-        let bolt = GeneratedStorm {
-            signature_id: 77,
-            sky_tell: "static blue".into(),
-            sound_tell: "crackling glass wind".into(),
-            target: StormTarget::Everything,
-            penetration: StormPenetration::VerticalBolt { depth_levels: 5 },
-            hazards: vec![StormHazard::LightningColumn, StormHazard::PowerKnockout],
-        };
+        let mut bolt = GeneratedStorm::roll(1337, 0);
+        bolt.signature_id = 77;
+        bolt.target = StormTarget::Everything;
+        bolt.penetration = StormPenetration::VerticalBolt { depth_levels: 5 };
+        bolt.hazards = vec![StormHazard::LightningColumn, StormHazard::PowerKnockout];
         assert!(bolt.hits(4, true, false, false), "vertical bolt punches 4+ levels underground");
         assert!(!bolt.hits(6, true, false, false), "deep level 6 is below bolt reach");
         assert!(bolt.knocks_out_power(2));
+        assert!(bolt.harvestable_kw(2) >= 25.0, "lightning rods harvest electrical storms");
 
-        let seep = GeneratedStorm {
-            signature_id: 88,
-            sky_tell: "ash amber".into(),
-            sound_tell: "hissing steam roar".into(),
-            target: StormTarget::OpenDoorsOnly,
-            penetration: StormPenetration::OpenDoorSeepage,
-            hazards: vec![StormHazard::FireSeep],
-        };
+        let mut seep = GeneratedStorm::roll(1337, 1);
+        seep.signature_id = 88;
+        seep.target = StormTarget::OpenDoorsOnly;
+        seep.penetration = StormPenetration::OpenDoorSeepage;
+        seep.hazards = vec![StormHazard::FireSeep];
         assert!(seep.hits(1, false, false, false), "open door lets fire seep into bunker");
         assert!(!seep.hits(1, true, false, false), "closed door seals out seepage");
 

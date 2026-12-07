@@ -343,6 +343,23 @@ impl FactionWorld {
         }
     }
 
+    /// Send emergency aid to a rival faction (e.g., after a storm hits them),
+    /// boosting their stockpile and locking in an Alliance treaty (todo Factions 3).
+    pub fn aid_faction(&mut self, helper: &str, target: &str, resource: &str, qty: u32) -> Option<DeterrenceEvent> {
+        if helper == target || qty == 0 {
+            return None;
+        }
+        let target_alive = self.factions.get(target).is_some_and(|f| f.alive);
+        if !target_alive {
+            return None;
+        }
+        if let Some(t) = self.factions.get_mut(target) {
+            t.add_resource(resource, qty);
+            t.recompute_strength();
+        }
+        self.sign_treaty(helper, target, TreatyKind::Alliance)
+    }
+
     /// Launch a bunker assault from `attacker` against `defender` (todo Bunker 2).
     pub fn assault_bunker(&mut self, attacker: &str, defender: &str, defender_bunker: &mut crate::bunker::BunkerComplex) -> Option<DeterrenceEvent> {
         let atk_str = self.factions.get(attacker).filter(|f| f.alive)?.strength;
@@ -469,6 +486,15 @@ impl FactionWorld {
     /// alien security attention before matching `alien_strike_force` suffers
     /// an overwhelming strike (todo Factions 2).
     pub fn check_deterrence(&mut self) -> Vec<DeterrenceEvent> {
+        self.check_deterrence_with_blackout(false)
+    }
+
+    /// Blackout-aware deterrence: during an alien camera blackout storm (Risk 1),
+    /// alien security cannot see breaches or loud expansion, opening a stealth window!
+    pub fn check_deterrence_with_blackout(&mut self, camera_blackout: bool) -> Vec<DeterrenceEvent> {
+        if camera_blackout {
+            return Vec::new();
+        }
         let strike = if self.alien_strike_force > 0.0 { self.alien_strike_force } else { 250.0 };
         let mut events = Vec::new();
         for f in self.factions.values_mut() {
@@ -606,5 +632,18 @@ mod tests {
         assert!(saw_wiped, "breaching too early draws overwhelming alien force");
         assert!(!world.factions["bunker_east"].alive);
         assert!(world.factions["alien_network"].tech_level > 5, "aliens research too");
+
+        // Diplomacy: treaties, coalition strength, and emergency aid
+        let mut west = FactionState::new("bunker_west", false, false);
+        west.buildings = 6;
+        west.tech_level = 3;
+        west.recompute_strength();
+        let mut player = FactionState::new("player", true, false);
+        player.strength = 40.0;
+        world.add_faction(west);
+        world.add_faction(player);
+        assert!(world.aid_faction("player", "bunker_west", "water", 10).is_some());
+        assert_eq!(world.treaty_between("player", "bunker_west"), Some(TreatyKind::Alliance));
+        assert!(world.coalition_strength("player") > 70.0);
     }
 }

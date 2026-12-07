@@ -406,6 +406,7 @@ pub struct Viewer {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum VoteOutcome {
     SponsorDrop { target: ActorId, votes: u32 },
+    WhaleDrop { target: ActorId, tier_bonus: u32, donor: String },
     Torment { target: ActorId, votes: u32, severity: f32 },
     Bounty { target: ActorId, pool: u32 },
     BoredomEscalation { avg_boredom: f32 },
@@ -532,6 +533,29 @@ impl Audience {
     /// Count how many viewers are currently tuned to `channel`.
     pub fn viewers_on(&self, channel: &str) -> usize {
         self.viewers.iter().filter(|v| v.channel == channel).count()
+    }
+
+    /// High-risk spectacle during an active storm (Risk 1 + Risk 2): if alien
+    /// cameras are NOT blacked out, bold actions at high Icarus heat excite
+    /// whale viewers into dropping high-tier sponsor crates.
+    pub fn witness_storm_spectacle(&mut self, who: ActorId, icarus_heat: f32, camera_blackout: bool, tick: u64) -> Option<VoteOutcome> {
+        if camera_blackout || icarus_heat < 0.45 {
+            return None;
+        }
+        let mut donor: Option<String> = None;
+        for v in &mut self.viewers {
+            v.boredom = (v.boredom - 0.35 * icarus_heat).clamp(0.0, 1.0);
+            if v.is_whale && v.credits >= 200 && donor.is_none() && salted_index(tick, v.id, 3) == 0 {
+                v.credits -= 200;
+                v.favourite = Some(who);
+                donor = Some(v.handle.clone());
+            }
+        }
+        donor.map(|d| VoteOutcome::WhaleDrop {
+            target: who,
+            tier_bonus: if icarus_heat >= 0.8 { 3 } else { 2 },
+            donor: d,
+        })
     }
 
     /// Tally simulated viewer votes into concrete world outcomes (todo Viewers 2).

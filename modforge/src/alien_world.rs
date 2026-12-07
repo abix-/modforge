@@ -442,6 +442,16 @@ impl AlienCivilization {
         net.market_share = (net.market_share + 0.08).min(0.65);
         Ok(format!("{} sabotaged {} (garrison now {:.0})", net.name, fac.name, fac.garrison_strength))
     }
+
+    /// Coordinates and salvage yield of a downed alien sensor drone knocked out
+    /// by an EMP storm (todo Risk 1: storm-born rare opportunity).
+    pub fn downed_drone_drop(&self, storm_num: u32) -> ([f32; 2], u32) {
+        let s = self.seed ^ u64::from(storm_num).wrapping_mul(0xD404_E001);
+        let angle = (salted_index(s, 1, 360) as f32).to_radians();
+        let dist = 90.0 + (salted_index(s, 2, 220) as f32);
+        let alloy_qty = 2 + (salted_index(s, 3, 5) as u32);
+        ([angle.cos() * dist, angle.sin() * dist], alloy_qty)
+    }
 }
 
 fn capitalize(s: &str) -> String {
