@@ -13,7 +13,10 @@ use crate::agriculture::FarmGrid;
 use crate::alchemy::ChemLab;
 use crate::art_culture::CultureLedger;
 use crate::banking::BankingSystem;
+use crate::base_automation::BaseCircuit;
+use crate::base_build::BaseCompound;
 use crate::black_market::BlackMarketExchange;
+use crate::blueprint_tech::BlueprintLibrary;
 use crate::bounty_board::LegalAndBountyBoard;
 use crate::bounty_contracts::ContractBoard;
 use crate::causal_bus::{CausalBus, WorldImpulse};
@@ -60,6 +63,7 @@ use crate::robotics::RoboticsFleet;
 use crate::salvage_sim::SalvageBoard;
 use crate::sewer_network::TunnelNetwork;
 use crate::shipping::FreightNetwork;
+use crate::smelting_sim::FurnaceState;
 use crate::smuggle_sub::MaritimeBoard;
 use crate::smuggling::SmugglingNetwork;
 use crate::society::{EspionageNetwork, MediaNetwork, UndergroundWorld, WorldChronicle};
@@ -155,6 +159,10 @@ pub struct UniverseSim {
     pub contracts: ContractBoard,
     pub stability: CivicStabilityBoard,
     pub drama: DramaLedger,
+    pub blueprints: BlueprintLibrary,
+    pub base_circuit: BaseCircuit,
+    pub base_compound: BaseCompound,
+    pub furnaces: std::collections::BTreeMap<u64, FurnaceState>,
 }
 
 impl UniverseSim {
@@ -367,6 +375,10 @@ impl UniverseSim {
             }
         }
         let _ = self.causal.drain_for_day(day);
+        if storm_active {
+            self.base_circuit.strike_emp(60.0);
+        }
+        let _ = self.base_circuit.tick(3600.0, if storm_active { 0.1 } else { 0.7 });
         for rev_district in self.stability.step_day() {
             self.chronicle
                 .record(day, "revolution", &[], format!("Civic revolution erupted in {rev_district}!"));
