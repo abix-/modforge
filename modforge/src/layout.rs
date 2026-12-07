@@ -121,6 +121,45 @@ impl Brief {
             false
         }).map(|(who, _)| who.as_str())
     }
+
+    /// Generatively scale a base brief to ANY `target_tier` (`1..infinity`),
+    /// growing room counts, ceiling height, hidden wings, and household size
+    /// smoothly without a hardcoded 3-tier cap.
+    pub fn scale_for_tier(&self, target_tier: u32) -> Self {
+        let mut out = self.clone();
+        out.tier = target_tier;
+        if target_tier <= self.tier {
+            return out;
+        }
+        let extra = target_tier - self.tier;
+        // Taller, airier ceilings in higher-income estates and compounds.
+        out.height = self.height + (extra as f32 * 0.12).min(0.85);
+        for room in &mut out.rooms {
+            match room.room.as_str() {
+                "bedroom" if room.upstairs => {
+                    let add = extra.min(4);
+                    room.count = (room.count.0 + add.div_ceil(2), room.count.1 + add);
+                }
+                "bathroom" => {
+                    let add = (extra / 2).min(2);
+                    room.count = (room.count.0 + add, room.count.1 + add);
+                }
+                "hall" => {
+                    let add = (extra / 2).min(2);
+                    room.count = (room.count.0, room.count.1 + add);
+                }
+                _ if room.hidden => {
+                    let add = (extra / 2).min(2);
+                    room.count = (room.count.0.max(1), room.count.1 + add);
+                }
+                _ => {}
+            }
+        }
+        if let Some((lo, hi)) = out.living {
+            out.living = Some((lo + (extra / 2).min(2), hi + extra.min(4)));
+        }
+        out
+    }
 }
 
 /// The grid's size, metres across and along, of the rooms `down` (each

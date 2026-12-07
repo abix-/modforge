@@ -444,14 +444,31 @@ impl Town {
         Some(crate::plan::build(plan, self.lots[i].front, seed))
     }
 
+    /// Generative socio-economic neighborhood wealth bias (`0..=4`) for lot `i`:
+    /// divides the town into distinct seeded districts (working-class modest
+    /// blocks, middle-class suburbs, affluent cul-de-sacs & estates) so walking
+    /// across town crosses visibly different neighborhoods and income levels.
+    pub fn neighborhood_bias(&self, i: usize) -> u32 {
+        let lot = &self.lots[i];
+        let sector = ((lot.at.x / 75.0).floor() as i32, (lot.at.y / 75.0).floor() as i32);
+        let h = tile_hash(self.seed, sector, TOWN_SALT + 0x91);
+        let district_tier = (h % 4) as u32; // 0 = modest, 1 = working, 2 = middle, 3 = affluent
+        let part_bonus = match lot.part {
+            Part::CulDeSac => 1,
+            _ => 0,
+        };
+        district_tier + part_bonus
+    }
+
     /// The tier of what stands on lot `i` (topside-town "Tiers"), rolled
-    /// once from its kind's usual tier: the same every time for a seed,
-    /// and another in another world.
+    /// once from its kind's usual tier + its neighborhood's wealth bias +
+    /// radial distance: the same every time for a seed, and another in another world.
     pub fn tier_of(&self, i: usize) -> u32 {
         let name = if self.lots[i].house { "house" } else { self.places.iter().find(|(lot, _)| *lot == i).map_or("", |(_, p)| p.name.as_str()) };
         let usual = self.usual_tiers.iter().find(|(n, _)| n == name).map_or(1, |(_, t)| *t);
         let out = if self.tier_every > 0.0 { (self.lots[i].at.length() / self.tier_every) as u32 } else { 0 };
-        crate::tier::roll(usual + out, self.tiers, tile_hash(self.seed, (i as i32, 2), TOWN_SALT + 0x71))
+        let neighborhood = if self.lots[i].house { self.neighborhood_bias(i) } else { 0 };
+        crate::tier::roll(usual + out + neighborhood, self.tiers.max(6), tile_hash(self.seed, (i as i32, 2), TOWN_SALT + 0x71))
     }
 
     /// Who holds the house on lot `i` when it is boarded up (`boarded`):
@@ -575,8 +592,11 @@ impl Town {
     /// the same every time for a seed and a lot, another on another lot.
     pub fn rolled(&self, i: usize) -> Option<PlanDef> {
         // Kept a few metres in from the lot's sides and back (Claude's).
-        let mut brief = self.brief_for(i)?.clone();
-        brief.lot = brief.lot.or(Some([self.lot.x - 2.0, self.lot.y - 4.0]));
+        let tier = self.tier_of(i);
+        let mut brief = self.brief_for(i)?.scale_for_tier(tier);
+        // Affluent higher-tier estates use more of their lot; modest cottages stay compact.
+        let lot_scale = if tier <= 1 { 0.78 } else if tier == 2 { 0.90 } else { 1.0 };
+        brief.lot = brief.lot.or(Some([(self.lot.x - 2.0) * lot_scale, (self.lot.y - 4.0) * lot_scale]));
         Some(crate::layout::roll(&brief, &self.pieces, tile_hash(self.seed, (i as i32, 5), TOWN_SALT + 0x42)))
     }
 
