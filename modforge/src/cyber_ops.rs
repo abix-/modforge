@@ -16,6 +16,28 @@ pub enum CyberNodeKind {
     SecurityDrone,
     BroadcastUplink,
     VaultLock,
+    BankLedger,
+    PoliceDispatch,
+    ComlinkRelay,
+}
+
+/// A forensic entry recorded whenever someone slices, jams, or wipes a node.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ForensicLogEntry {
+    pub tick: u64,
+    pub node_id: String,
+    pub actor_alias: String,
+    pub action: String,
+    pub traced: bool,
+}
+
+/// Encrypted comlink radio channel (LOTJ comlink / frequency scanning).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ComlinkChannel {
+    pub frequency_mhz: u32,
+    pub owner_org: String,
+    pub encryption_strength: f32,
+    pub recent_transmissions: Vec<(u64, String, String)>,
 }
 
 /// One hackable electronic node in the world.
@@ -43,6 +65,12 @@ pub enum HackOutcome {
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct CyberOpsGrid {
     pub nodes: BTreeMap<String, CyberNode>,
+    /// LOTJ Depth 3: Encrypted radio comlink frequencies.
+    #[serde(default)]
+    pub channels: BTreeMap<u32, ComlinkChannel>,
+    /// LOTJ Depth 3: Forensic intrusion audit trail (wipeable by skilled slicers).
+    #[serde(default)]
+    pub forensic_logs: Vec<ForensicLogEntry>,
 }
 
 impl CyberOpsGrid {
@@ -80,8 +108,21 @@ impl CyberOpsGrid {
         self.nodes.get(node_id).is_some_and(|n| n.jammed_secs > 0.0)
     }
 
-    /// Attempt to compromise a node (e.g. wipe DVR, open VaultLock, hijack SecurityDrone).
+    /// Attempt to compromise a node (e.g. wipe DVR, open VaultLock, slice BankLedger,
+    /// spoof PoliceDispatch) and record a forensic log entry.
     pub fn attempt_hack(&mut self, node_id: &str, hacker: &str, skill: f32, has_exploit: bool) -> HackOutcome {
+        self.attempt_hack_at(node_id, hacker, skill, has_exploit, 0)
+    }
+
+    /// Timestamped intrusion attempt that writes to `forensic_logs`.
+    pub fn attempt_hack_at(
+        &mut self,
+        node_id: &str,
+        hacker: &str,
+        skill: f32,
+        has_exploit: bool,
+        tick: u64,
+    ) -> HackOutcome {
         let Some(node) = self.nodes.get_mut(node_id) else {
             return HackOutcome::NotFound;
         };
@@ -91,10 +132,68 @@ impl CyberOpsGrid {
 
         if power >= node.firewall {
             node.compromised_by = Some(hacker.to_string());
+            self.forensic_logs.push(ForensicLogEntry {
+                tick,
+                node_id: node_id.to_string(),
+                actor_alias: hacker.to_string(),
+                action: "compromised".to_string(),
+                traced: false,
+            });
             HackOutcome::Compromised
         } else {
             node.trace_alert = (node.trace_alert + 0.5).min(1.0);
+            self.forensic_logs.push(ForensicLogEntry {
+                tick,
+                node_id: node_id.to_string(),
+                actor_alias: hacker.to_string(),
+                action: "trace_alert".to_string(),
+                traced: true,
+            });
             HackOutcome::TraceAlertTriggered
+        }
+    }
+
+    /// Wipe forensic intrusion logs for a compromised node (LOTJ counter-intel).
+    pub fn wipe_logs(&mut self, node_id: &str, hacker: &str, skill: f32) -> bool {
+        let ok = self
+            .nodes
+            .get(node_id)
+            .is_some_and(|n| n.compromised_by.as_deref() == Some(hacker) && skill >= n.firewall * 0.8);
+        if ok {
+            self.forensic_logs.retain(|e| e.node_id != node_id);
+        }
+        ok
+    }
+
+    /// Open or broadcast on an encrypted comlink frequency.
+    pub fn transmit_comlink(
+        &mut self,
+        freq_mhz: u32,
+        owner_org: &str,
+        encryption: f32,
+        tick: u64,
+        speaker: &str,
+        message: &str,
+    ) {
+        let ch = self.channels.entry(freq_mhz).or_insert_with(|| ComlinkChannel {
+            frequency_mhz: freq_mhz,
+            owner_org: owner_org.to_string(),
+            encryption_strength: encryption.clamp(0.0, 1.0),
+            recent_transmissions: Vec::new(),
+        });
+        ch.recent_transmissions.push((tick, speaker.to_string(), message.to_string()));
+        if ch.recent_transmissions.len() > 24 {
+            ch.recent_transmissions.remove(0);
+        }
+    }
+
+    /// Scan and intercept an encrypted comlink channel if `slicing_skill >= encryption`.
+    pub fn intercept_comlink(&self, freq_mhz: u32, slicing_skill: f32) -> Option<Vec<(u64, String, String)>> {
+        let ch = self.channels.get(&freq_mhz)?;
+        if slicing_skill >= ch.encryption_strength {
+            Some(ch.recent_transmissions.clone())
+        } else {
+            None
         }
     }
 

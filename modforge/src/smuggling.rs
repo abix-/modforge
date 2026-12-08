@@ -105,6 +105,70 @@ impl SmugglingNetwork {
     }
 }
 
+/// LOTJ Depth 4: Multi-stage supply chain stage (`Extract -> Refine -> Assemble -> Retail`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum SupplyStage {
+    Extract,
+    Refine,
+    Assemble,
+    Retail,
+}
+
+impl SupplyStage {
+    pub fn next(self) -> Option<Self> {
+        match self {
+            Self::Extract => Some(Self::Refine),
+            Self::Refine => Some(Self::Assemble),
+            Self::Assemble => Some(Self::Retail),
+            Self::Retail => None,
+        }
+    }
+
+    pub fn value_multiplier(self) -> f32 {
+        match self {
+            Self::Extract => 1.0,
+            Self::Refine => 1.65,
+            Self::Assemble => 2.55,
+            Self::Retail => 3.40,
+        }
+    }
+}
+
+/// A live commodity batch moving through a multi-stage supply chain.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct SupplyBatch {
+    pub id: u64,
+    pub item_id: String,
+    pub qty: u32,
+    pub stage: SupplyStage,
+    pub contraband: bool,
+    pub owner_org_id: Option<u64>,
+}
+
+impl SupplyBatch {
+    /// Advance this batch to the next industrial stage (e.g. raw ore -> refined alloy -> weapon -> retail).
+    pub fn advance_stage(&mut self) -> bool {
+        if let Some(next) = self.stage.next() {
+            self.stage = next;
+            true
+        } else {
+            false
+        }
+    }
+
+    /// Compute live sale value at legal retail vs black-market fence.
+    pub fn sale_value(&self, base_market_price: f32, at_black_market: bool) -> i64 {
+        let stage_mult = self.stage.value_multiplier();
+        let fence_mult = match (self.contraband, at_black_market) {
+            (true, true) => 1.85,
+            (true, false) => 0.0,
+            (false, true) => 0.72,
+            (false, false) => 1.0,
+        };
+        ((base_market_price * stage_mult * fence_mult).round() as i64 * self.qty as i64).max(0)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

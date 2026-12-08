@@ -9,7 +9,7 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
-/// Core survivor mastery discipline.
+/// Core survivor mastery discipline (LOTJ Depth 6 multi-domain learn-by-doing).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub enum Discipline {
     Combat,
@@ -18,6 +18,22 @@ pub enum Discipline {
     Foraging,
     Engineering,
     Diplomacy,
+    Slicing,
+    Smuggling,
+    Leadership,
+    Medicine,
+}
+
+/// Real mechanical abilities unlocked through learn-by-doing skill mastery.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum UnlockedAbility {
+    WipeForensicLogs,
+    InterceptEncryptedComlink,
+    ForgeCargoManifest,
+    AssemblePrototype,
+    NegotiateTradePact,
+    FieldSurgery,
+    CommandSquad,
 }
 
 /// Progress in one discipline.
@@ -67,6 +83,20 @@ impl SurvivorPerks {
     /// Extra Sekiro/Smash perfect-parry ticks unlocked by Combat mastery (+1 tick every 5 levels, capped at +6).
     pub fn extra_parry_ticks(&self) -> u32 {
         (self.level(Discipline::Combat) / 5).min(6)
+    }
+
+    /// LOTJ Depth 6: Check whether this actor has unlocked a real mechanical ability
+    /// through learn-by-doing mastery (symmetrical for player and NPCs alike).
+    pub fn has_ability(&self, ability: UnlockedAbility) -> bool {
+        match ability {
+            UnlockedAbility::WipeForensicLogs => self.level(Discipline::Slicing) >= 3,
+            UnlockedAbility::InterceptEncryptedComlink => self.level(Discipline::Slicing) >= 5,
+            UnlockedAbility::ForgeCargoManifest => self.level(Discipline::Smuggling) >= 3,
+            UnlockedAbility::AssemblePrototype => self.level(Discipline::Engineering) >= 4,
+            UnlockedAbility::NegotiateTradePact => self.level(Discipline::Diplomacy) >= 3,
+            UnlockedAbility::FieldSurgery => self.level(Discipline::Medicine) >= 3,
+            UnlockedAbility::CommandSquad => self.level(Discipline::Leadership) >= 4,
+        }
     }
 }
 

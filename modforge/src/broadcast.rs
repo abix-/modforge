@@ -25,6 +25,46 @@ pub fn on_air(channel: &[Programme], hour: f32) -> Option<&'static str> {
         .map(|p| p.words)
 }
 
+/// LOTJ Depth 5: Procedural live news bulletin generated from real world events
+/// (heists, gang turf wars, org mergers, bounties, trials, storms) for TVs & radios.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NewsBulletin {
+    pub id: u64,
+    pub tick: u64,
+    pub category: String,
+    pub headline: String,
+    pub body: String,
+}
+
+/// Living town / holonet news wire fed by real simulation events.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ProceduralNewsFeed {
+    pub next_id: u64,
+    pub bulletins: Vec<NewsBulletin>,
+}
+
+impl ProceduralNewsFeed {
+    pub fn publish(&mut self, tick: u64, category: &str, headline: impl Into<String>, body: impl Into<String>) -> u64 {
+        self.next_id += 1;
+        let id = self.next_id;
+        self.bulletins.push(NewsBulletin {
+            id,
+            tick,
+            category: category.to_string(),
+            headline: headline.into(),
+            body: body.into(),
+        });
+        if self.bulletins.len() > 32 {
+            self.bulletins.remove(0);
+        }
+        id
+    }
+
+    pub fn latest(&self) -> Option<&NewsBulletin> {
+        self.bulletins.last()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

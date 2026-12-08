@@ -281,6 +281,15 @@ pub struct UniverseSim {
     pub active_sieges: Vec<SiegeSquad>,
     pub npc_finances: NpcFinanceLedger,
     pub orgs: OrganizationLedger,
+    /// LOTJ Depth 2: Custom engineered prototype blueprints owned by actors/orgs.
+    #[serde(default)]
+    pub prototypes: Vec<crate::item_gen::PrototypeBlueprint>,
+    /// LOTJ Depth 4: Active industrial/contraband commodity batches in supply chains.
+    #[serde(default)]
+    pub supply_batches: Vec<crate::smuggling::SupplyBatch>,
+    /// LOTJ Depth 5: Living Holonet / town procedural news wire.
+    #[serde(default)]
+    pub news_feed: crate::broadcast::ProceduralNewsFeed,
 }
 
 impl UniverseSim {
@@ -297,6 +306,31 @@ impl UniverseSim {
         self.factions.step_trade();
         self.economy.market.step_prices();
         self.macro_econ.enforce_guild_floors(&mut self.economy.market);
+        // Advance LOTJ Depth 4 multi-stage supply batches (`Extract -> Refine -> Assemble -> Retail`).
+        for batch in &mut self.supply_batches {
+            let _ = batch.advance_stage();
+        }
+        // Advance LOTJ Depth 1 org payrolls, district tax, diplomacy & Engineer mass-production!
+        let org_payouts = self.orgs.step_pulse(&self.properties, &mut self.economy.market.prices, seed);
+        for (actor_id, amount) in org_payouts {
+            if let Some(acc) = self.npc_finances.accounts.get_mut(&actor_id) {
+                acc.cash += amount;
+            }
+        }
+        // Publish a live procedural town/holonet news bulletin (LOTJ Depth 5).
+        if let Some(top_org) = self.orgs.orgs.values().max_by_key(|o| o.daily_revenue) {
+            self.news_feed.publish(
+                seed,
+                "ECONOMY",
+                format!("{} leads town commerce (${}/day)", top_org.name, top_org.daily_revenue),
+                format!(
+                    "{} holds {} controlled parcel(s) with {} active members.",
+                    top_org.name,
+                    top_org.controlled_deeds.len(),
+                    top_org.members.len()
+                ),
+            );
+        }
         let defaulted_loans = self.economy.step_loans(&mut self.factions);
         let economy = self.economy.step_day();
 

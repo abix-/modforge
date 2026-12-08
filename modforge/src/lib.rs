@@ -156,6 +156,7 @@ pub mod mining_sim;
 pub mod monument_puzzle;
 pub mod mission;
 pub mod monument;
+pub mod multiplayer;
 pub mod movement_feel;
 pub mod msvc_std;
 pub mod npc_actions;

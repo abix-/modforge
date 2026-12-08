@@ -1,0 +1,301 @@
+//! Authoritative Multiplayer & Dota 2-Style Spectator Architecture (MP 1-3).
+//!
+//! Pure engine-agnostic client/server replication protocol built directly on
+//! `modforge`'s unified `ActionQueue` model:
+//! - Server owns 100% of authoritative simulation state.
+//! - Clients send ONLY stamped `Action` inputs for their possessed `ActorId`.
+//! - Any actor can seamlessly transition between AI control and human control
+//!   (and hand back to AI on disconnect).
+//! - Dota 2-style Spectators connect with zero playable body, optional
+//!   anti-ghosting snapshot delay buffer, and free-cam or follow-any-actor.
+
+use std::collections::{BTreeMap, VecDeque};
+
+use serde::{Deserialize, Serialize};
+
+use crate::actions::Action;
+use crate::actor::ActorId;
+
+/// Whether a connected client controls a live actor or spectates read-only.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ClientRole {
+    Player { actor_id: ActorId },
+    Spectator { follow_actor: Option<ActorId>, delay_ticks: u64 },
+}
+
+/// Compact replicated actor state sent from server to client within interest radius.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ReplicatedActor {
+    pub actor_id: ActorId,
+    pub name: String,
+    pub pos: [f32; 3],
+    pub facing_rad: f32,
+    pub health: f32,
+    pub max_health: f32,
+    pub human_controlled: bool,
+}
+
+/// Authoritative world tick snapshot broadcast by the server.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct WorldSnapshot {
+    pub tick: u64,
+    pub seed: u64,
+    pub day: u32,
+    pub actors: Vec<ReplicatedActor>,
+}
+
+/// Public lobby/server browser advertisement.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ServerLobbyInfo {
+    pub server_name: String,
+    pub address: String,
+    pub player_count: usize,
+    pub max_players: usize,
+    pub spectator_count: usize,
+    pub allow_spectators: bool,
+    pub seed: u64,
+}
+
+/// Packet sent from client -> authoritative server.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub enum ClientPacket {
+    JoinPlayer { player_name: String, requested_actor: Option<ActorId> },
+    JoinSpectator { viewer_name: String, delay_ticks: u64 },
+    InputBatch { tick: u64, actor_id: ActorId, actions: Vec<Action> },
+    SpectatorFollow { actor_id: Option<ActorId> },
+    Disconnect,
+}
+
+/// Packet sent from authoritative server -> client.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub enum ServerPacket {
+    Welcome { client_id: u64, role: ClientRole, server_tick: u64 },
+    Snapshot(WorldSnapshot),
+    Rejected { reason: String },
+}
+
+/// Connected client session tracked by the authoritative server.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ClientSession {
+    pub client_id: u64,
+    pub display_name: String,
+    pub role: ClientRole,
+}
+
+/// Authoritative server session registry, actor-possession router, and
+/// Dota 2-style delayed spectator snapshot ring buffer.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct MultiplayerServer {
+    pub next_client_id: u64,
+    pub max_players: usize,
+    pub allow_spectators: bool,
+    pub clients: BTreeMap<u64, ClientSession>,
+    /// Maps possessed `ActorId` -> owning `client_id` (absent = AI controlled!).
+    pub possessed_actors: BTreeMap<u64, u64>,
+    /// Ring buffer of recent authoritative snapshots for delayed spectator feeds.
+    pub spectator_buffer: VecDeque<WorldSnapshot>,
+    pub max_buffer_ticks: usize,
+}
+
+impl MultiplayerServer {
+    pub fn new(max_players: usize, allow_spectators: bool, max_buffer_ticks: usize) -> Self {
+        Self {
+            next_client_id: 0,
+            max_players: max_players.max(1),
+            allow_spectators,
+            clients: BTreeMap::new(),
+            possessed_actors: BTreeMap::new(),
+            spectator_buffer: VecDeque::new(),
+            max_buffer_ticks: max_buffer_ticks.max(16),
+        }
+    }
+
+    pub fn player_count(&self) -> usize {
+        self.clients
+            .values()
+            .filter(|c| matches!(c.role, ClientRole::Player { .. }))
+            .count()
+    }
+
+    pub fn spectator_count(&self) -> usize {
+        self.clients
+            .values()
+            .filter(|c| matches!(c.role, ClientRole::Spectator { .. }))
+            .count()
+    }
+
+    /// Connect a player and seamlessly possess `actor_id` (fails if already possessed or full).
+    pub fn join_player(&mut self, display_name: &str, actor_id: ActorId, server_tick: u64) -> ServerPacket {
+        if self.player_count() >= self.max_players {
+            return ServerPacket::Rejected { reason: "server full".to_string() };
+        }
+        if self.possessed_actors.contains_key(&actor_id.0) {
+            return ServerPacket::Rejected { reason: "actor already controlled by another player".to_string() };
+        }
+        self.next_client_id += 1;
+        let cid = self.next_client_id;
+        let role = ClientRole::Player { actor_id };
+        self.clients.insert(
+            cid,
+            ClientSession {
+                client_id: cid,
+                display_name: display_name.to_string(),
+                role: role.clone(),
+            },
+        );
+        self.possessed_actors.insert(actor_id.0, cid);
+        ServerPacket::Welcome { client_id: cid, role, server_tick }
+    }
+
+    /// Connect a read-only Dota 2-style spectator (zero playable body).
+    pub fn join_spectator(&mut self, viewer_name: &str, delay_ticks: u64, server_tick: u64) -> ServerPacket {
+        if !self.allow_spectators {
+            return ServerPacket::Rejected { reason: "spectating disabled on this server".to_string() };
+        }
+        self.next_client_id += 1;
+        let cid = self.next_client_id;
+        let role = ClientRole::Spectator { follow_actor: None, delay_ticks };
+        self.clients.insert(
+            cid,
+            ClientSession {
+                client_id: cid,
+                display_name: viewer_name.to_string(),
+                role: role.clone(),
+            },
+        );
+        ServerPacket::Welcome { client_id: cid, role, server_tick }
+    }
+
+    /// Disconnect a client: if they controlled an actor, seamlessly return it to AI!
+    pub fn disconnect(&mut self, client_id: u64) -> Option<ActorId> {
+        let session = self.clients.remove(&client_id)?;
+        if let ClientRole::Player { actor_id } = session.role {
+            self.possessed_actors.remove(&actor_id.0);
+            Some(actor_id)
+        } else {
+            None
+        }
+    }
+
+    /// Returns true if `actor_id` is currently controlled by a connected human player
+    /// (so local AI skips thinking for them).
+    pub fn is_human_controlled(&self, actor_id: ActorId) -> bool {
+        self.possessed_actors.contains_key(&actor_id.0)
+    }
+
+    /// Record an authoritative tick snapshot into the spectator ring buffer.
+    pub fn record_snapshot(&mut self, snapshot: WorldSnapshot) {
+        self.spectator_buffer.push_back(snapshot);
+        while self.spectator_buffer.len() > self.max_buffer_ticks {
+            self.spectator_buffer.pop_front();
+        }
+    }
+
+    /// Fetch the appropriate interest-filtered snapshot for a client:
+    /// - Players receive the live snapshot filtered to `interest_radius` around their actor.
+    /// - Spectators receive the delayed anti-ghosting snapshot (full world visibility).
+    pub fn snapshot_for_client(&self, client_id: u64, interest_radius: f32) -> Option<WorldSnapshot> {
+        let session = self.clients.get(&client_id)?;
+        match session.role {
+            ClientRole::Player { actor_id } => {
+                let latest = self.spectator_buffer.back()?;
+                let my_pos = latest.actors.iter().find(|a| a.actor_id == actor_id).map(|a| a.pos);
+                let r_sq = interest_radius * interest_radius;
+                let actors = latest
+                    .actors
+                    .iter()
+                    .filter(|a| {
+                        a.actor_id == actor_id
+                            || my_pos.is_none_or(|p| {
+                                let dx = a.pos[0] - p[0];
+                                let dz = a.pos[2] - p[2];
+                                dx * dx + dz * dz <= r_sq
+                            })
+                    })
+                    .cloned()
+                    .collect();
+                Some(WorldSnapshot {
+                    tick: latest.tick,
+                    seed: latest.seed,
+                    day: latest.day,
+                    actors,
+                })
+            }
+            ClientRole::Spectator { delay_ticks, .. } => {
+                let latest_tick = self.spectator_buffer.back()?.tick;
+                let target_tick = latest_tick.saturating_sub(delay_ticks);
+                self.spectator_buffer
+                    .iter()
+                    .rev()
+                    .find(|s| s.tick <= target_tick)
+                    .cloned()
+                    .or_else(|| self.spectator_buffer.front().cloned())
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn authoritative_possession_disconnect_and_delayed_spectator_work_dry() {
+        let mut srv = MultiplayerServer::new(16, true, 120);
+        let p1 = srv.join_player("Neon", ActorId(1), 100);
+        assert!(matches!(p1, ServerPacket::Welcome { client_id: 1, .. }));
+        assert!(srv.is_human_controlled(ActorId(1)));
+
+        // Duplicate possession of same actor is rejected!
+        let dup = srv.join_player("Intruder", ActorId(1), 100);
+        assert!(matches!(dup, ServerPacket::Rejected { .. }));
+
+        // Dota 2-style spectator joins with 30-tick anti-ghosting delay.
+        let spec = srv.join_spectator("Caster", 30, 100);
+        assert!(matches!(spec, ServerPacket::Welcome { client_id: 2, .. }));
+        assert_eq!(srv.player_count(), 1);
+        assert_eq!(srv.spectator_count(), 1);
+
+        for t in 100..=140 {
+            srv.record_snapshot(WorldSnapshot {
+                tick: t,
+                seed: 42,
+                day: 1,
+                actors: vec![
+                    ReplicatedActor {
+                        actor_id: ActorId(1),
+                        name: "Neon".into(),
+                        pos: [0.0, 0.0, 0.0],
+                        facing_rad: 0.0,
+                        health: 100.0,
+                        max_health: 100.0,
+                        human_controlled: true,
+                    },
+                    ReplicatedActor {
+                        actor_id: ActorId(99),
+                        name: "FarNpc".into(),
+                        pos: [500.0, 0.0, 500.0],
+                        facing_rad: 0.0,
+                        health: 100.0,
+                        max_health: 100.0,
+                        human_controlled: false,
+                    },
+                ],
+            });
+        }
+
+        // Player gets live tick 140, interest-culled (cannot see FarNpc 500m away -> anti-wallhack!).
+        let player_snap = srv.snapshot_for_client(1, 100.0).unwrap();
+        assert_eq!(player_snap.tick, 140);
+        assert_eq!(player_snap.actors.len(), 1);
+
+        // Spectator gets delayed tick 110 (anti-ghosting!) with full world visibility (2 actors).
+        let spec_snap = srv.snapshot_for_client(2, 100.0).unwrap();
+        assert_eq!(spec_snap.tick, 110);
+        assert_eq!(spec_snap.actors.len(), 2);
+
+        // On disconnect, ActorId(1) seamlessly returns to AI control!
+        assert_eq!(srv.disconnect(1), Some(ActorId(1)));
+        assert!(!srv.is_human_controlled(ActorId(1)));
+    }
+}
