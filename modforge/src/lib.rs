@@ -80,6 +80,7 @@ pub mod cult_sim;
 pub mod cyber_ops;
 pub mod debug;
 pub mod descent;
+pub mod dialogue_gen;
 pub mod dialogue_live;
 pub mod diplomacy;
 pub mod disaster_relief;
