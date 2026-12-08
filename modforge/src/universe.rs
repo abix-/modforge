@@ -204,6 +204,9 @@ pub struct UniverseSim {
     pub patents: PatentOffice,
     pub relief: ReliefBoard,
     pub tunnels: TunnelNetwork,
+    /// Factorio-style endless fog-of-war underground strata frontier (persists discoveries + Chaos mutations).
+    #[serde(default)]
+    pub underground_frontier: crate::sewer_network::UndergroundFrontier,
     pub sports: SportsLeagueBoard,
     pub companions: CompanionRoster,
     pub forensics: ForensicsLab,

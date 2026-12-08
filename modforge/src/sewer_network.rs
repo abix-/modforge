@@ -89,6 +89,205 @@ impl TunnelNetwork {
     }
 }
 
+/// Archetype of a procedurally generated endless underground chamber.
+/// Deeper strata escalate from town sewers -> bunker ruins -> alien/chaos rifts.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ChamberKind {
+    SewerJunction,
+    UtilityConduit,
+    SmugglerCache,
+    FloodedDrain,
+    BunkerRuin,
+    CrystalVein,
+    MutantDen,
+    AlienVault,
+    ChaosRift,
+}
+
+impl ChamberKind {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::SewerJunction => "Concrete Sewer Junction",
+            Self::UtilityConduit => "Municipal Utility Conduit",
+            Self::SmugglerCache => "Hidden Smuggler Cache",
+            Self::FloodedDrain => "Flooded Storm Drain",
+            Self::BunkerRuin => "Collapsed Bunker Ruin",
+            Self::CrystalVein => "Deep Fulgurite Crystal Vein",
+            Self::MutantDen => "Subterranean Mutant Den",
+            Self::AlienVault => "Ancient Alien Vault",
+            Self::ChaosRift => "Unstable Chaos Rift",
+        }
+    }
+
+    pub fn accent_rgb(self) -> [f32; 3] {
+        match self {
+            Self::SewerJunction | Self::UtilityConduit => [0.85, 0.68, 0.35],
+            Self::SmugglerCache => [0.95, 0.78, 0.20],
+            Self::FloodedDrain => [0.25, 0.65, 0.85],
+            Self::BunkerRuin => [0.65, 0.62, 0.55],
+            Self::CrystalVein => [0.30, 0.90, 0.95],
+            Self::MutantDen => [0.65, 0.90, 0.25],
+            Self::AlienVault => [0.62, 0.28, 0.98],
+            Self::ChaosRift => [0.98, 0.18, 0.45],
+        }
+    }
+}
+
+/// One discovered persistent underground chamber at `(gx, gz, depth)`.
+/// Stays in the world permanently once explored. Unless a Chaos/Storm shift
+/// mutates it, recording `mutated_from` so the player sees how the world changed!
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct UndergroundChamber {
+    pub gx: i32,
+    pub gz: i32,
+    pub depth: u32,
+    pub kind: ChamberKind,
+    pub discovered_tick: u64,
+    pub has_shaft_down: bool,
+    pub loot_remaining: u32,
+    pub alien_threat: bool,
+    /// If Chaos/Storm mutated this already-discovered chamber, records what it used to be.
+    pub mutated_from: Option<ChamberKind>,
+}
+
+/// Factorio-style endless fog-of-war underground generator & persistent world map.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct UndergroundFrontier {
+    pub chambers: BTreeMap<(i32, i32, u32), UndergroundChamber>,
+    pub deepest_reached: u32,
+}
+
+impl UndergroundFrontier {
+    fn roll_hash(seed: u64, gx: i32, gz: i32, depth: u32) -> u64 {
+        let mut h = seed
+            ^ (gx as i64 as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15)
+            ^ (gz as i64 as u64).wrapping_mul(0xBF58_476D_1CE4_E5B9)
+            ^ (depth as u64).wrapping_mul(0x94D0_49BB_1331_11EB);
+        h ^= h >> 30;
+        h = h.wrapping_mul(0xBF58_476D_1CE4_E5B9);
+        h ^= h >> 27;
+        h
+    }
+
+    /// Discover (or retrieve existing persistent) underground chamber at `(gx, gz, depth)`.
+    /// Returns `(chamber_ref, was_newly_discovered)`.
+    pub fn explore(
+        &mut self,
+        seed: u64,
+        gx: i32,
+        gz: i32,
+        depth: u32,
+        tick: u64,
+    ) -> (&UndergroundChamber, bool) {
+        let d = depth.max(1);
+        let key = (gx, gz, d);
+        if self.chambers.contains_key(&key) {
+            return (&self.chambers[&key], false);
+        }
+        let h = Self::roll_hash(seed, gx, gz, d);
+        let kind = match d {
+            1 => match h % 6 {
+                0 | 1 => ChamberKind::SewerJunction,
+                2 | 3 => ChamberKind::UtilityConduit,
+                4 => ChamberKind::SmugglerCache,
+                _ => ChamberKind::FloodedDrain,
+            },
+            2 => match h % 6 {
+                0 | 1 => ChamberKind::BunkerRuin,
+                2 => ChamberKind::CrystalVein,
+                3 => ChamberKind::MutantDen,
+                4 => ChamberKind::SmugglerCache,
+                _ => ChamberKind::AlienVault,
+            },
+            _ => match h % 6 {
+                0 | 1 => ChamberKind::AlienVault,
+                2 | 3 => ChamberKind::ChaosRift,
+                4 => ChamberKind::CrystalVein,
+                _ => ChamberKind::MutantDen,
+            },
+        };
+        let has_shaft_down = (h >> 8) % 3 == 0 || (gx == 0 && gz == 0);
+        let loot_remaining = match kind {
+            ChamberKind::SmugglerCache | ChamberKind::AlienVault | ChamberKind::CrystalVein => 3,
+            ChamberKind::BunkerRuin | ChamberKind::ChaosRift => 2,
+            _ => 1,
+        };
+        let alien_threat = matches!(kind, ChamberKind::AlienVault | ChamberKind::ChaosRift | ChamberKind::MutantDen);
+        self.deepest_reached = self.deepest_reached.max(d);
+        self.chambers.insert(
+            key,
+            UndergroundChamber {
+                gx,
+                gz,
+                depth: d,
+                kind,
+                discovered_tick: tick,
+                has_shaft_down,
+                loot_remaining,
+                alien_threat,
+                mutated_from: None,
+            },
+        );
+        (&self.chambers[&key], true)
+    }
+
+    /// Chaos / Storm mutation pass: most discovered chambers remain unchanged,
+    /// while a subset of unstable/deep chambers transform into AlienVault / ChaosRift / FloodedDrain
+    /// so the player visibly sees how Chaos reshaped places they already explored!
+    pub fn mutate_on_chaos(&mut self, seed: u64, storm_tier: u32) -> Vec<(i32, i32, u32, ChamberKind, ChamberKind)> {
+        let mut changed = Vec::new();
+        for (&(gx, gz, depth), ch) in &mut self.chambers {
+            let h = Self::roll_hash(seed ^ (storm_tier as u64).wrapping_mul(0x517C_C1B7), gx, gz, depth);
+            // ~20% chance on depth 1, higher on deeper strata
+            let threshold = (20 + depth * 12 + storm_tier * 8).min(65) as u64;
+            if (h % 100) < threshold {
+                let old = ch.kind;
+                let next = match (h >> 12) % 3 {
+                    0 => ChamberKind::ChaosRift,
+                    1 => ChamberKind::AlienVault,
+                    _ => ChamberKind::FloodedDrain,
+                };
+                if next != old {
+                    ch.mutated_from = Some(old);
+                    ch.kind = next;
+                    ch.alien_threat = matches!(next, ChamberKind::AlienVault | ChamberKind::ChaosRift);
+                    ch.loot_remaining = ch.loot_remaining.saturating_add(2);
+                    changed.push((gx, gz, depth, old, next));
+                }
+            }
+        }
+        changed
+    }
+}
+
+#[cfg(test)]
+mod frontier_tests {
+    use super::*;
+
+    #[test]
+    fn endless_underground_persists_discoveries_and_mutates_on_chaos() {
+        let mut f = UndergroundFrontier::default();
+        let (c1, is_new) = f.explore(42, 0, 0, 1, 100);
+        assert!(is_new);
+        let k1 = c1.kind;
+        let (c1_again, is_new2) = f.explore(42, 0, 0, 1, 200);
+        assert!(!is_new2);
+        assert_eq!(c1_again.kind, k1);
+
+        // Explore deeper strata (depth 3 -> alien/chaos)
+        let (deep, _) = f.explore(42, 1, -2, 3, 300);
+        assert_eq!(deep.depth, 3);
+        assert_eq!(f.deepest_reached, 3);
+
+        // Chaos shift mutates at least one chamber across a small frontier
+        for x in -2..=2 {
+            f.explore(42, x, 0, 2, 400);
+        }
+        let mutated = f.mutate_on_chaos(999, 2);
+        assert!(!mutated.is_empty());
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
