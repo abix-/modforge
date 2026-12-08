@@ -157,6 +157,7 @@ pub mod movement_feel;
 pub mod msvc_std;
 pub mod npc_actions;
 pub mod npc_finances;
+pub mod organizations;
 pub mod npc_life;
 pub mod npc_memories_gossip;
 pub mod npc_memory_drama;

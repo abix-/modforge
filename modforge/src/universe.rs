@@ -127,6 +127,7 @@ use crate::neighborhood_econ::NeighborhoodEconomy;
 use crate::weather_ecology::WeatherEcology;
 use crate::npc_vocation::VocationLedger;
 use crate::npc_finances::NpcFinanceLedger;
+use crate::organizations::OrganizationLedger;
 use crate::npc_memories_gossip::GossipNetwork;
 use crate::monument_puzzles_v2::MonumentCircuit;
 use crate::storm_composer::StackedStorm;
@@ -279,6 +280,7 @@ pub struct UniverseSim {
     pub active_challenge: Option<AlienChallenge>,
     pub active_sieges: Vec<SiegeSquad>,
     pub npc_finances: NpcFinanceLedger,
+    pub orgs: OrganizationLedger,
 }
 
 impl UniverseSim {
@@ -323,6 +325,12 @@ impl UniverseSim {
         self.gossip_net.spread_hop();
         self.home_hazards.tick(24.0);
         self.npc_finances.step_day(&mut self.properties, &mut self.banks, seed, self.factions.day + 1);
+        let dividends = self.orgs.step_pulse(&self.properties, &mut self.economy.market.prices, seed ^ (self.factions.day as u64 + 1));
+        for (founder_id, pay) in dividends {
+            if let Some(acc) = self.npc_finances.accounts.get_mut(&founder_id) {
+                acc.cash += pay;
+            }
+        }
         if storm_shifts > 0 {
             self.last_stacked_storm = Some(StackedStorm::roll(seed, storm_shifts));
         }
