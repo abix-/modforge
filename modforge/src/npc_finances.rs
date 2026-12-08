@@ -399,10 +399,131 @@ pub fn choose_pleasure_activity(
         .map_or(PleasureActivity::SocialHangout, |(act, _)| act)
 }
 
+/// Generative Main Street storefront kind derived deterministically from a
+/// lot's world coordinates & seed (Gen DRY 1: zero hardcoded shop placements).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ShopKind {
+    Diner,
+    Hardware,
+    Pharmacy,
+    PawnShop,
+    AutoGarage,
+}
+
+impl ShopKind {
+    pub fn for_lot(seed: u64, x: i32, z: i32) -> Self {
+        let h = seed.wrapping_mul(0x9E37_79B9_7F4A_7C15)
+            ^ (x as i64 as u64).wrapping_mul(0xBF58_476D_1CE4_E5B9)
+            ^ (z as i64 as u64).wrapping_mul(0x94D0_49BB_1331_11EB);
+        match (h >> 16) % 5 {
+            0 => Self::Diner,
+            1 => Self::Hardware,
+            2 => Self::Pharmacy,
+            3 => Self::PawnShop,
+            _ => Self::AutoGarage,
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Diner => "Main St. Diner",
+            Self::Hardware => "Town Hardware & Timber",
+            Self::Pharmacy => "Suburb Pharmacy",
+            Self::PawnShop => "Civic Pawn & Trade",
+            Self::AutoGarage => "Apex Auto & Fuel",
+        }
+    }
+
+    /// Dynamic price derived from live `market_prices` (zero static price tables).
+    pub fn service_price(self, market_prices: &BTreeMap<String, f32>) -> i64 {
+        let m = |k: &str, def: f32| market_prices.get(k).copied().unwrap_or(def);
+        match self {
+            Self::Diner => (m("food", 12.0) * 3.0).round() as i64,
+            Self::Hardware => (m("scrap", 18.0) * 4.0).round() as i64,
+            Self::Pharmacy => (m("food", 12.0) * 4.5).round() as i64,
+            Self::PawnShop => (m("scrap", 18.0) * 2.5).round() as i64,
+            Self::AutoGarage => (m("power", 20.0) * 3.5).round() as i64,
+        }
+    }
+}
+
+/// One emergent town contract generated directly from live simulation state
+/// (Gen DRY 3: zero scripted quests).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EmergentContract {
+    pub title: String,
+    pub item_needed: String,
+    pub qty_needed: u32,
+    pub reward_cash: i64,
+}
+
+/// Generate live neighborhood contracts from actual indebted NPCs, foreclosed
+/// properties, and market prices.
+pub fn generate_contracts_from_world(
+    finances: &NpcFinanceLedger,
+    properties: &PropertyLedger,
+    market_prices: &BTreeMap<String, f32>,
+) -> Vec<EmergentContract> {
+    let mut out = Vec::new();
+    let foreclosed = properties.deeds.values().filter(|d| d.for_sale).count();
+    if foreclosed > 0 {
+        let scrap_p = market_prices.get("scrap").copied().unwrap_or(18.0) as i64;
+        out.push(EmergentContract {
+            title: format!("Refurbish Foreclosed Lot ({foreclosed} on market)"),
+            item_needed: "wood".to_string(),
+            qty_needed: 5,
+            reward_cash: (scrap_p * 18).max(400),
+        });
+    }
+    let struggling = finances
+        .accounts
+        .values()
+        .filter(|a| matches!(a.status, SocialStatus::Indebted | SocialStatus::Homeless))
+        .count();
+    if struggling > 0 {
+        out.push(EmergentContract {
+            title: format!("Community Relief Supply ({struggling} struggling residents)"),
+            item_needed: "stone".to_string(),
+            qty_needed: 4,
+            reward_cash: 450 + (struggling as i64 * 15).min(600),
+        });
+    }
+    out.push(EmergentContract {
+        title: "Main Street Scrap Salvage Order".to_string(),
+        item_needed: "scrap".to_string(),
+        qty_needed: 3,
+        reward_cash: (market_prices.get("scrap").copied().unwrap_or(20.0) as i64 * 16).max(320),
+    });
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::property::{ParcelBounds, PropertyKind};
+
+    #[test]
+    fn generative_shops_and_contracts_derive_from_live_world_state() {
+        let mut prices = BTreeMap::new();
+        prices.insert("food".to_string(), 15.0);
+        prices.insert("scrap".to_string(), 25.0);
+        assert_eq!(ShopKind::Diner.service_price(&prices), 45);
+        assert_eq!(ShopKind::Hardware.service_price(&prices), 100);
+        let mut props = PropertyLedger::default();
+        props.register_parcel(
+            "Foreclosed Lot",
+            "d1",
+            PropertyKind::House,
+            "bank",
+            ParcelBounds { min_x: 0.0, min_z: 0.0, max_x: 10.0, max_z: 10.0 },
+            1,
+            true,
+        );
+        let fin = NpcFinanceLedger::default();
+        let contracts = generate_contracts_from_world(&fin, &props, &prices);
+        assert!(contracts.len() >= 2);
+        assert!(contracts[0].reward_cash >= 400);
+    }
 
     #[test]
     fn sliding_scale_personality_drives_distinct_pleasure_activities() {
