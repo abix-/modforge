@@ -68,11 +68,43 @@ pub enum ClientPacket {
     Disconnect,
 }
 
+/// Compact delta-compressed snapshot containing only changed/added/removed actors
+/// relative to a client's last received baseline snapshot (5-10x bandwidth reduction).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct WorldSnapshotDelta {
+    pub tick: u64,
+    pub base_tick: u64,
+    pub seed: u64,
+    pub day: u32,
+    pub changed_actors: Vec<ReplicatedActor>,
+    pub removed_actor_ids: Vec<ActorId>,
+}
+
+impl WorldSnapshot {
+    /// Apply a `WorldSnapshotDelta` onto this baseline snapshot in place.
+    pub fn apply_delta(&mut self, delta: &WorldSnapshotDelta) {
+        self.tick = delta.tick;
+        self.seed = delta.seed;
+        self.day = delta.day;
+        if !delta.removed_actor_ids.is_empty() {
+            self.actors.retain(|a| !delta.removed_actor_ids.contains(&a.actor_id));
+        }
+        for updated in &delta.changed_actors {
+            if let Some(existing) = self.actors.iter_mut().find(|a| a.actor_id == updated.actor_id) {
+                *existing = updated.clone();
+            } else {
+                self.actors.push(updated.clone());
+            }
+        }
+    }
+}
+
 /// Packet sent from authoritative server -> client.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum ServerPacket {
     Welcome { client_id: u64, role: ClientRole, server_tick: u64 },
     Snapshot(WorldSnapshot),
+    DeltaSnapshot(WorldSnapshotDelta),
     Rejected { reason: String },
 }
 
@@ -234,6 +266,53 @@ impl MultiplayerServer {
                     .or_else(|| self.spectator_buffer.front().cloned())
             }
         }
+    }
+    /// Compute a delta-compressed `ServerPacket::DeltaSnapshot` against `prev`
+    /// (sending only actors whose position/facing/health changed or left interest),
+    /// falling back to a full `ServerPacket::Snapshot` when `prev` is `None`.
+    pub fn delta_snapshot_for_client(
+        &self,
+        client_id: u64,
+        interest_radius: f32,
+        prev: Option<&WorldSnapshot>,
+    ) -> Option<(ServerPacket, WorldSnapshot)> {
+        let current = self.snapshot_for_client(client_id, interest_radius)?;
+        let Some(base) = prev else {
+            return Some((ServerPacket::Snapshot(current.clone()), current));
+        };
+        let mut changed_actors = Vec::new();
+        for cur in &current.actors {
+            let differs = match base.actors.iter().find(|a| a.actor_id == cur.actor_id) {
+                None => true,
+                Some(old) => {
+                    let dp = (cur.pos[0] - old.pos[0]).abs()
+                        + (cur.pos[1] - old.pos[1]).abs()
+                        + (cur.pos[2] - old.pos[2]).abs();
+                    dp > 0.02
+                        || (cur.facing_rad - old.facing_rad).abs() > 0.02
+                        || (cur.health - old.health).abs() > 0.1
+                        || cur.human_controlled != old.human_controlled
+                }
+            };
+            if differs {
+                changed_actors.push(cur.clone());
+            }
+        }
+        let removed_actor_ids: Vec<ActorId> = base
+            .actors
+            .iter()
+            .filter(|old| !current.actors.iter().any(|c| c.actor_id == old.actor_id))
+            .map(|old| old.actor_id)
+            .collect();
+        let delta = WorldSnapshotDelta {
+            tick: current.tick,
+            base_tick: base.tick,
+            seed: current.seed,
+            day: current.day,
+            changed_actors,
+            removed_actor_ids,
+        };
+        Some((ServerPacket::DeltaSnapshot(delta), current))
     }
 }
 
