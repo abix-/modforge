@@ -10,6 +10,8 @@
 //!   anti-ghosting snapshot delay buffer, and free-cam or follow-any-actor.
 
 use std::collections::{BTreeMap, VecDeque};
+use std::io::{self, Read, Write};
+use std::net::{SocketAddr, TcpListener, TcpStream};
 
 use serde::{Deserialize, Serialize};
 
@@ -235,6 +237,145 @@ impl MultiplayerServer {
     }
 }
 
+/// Non-blocking newline-delimited JSON TCP server transport (MP 1).
+pub struct NetServer {
+    listener: TcpListener,
+    next_conn_id: u64,
+    conns: BTreeMap<u64, (TcpStream, String)>,
+}
+
+impl NetServer {
+    pub fn bind(addr: &str) -> io::Result<Self> {
+        let listener = TcpListener::bind(addr)?;
+        listener.set_nonblocking(true)?;
+        Ok(Self {
+            listener,
+            next_conn_id: 0,
+            conns: BTreeMap::new(),
+        })
+    }
+
+    pub fn local_addr(&self) -> io::Result<SocketAddr> {
+        self.listener.local_addr()
+    }
+
+    /// Accept new TCP clients and poll all incoming newline-delimited `ClientPacket`s.
+    /// Returns `(packets, disconnected_conn_ids)`.
+    pub fn poll(&mut self) -> (Vec<(u64, ClientPacket)>, Vec<u64>) {
+        loop {
+            match self.listener.accept() {
+                Ok((stream, _)) => {
+                    let _ = stream.set_nonblocking(true);
+                    let _ = stream.set_nodelay(true);
+                    self.next_conn_id += 1;
+                    self.conns.insert(self.next_conn_id, (stream, String::new()));
+                }
+                Err(e) if e.kind() == io::ErrorKind::WouldBlock => break,
+                Err(_) => break,
+            }
+        }
+
+        let mut packets = Vec::new();
+        let mut disconnected = Vec::new();
+        let mut buf = [0u8; 4096];
+
+        for (&cid, (stream, line_buf)) in &mut self.conns {
+            loop {
+                match stream.read(&mut buf) {
+                    Ok(0) => {
+                        disconnected.push(cid);
+                        break;
+                    }
+                    Ok(n) => {
+                        line_buf.push_str(&String::from_utf8_lossy(&buf[..n]));
+                        while let Some(pos) = line_buf.find('\n') {
+                            let line = line_buf[..pos].trim().to_string();
+                            line_buf.drain(..=pos);
+                            if !line.is_empty()
+                                && let Ok(pkt) = serde_json::from_str::<ClientPacket>(&line)
+                            {
+                                packets.push((cid, pkt));
+                            }
+                        }
+                    }
+                    Err(e) if e.kind() == io::ErrorKind::WouldBlock => break,
+                    Err(_) => {
+                        disconnected.push(cid);
+                        break;
+                    }
+                }
+            }
+        }
+
+        for cid in &disconnected {
+            self.conns.remove(cid);
+        }
+        (packets, disconnected)
+    }
+
+    /// Send a `ServerPacket` to a connected client by `conn_id`.
+    pub fn send_to(&mut self, conn_id: u64, packet: &ServerPacket) -> bool {
+        let Some((stream, _)) = self.conns.get_mut(&conn_id) else {
+            return false;
+        };
+        let Ok(mut line) = serde_json::to_string(packet) else {
+            return false;
+        };
+        line.push('\n');
+        stream.write_all(line.as_bytes()).is_ok()
+    }
+}
+
+/// Non-blocking newline-delimited JSON TCP client transport (MP 1).
+pub struct NetClient {
+    stream: TcpStream,
+    line_buf: String,
+}
+
+impl NetClient {
+    pub fn connect(addr: &str) -> io::Result<Self> {
+        let stream = TcpStream::connect(addr)?;
+        stream.set_nonblocking(true)?;
+        stream.set_nodelay(true)?;
+        Ok(Self {
+            stream,
+            line_buf: String::new(),
+        })
+    }
+
+    pub fn send(&mut self, packet: &ClientPacket) -> io::Result<()> {
+        let mut line = serde_json::to_string(packet)
+            .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
+        line.push('\n');
+        self.stream.write_all(line.as_bytes())
+    }
+
+    pub fn poll(&mut self) -> Vec<ServerPacket> {
+        let mut out = Vec::new();
+        let mut buf = [0u8; 4096];
+        loop {
+            match self.stream.read(&mut buf) {
+                Ok(0) => break,
+                Ok(n) => {
+                    self.line_buf.push_str(&String::from_utf8_lossy(&buf[..n]));
+                    while let Some(pos) = self.line_buf.find('\n') {
+                        let line = self.line_buf[..pos].trim().to_string();
+                        self.line_buf.drain(..=pos);
+                        if !line.is_empty()
+                            && let Ok(pkt) = serde_json::from_str::<ServerPacket>(&line)
+                        {
+                            out.push(pkt);
+                        }
+                    }
+                }
+                Err(e) if e.kind() == io::ErrorKind::WouldBlock => break,
+                Err(_) => break,
+            }
+        }
+        out
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -297,5 +438,51 @@ mod tests {
         // On disconnect, ActorId(1) seamlessly returns to AI control!
         assert_eq!(srv.disconnect(1), Some(ActorId(1)));
         assert!(!srv.is_human_controlled(ActorId(1)));
+    }
+
+    #[test]
+    fn tcp_net_server_and_client_exchange_packets_over_loopback() {
+        let mut net_srv = NetServer::bind("127.0.0.1:0").expect("bind loopback");
+        let addr = net_srv.local_addr().unwrap().to_string();
+
+        let mut client = NetClient::connect(&addr).expect("connect loopback");
+        client
+            .send(&ClientPacket::JoinPlayer {
+                player_name: "RemoteNeon".into(),
+                requested_actor: Some(ActorId(7)),
+            })
+            .expect("send join");
+
+        let mut received_join = None;
+        for _ in 0..20 {
+            let (pkts, _) = net_srv.poll();
+            if let Some(first) = pkts.into_iter().next() {
+                received_join = Some(first);
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        let (conn_id, pkt) = received_join.expect("server received join");
+        assert!(matches!(pkt, ClientPacket::JoinPlayer { .. }));
+
+        assert!(net_srv.send_to(
+            conn_id,
+            &ServerPacket::Welcome {
+                client_id: conn_id,
+                role: ClientRole::Player { actor_id: ActorId(7) },
+                server_tick: 42,
+            },
+        ));
+
+        let mut welcome = None;
+        for _ in 0..20 {
+            let pkts = client.poll();
+            if let Some(first) = pkts.into_iter().next() {
+                welcome = Some(first);
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        assert!(matches!(welcome, Some(ServerPacket::Welcome { server_tick: 42, .. })));
     }
 }
