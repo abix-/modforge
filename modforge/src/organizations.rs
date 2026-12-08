@@ -21,6 +21,47 @@ pub enum OrgKind {
     Civic,
 }
 
+/// LOTJ-style functional rank inside an organization.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum OrgRank {
+    Founder,
+    Officer,
+    Engineer,
+    Enforcer,
+    Diplomat,
+    Smuggler,
+    #[default]
+    Member,
+}
+
+/// Member assignment and daily payroll rate inside an organization.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MemberRole {
+    pub rank: OrgRank,
+    pub daily_salary: i64,
+}
+
+/// Inter-organization diplomatic stance (LOTJ clan/corp diplomacy).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum DiplomaticStance {
+    Alliance,
+    TradePact,
+    #[default]
+    Neutral,
+    Embargo,
+    War,
+}
+
+/// Mass-production manufacturing order queued at an org's HQ/workshop.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ProductionOrder {
+    pub item_id: String,
+    pub qty: u32,
+    pub unit_cost: i64,
+    pub progress_days: u32,
+    pub total_days: u32,
+}
+
 /// One real, persistent organization in the world (company, shop, or gang).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Organization {
@@ -34,10 +75,22 @@ pub struct Organization {
     pub hq_deed_id: Option<u64>,
     /// Actual living `ActorId`s of members / employees / gang enforcers.
     pub members: Vec<u64>,
+    /// LOTJ-style rank & daily payroll per member `ActorId`.
+    #[serde(default)]
+    pub roster: BTreeMap<u64, MemberRole>,
     /// Actual `PropertyDeed` IDs controlled as storefronts or gang turf.
     pub controlled_deeds: Vec<u64>,
+    /// Local district tax rate levied on controlled deeds (`0.0..=0.25`).
+    #[serde(default)]
+    pub tax_rate: f32,
     pub treasury: i64,
     pub daily_revenue: i64,
+    /// Active blueprint mass-production orders run by org Engineers.
+    #[serde(default)]
+    pub production: Vec<ProductionOrder>,
+    /// Finished goods held in the org's warehouse ready for retail/supply.
+    #[serde(default)]
+    pub warehouse: BTreeMap<String, u32>,
 }
 
 /// All organizations (companies, shops, gangs) in the living universe.
@@ -45,6 +98,9 @@ pub struct Organization {
 pub struct OrganizationLedger {
     pub next_id: u64,
     pub orgs: BTreeMap<u64, Organization>,
+    /// Symmetric diplomatic relations between org pairs `(min_id, max_id)`.
+    #[serde(default)]
+    pub relations: BTreeMap<(u64, u64), DiplomaticStance>,
 }
 
 /// Procedurally synthesize a unique organization name and 4-letter ticker from
@@ -122,6 +178,8 @@ impl OrganizationLedger {
         if let Some(deed) = hq_deed_id {
             controlled.push(deed);
         }
+        let mut roster = BTreeMap::new();
+        roster.insert(founder_id, MemberRole { rank: OrgRank::Founder, daily_salary: 0 });
         self.orgs.insert(
             id,
             Organization {
@@ -132,9 +190,13 @@ impl OrganizationLedger {
                 founder_id,
                 hq_deed_id,
                 members: vec![founder_id],
+                roster,
                 controlled_deeds: controlled,
+                tax_rate: if kind == OrgKind::Civic { 0.08 } else { 0.05 },
                 treasury: initial_capital,
                 daily_revenue: 0,
+                production: Vec::new(),
+                warehouse: BTreeMap::new(),
             },
         );
         id
@@ -142,13 +204,63 @@ impl OrganizationLedger {
 
     /// Add a real living `ActorId` to an organization's roster (no duplicates).
     pub fn recruit_member(&mut self, org_id: u64, actor_id: u64) -> bool {
-        let Some(org) = self.orgs.get_mut(&org_id) else {
+        let Some(org) = self.orgs.get(&org_id) else {
             return false;
         };
         if org.members.contains(&actor_id) {
             return false;
         }
-        org.members.push(actor_id);
+        self.recruit_with_role(org_id, actor_id, OrgRank::Member, 120)
+    }
+
+    /// Recruit or promote a real living `ActorId` with a specific LOTJ rank & daily salary.
+    pub fn recruit_with_role(&mut self, org_id: u64, actor_id: u64, rank: OrgRank, daily_salary: i64) -> bool {
+        let Some(org) = self.orgs.get_mut(&org_id) else {
+            return false;
+        };
+        if !org.members.contains(&actor_id) {
+            org.members.push(actor_id);
+        }
+        org.roster.insert(actor_id, MemberRole { rank, daily_salary: daily_salary.max(0) });
+        true
+    }
+
+    /// Set the diplomatic stance between two organizations (symmetric).
+    pub fn set_relation(&mut self, org_a: u64, org_b: u64, stance: DiplomaticStance) {
+        if org_a == org_b {
+            return;
+        }
+        let key = (org_a.min(org_b), org_a.max(org_b));
+        self.relations.insert(key, stance);
+    }
+
+    /// Read the diplomatic stance between two organizations.
+    pub fn relation(&self, org_a: u64, org_b: u64) -> DiplomaticStance {
+        if org_a == org_b {
+            return DiplomaticStance::Alliance;
+        }
+        let key = (org_a.min(org_b), org_a.max(org_b));
+        self.relations.get(&key).copied().unwrap_or(DiplomaticStance::Neutral)
+    }
+
+    /// Queue a blueprint mass-production order at an org's HQ, deducting raw
+    /// material cost from `org.treasury`.
+    pub fn queue_production(&mut self, org_id: u64, item_id: &str, qty: u32, unit_cost: i64, days: u32) -> bool {
+        let Some(org) = self.orgs.get_mut(&org_id) else {
+            return false;
+        };
+        let total_cost = unit_cost.max(1) * qty.max(1) as i64;
+        if org.treasury < total_cost {
+            return false;
+        }
+        org.treasury -= total_cost;
+        org.production.push(ProductionOrder {
+            item_id: item_id.to_string(),
+            qty: qty.max(1),
+            unit_cost: unit_cost.max(1),
+            progress_days: 0,
+            total_days: days.max(1),
+        });
         true
     }
 
@@ -173,7 +285,8 @@ impl OrganizationLedger {
         market_prices: &mut BTreeMap<String, f32>,
         seed: u64,
     ) -> BTreeMap<u64, i64> {
-        let mut founder_payouts: BTreeMap<u64, i64> = BTreeMap::new();
+        let relations_snapshot = self.relations.clone();
+        let mut payouts: BTreeMap<u64, i64> = BTreeMap::new();
         for org in self.orgs.values_mut() {
             let deed_power: i64 = org
                 .controlled_deeds
@@ -186,13 +299,56 @@ impl OrganizationLedger {
                 OrgKind::Gang => deed_power * 260 + member_power * 140,
                 OrgKind::Civic => deed_power * 100 + member_power * 80,
             };
+            // District tax collection on controlled parcels.
+            let tax_income = ((deed_power as f32) * 400.0 * org.tax_rate.clamp(0.0, 0.25)).round() as i64;
+            // Diplomatic modifiers: TradePacts boost commerce, Wars drain operating margins.
+            let mut diplo_mult = 1.0_f32;
+            for (&(a, b), &stance) in &relations_snapshot {
+                if a == org.id || b == org.id {
+                    match stance {
+                        DiplomaticStance::TradePact | DiplomaticStance::Alliance => diplo_mult += 0.08,
+                        DiplomaticStance::Embargo => diplo_mult -= 0.08,
+                        DiplomaticStance::War => diplo_mult -= 0.18,
+                        DiplomaticStance::Neutral => {}
+                    }
+                }
+            }
             let h = seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) ^ org.id.wrapping_mul(0xBF58_476D_1CE4_E5B9);
-            let mult = 0.85 + (((h >> 16) % 31) as f32 * 0.01); // 0.85x .. 1.15x
-            let rev = (base as f32 * mult).round() as i64;
+            let mult = (0.85 + (((h >> 16) % 31) as f32 * 0.01)) * diplo_mult.clamp(0.5, 1.5);
+            let rev = ((base as f32 * mult).round() as i64) + tax_income;
             org.daily_revenue = rev;
-            let dividend = rev / 2;
-            org.treasury += rev - dividend;
-            *founder_payouts.entry(org.founder_id).or_insert(0) += dividend;
+            org.treasury += rev;
+
+            // Pay real LOTJ member salaries out of `org.treasury`.
+            for (&mid, role) in &org.roster {
+                if role.daily_salary > 0 && org.treasury >= role.daily_salary {
+                    org.treasury -= role.daily_salary;
+                    *payouts.entry(mid).or_insert(0) += role.daily_salary;
+                }
+            }
+
+            // Advance Engineer mass-production orders into `org.warehouse`.
+            let engineer_bonus = org
+                .roster
+                .values()
+                .filter(|r| r.rank == OrgRank::Engineer)
+                .count() as u32;
+            let step_days = 1 + engineer_bonus;
+            let mut completed = Vec::new();
+            for (idx, order) in org.production.iter_mut().enumerate() {
+                order.progress_days += step_days;
+                if order.progress_days >= order.total_days {
+                    completed.push((idx, order.item_id.clone(), order.qty));
+                }
+            }
+            for (idx, item_id, qty) in completed.into_iter().rev() {
+                org.production.remove(idx);
+                *org.warehouse.entry(item_id).or_insert(0) += qty;
+            }
+
+            let dividend = (rev / 2).min(org.treasury.max(0));
+            org.treasury -= dividend;
+            *payouts.entry(org.founder_id).or_insert(0) += dividend;
 
             if let Some(ref ticker) = org.ticker {
                 let entry = market_prices.entry(ticker.clone()).or_insert(80.0);
@@ -200,7 +356,7 @@ impl OrganizationLedger {
                 *entry = (*entry * (1.0 + delta)).clamp(10.0, 5_000.0);
             }
         }
-        founder_payouts
+        payouts
     }
 
     /// Find all organizations founded by `actor_id` of a given `OrgKind`.
