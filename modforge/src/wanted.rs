@@ -73,6 +73,12 @@ pub struct WantedProfile {
     pub stars: u8,
     pub known_clues: BTreeSet<ClueKind>,
     pub time_unseen_secs: f32,
+    /// Last 3D world position where a witness or officer actually observed the
+    /// suspect (never updated when out of sight: zero omniscient police GPS).
+    #[serde(default)]
+    pub last_seen_pos: Option<[f32; 3]>,
+    #[serde(default)]
+    pub last_seen_tick: u64,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -179,6 +185,14 @@ impl WantedWorld {
         removed
     }
 
+    /// Record the last 3D coordinates where a witness or officer actually
+    /// observed the suspect (never called without real line-of-sight).
+    pub fn report_position(&mut self, society: &str, suspect: &str, pos: [f32; 3], tick: u64) {
+        let p = self.profile_mut(society, suspect);
+        p.last_seen_pos = Some(pos);
+        p.last_seen_tick = tick;
+    }
+
     /// Enforcer gains direct line of sight: if any active clue matches what the
     /// suspect currently wears/drives, escalate to `Pursuit`!
     pub fn sight_contact(&mut self, society: &str, suspect: &str, visible_clues: &[ClueKind]) -> WantedState {
@@ -251,9 +265,15 @@ impl WantedWorld {
                 p.time_unseen_secs += dt;
                 if p.state == WantedState::Pursuit && p.time_unseen_secs >= 20.0 {
                     p.state = WantedState::ActiveSearch;
+                    p.time_unseen_secs = 0.0;
+                } else if p.state == WantedState::ActiveSearch && p.time_unseen_secs >= 35.0 {
+                    p.state = WantedState::Investigating;
+                    p.stars = p.stars.saturating_sub(1);
+                    p.time_unseen_secs = 0.0;
                 } else if p.state == WantedState::Investigating && p.time_unseen_secs >= 45.0 {
                     p.state = WantedState::Clear;
                     p.stars = 0;
+                    p.last_seen_pos = None;
                 }
             }
         }
