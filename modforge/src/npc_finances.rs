@@ -347,10 +347,72 @@ impl NpcFinanceLedger {
     }
 }
 
+/// What an individual NPC considers genuinely fun/pleasurable when off shift,
+/// driven organically by their continuous 8-axis sliding-scale personality
+/// rather than binary archetypes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum PleasureActivity {
+    CombatSpar,
+    ReadAndResearch,
+    SocialHangout,
+    LeadAndOrganize,
+    WatchTvRelax,
+    ParkBenchStroll,
+    CraftAndTinker,
+    TradeAndHustle,
+}
+
+/// Score every recreation/pleasure activity against an actor's continuous
+/// sliding-scale personality axes (`courage`, `diligence`, `vitality`, `power`,
+/// `agility`, `precision`, `ferocity`, `fear`) plus a tiny seeded daily mood
+/// jitter so every NPC feels genuinely individual and alive.
+#[allow(clippy::too_many_arguments)]
+pub fn choose_pleasure_activity(
+    courage: f32,
+    diligence: f32,
+    vitality: f32,
+    power: f32,
+    agility: f32,
+    precision: f32,
+    ferocity: f32,
+    fear: f32,
+    seed: u64,
+) -> PleasureActivity {
+    let jitter = |salt: u64| -> f32 {
+        let h = seed.wrapping_mul(0x9E37_79B9_7F4A_7C15).wrapping_add(salt.wrapping_mul(0xBF58_476D_1CE4_E5B9));
+        let h = (h ^ (h >> 30)).wrapping_mul(0x94D0_49BB_1331_11EB);
+        (((h >> 32) & 0xFFFF) as f32 / 65535.0 - 0.5) * 0.16
+    };
+    let scored = [
+        (PleasureActivity::CombatSpar, ferocity * 1.1 + courage * 0.7 + power * 0.6 - fear * 0.5 + jitter(1)),
+        (PleasureActivity::ReadAndResearch, precision * 1.1 + diligence * 0.8 - ferocity * 0.5 + jitter(2)),
+        (PleasureActivity::SocialHangout, agility * 0.7 + courage * 0.5 + vitality * 0.4 - fear * 0.6 + jitter(3)),
+        (PleasureActivity::LeadAndOrganize, courage * 0.9 + diligence * 0.9 + power * 0.5 - fear * 0.4 + jitter(4)),
+        (PleasureActivity::WatchTvRelax, fear * 1.1 - diligence * 0.9 - courage * 0.5 + jitter(5)),
+        (PleasureActivity::ParkBenchStroll, vitality * 0.7 + agility * 0.6 - ferocity * 0.6 + jitter(6)),
+        (PleasureActivity::CraftAndTinker, diligence * 1.0 + precision * 0.9 - agility * 0.2 + jitter(7)),
+        (PleasureActivity::TradeAndHustle, diligence * 0.7 + courage * 0.6 + precision * 0.5 - fear * 0.3 + jitter(8)),
+    ];
+    scored
+        .into_iter()
+        .max_by(|a, b| a.1.total_cmp(&b.1))
+        .map_or(PleasureActivity::SocialHangout, |(act, _)| act)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::property::{ParcelBounds, PropertyKind};
+
+    #[test]
+    fn sliding_scale_personality_drives_distinct_pleasure_activities() {
+        let brawler = choose_pleasure_activity(0.9, 0.0, 0.5, 0.9, 0.2, 0.0, 1.0, 0.0, 7);
+        let scholar = choose_pleasure_activity(0.0, 0.9, 0.1, -0.2, 0.0, 1.0, -0.8, 0.2, 7);
+        let couch_potato = choose_pleasure_activity(-0.8, -0.9, 0.0, -0.4, -0.3, 0.0, -0.5, 1.0, 7);
+        assert_eq!(brawler, PleasureActivity::CombatSpar);
+        assert_eq!(scholar, PleasureActivity::ReadAndResearch);
+        assert_eq!(couch_potato, PleasureActivity::WatchTvRelax);
+    }
 
     #[test]
     fn slacker_npc_accumulates_loans_and_loses_possessions_then_home() {
