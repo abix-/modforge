@@ -91,6 +91,49 @@ pub struct Organization {
     /// Finished goods held in the org's warehouse ready for retail/supply.
     #[serde(default)]
     pub warehouse: BTreeMap<String, u32>,
+    /// Emergent Org 1: Public perception / media legitimacy (`-1.0` notorious syndicate .. `+1.0` respected institution).
+    #[serde(default = "default_legitimacy")]
+    pub public_legitimacy: f32,
+    /// Broadcast / media reach (`0.0..=1.0`): orgs with media reach can publish news spin moving any org's legitimacy!
+    #[serde(default)]
+    pub media_reach: f32,
+    /// Publicly observed crimes attributed to this org (lowers legitimacy when witnessed or exposed by media).
+    #[serde(default)]
+    pub observed_crimes: u32,
+    /// Completed legal contracts / civic works (raises legitimacy).
+    #[serde(default)]
+    pub contracts_completed: u32,
+}
+
+fn default_legitimacy() -> f32 {
+    0.25
+}
+
+impl Organization {
+    /// Emergent Org 1: What the town & media call this organization. Derived
+    /// purely from what it actually DOES and how it is perceived, NEVER a
+    /// hardcoded Company-vs-Gang wall!
+    pub fn perceived_label(&self) -> &'static str {
+        if self.public_legitimacy <= -0.45 {
+            if self.controlled_deeds.len() >= 2 {
+                "Criminal Cartel"
+            } else {
+                "Notorious Syndicate"
+            }
+        } else if self.public_legitimacy < 0.0 {
+            "Underground Outfit"
+        } else if self.media_reach >= 0.40 {
+            "Media Network"
+        } else if !self.production.is_empty() || !self.warehouse.is_empty() {
+            "Industrial Corp"
+        } else if self.ticker.is_some() && self.public_legitimacy >= 0.50 {
+            "Public Conglomerate"
+        } else if self.ticker.is_some() {
+            "Public Enterprise"
+        } else {
+            "Local Organization"
+        }
+    }
 }
 
 /// All organizations (companies, shops, gangs) in the living universe.
@@ -197,6 +240,10 @@ impl OrganizationLedger {
                 daily_revenue: 0,
                 production: Vec::new(),
                 warehouse: BTreeMap::new(),
+                public_legitimacy: if kind == OrgKind::Gang { -0.25 } else { 0.35 },
+                media_reach: if kind == OrgKind::Civic { 0.35 } else { 0.10 },
+                observed_crimes: 0,
+                contracts_completed: 0,
             },
         );
         id
@@ -367,11 +414,75 @@ impl OrganizationLedger {
             .collect()
     }
 
+    /// Check if `actor_id` belongs to ANY organization (unified: any org can patrol/operate its deeds!).
+    pub fn member_org(&self, actor_id: u64) -> Option<&Organization> {
+        self.orgs.values().find(|o| o.members.contains(&actor_id))
+    }
+
     /// Check if `actor_id` belongs to any Gang and return that gang's controlled deeds.
     pub fn member_gang(&self, actor_id: u64) -> Option<&Organization> {
         self.orgs
             .values()
-            .find(|o| o.kind == OrgKind::Gang && o.members.contains(&actor_id))
+            .find(|o| (o.kind == OrgKind::Gang || o.public_legitimacy < 0.0) && o.members.contains(&actor_id))
+    }
+
+    /// Emergent Org 1: Any organization with `media_reach` (or paying a PR campaign)
+    /// can publish a story on `ProceduralNewsFeed` that shifts `target_org_id`'s
+    /// `public_legitimacy` and moves its live stock price!
+    #[allow(clippy::too_many_arguments)]
+    pub fn publish_media_spin(
+        &mut self,
+        publisher_org_id: u64,
+        target_org_id: u64,
+        delta_legitimacy: f32,
+        news: &mut crate::broadcast::ProceduralNewsFeed,
+        market_prices: &mut BTreeMap<String, f32>,
+        tick: u64,
+        headline: &str,
+    ) -> bool {
+        let reach = self.orgs.get(&publisher_org_id).map_or(0.0, |o| o.media_reach.max(0.15));
+        let pub_name = self.orgs.get(&publisher_org_id).map(|o| o.name.clone()).unwrap_or_default();
+        let Some(target) = self.orgs.get_mut(&target_org_id) else {
+            return false;
+        };
+        let shift = (delta_legitimacy * (0.5 + reach)).clamp(-0.5, 0.5);
+        target.public_legitimacy = (target.public_legitimacy + shift).clamp(-1.0, 1.0);
+        if let Some(ref ticker) = target.ticker {
+            if let Some(price) = market_prices.get_mut(ticker) {
+                *price = (*price * (1.0 + shift * 0.35)).clamp(10.0, 5_000.0);
+            }
+        }
+        news.publish(
+            tick,
+            "MEDIA",
+            headline.to_string(),
+            format!("Broadcast by {pub_name}: {} now perceived as {}.", target.name, target.perceived_label()),
+        );
+        true
+    }
+
+    /// Emergent Org 1: ANY organization (even one that started underground!) can
+    /// go public and IPO on the live stock exchange once legitimate enough.
+    pub fn go_public_ipo(
+        &mut self,
+        org_id: u64,
+        market_prices: &mut BTreeMap<String, f32>,
+        seed: u64,
+    ) -> Option<String> {
+        let org = self.orgs.get_mut(&org_id)?;
+        if org.ticker.is_some() || org.public_legitimacy < 0.05 || org.treasury < 5_000 {
+            return None;
+        }
+        let (_, ticker_opt) = generate_org_identity(seed ^ org_id, OrgKind::Company, "Town");
+        let mut ticker = ticker_opt.unwrap_or_else(|| format!("OR{org_id:02}"));
+        if market_prices.contains_key(&ticker) {
+            ticker.pop();
+            ticker.push(char::from_digit((org_id % 10) as u32, 10).unwrap_or('Z'));
+        }
+        let share_price = ((org.treasury as f32) / 100.0).clamp(20.0, 500.0);
+        market_prices.insert(ticker.clone(), share_price);
+        org.ticker = Some(ticker.clone());
+        Some(ticker)
     }
 }
 
