@@ -284,6 +284,156 @@ pub fn generate_catalog(seed: u64, count: usize, max_tier: u32) -> Vec<Generated
         .collect()
 }
 
+/// LOTJ Depth 2: Component types engineered before prototype assembly.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum ComponentKind {
+    AlloyFrame,
+    PowerCell,
+    BarrelOrEdge,
+    OpticsOrControl,
+    Capacitor,
+}
+
+/// A hand-engineered sub-component whose physical stats scale with material
+/// `MatterProps` and the engineer's live skill level (`0.0..=100.0`).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct EngineeredComponent {
+    pub kind: ComponentKind,
+    pub material: ItemMaterial,
+    pub quality: f32,
+    pub mass_kg: f32,
+    pub power_rating: f32,
+    pub precision_rating: f32,
+    pub durability: f32,
+    pub matter: MatterProps,
+}
+
+/// Engineer a physical component from material and engineer skill (`0..=100`).
+pub fn engineer_component(
+    kind: ComponentKind,
+    material: ItemMaterial,
+    engineer_skill: f32,
+    seed: u64,
+) -> EngineeredComponent {
+    let skill_norm = (engineer_skill / 100.0).clamp(0.0, 1.5);
+    let jitter = ((mix(seed, 71) % 21) as f32 - 10.0) * 0.008;
+    let quality = (0.70 + skill_norm * 0.55 + jitter).clamp(0.45, 1.80);
+    let matter = material.matter();
+    let base_power = material.power_mult() * quality;
+    let (mass_kg, power_rating, precision_rating, durability) = match kind {
+        ComponentKind::AlloyFrame => (1.8 / quality.sqrt(), base_power * 0.8, 0.9 * quality, 120.0 * base_power),
+        ComponentKind::PowerCell => (0.6, base_power * 1.45, 0.85, 80.0 * quality),
+        ComponentKind::BarrelOrEdge => (1.1, base_power * 1.35, 1.25 * quality, 100.0 * base_power),
+        ComponentKind::OpticsOrControl => (0.4, base_power * 0.6, 1.55 * quality, 70.0 * quality),
+        ComponentKind::Capacitor => (0.5, base_power * 1.50, 1.0, 75.0 * quality),
+    };
+    EngineeredComponent {
+        kind,
+        material,
+        quality,
+        mass_kg,
+        power_rating,
+        precision_rating,
+        durability,
+        matter,
+    }
+}
+
+/// LOTJ Depth 2: Custom engineered prototype blueprint that can be handed to an
+/// `Organization` for mass-production via `OrganizationLedger::queue_production`.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct PrototypeBlueprint {
+    pub id: String,
+    pub custom_name: String,
+    pub designer_actor_id: u64,
+    pub org_id: Option<u64>,
+    pub form: ItemForm,
+    pub mechanism: ItemMechanism,
+    pub components: Vec<EngineeredComponent>,
+    pub item: GeneratedItem,
+    pub unit_production_cost: i64,
+    pub production_days: u32,
+}
+
+/// Assemble a custom prototype blueprint from hand-engineered components.
+#[allow(clippy::too_many_arguments)]
+pub fn assemble_prototype(
+    seed: u64,
+    designer_actor_id: u64,
+    org_id: Option<u64>,
+    custom_name: &str,
+    form: ItemForm,
+    mechanism: ItemMechanism,
+    components: Vec<EngineeredComponent>,
+) -> PrototypeBlueprint {
+    let n = components.len().max(1) as f32;
+    let avg_power = components.iter().map(|c| c.power_rating).sum::<f32>() / n;
+    let avg_prec = components.iter().map(|c| c.precision_rating).sum::<f32>() / n;
+    let avg_qual = components.iter().map(|c| c.quality).sum::<f32>() / n;
+    let primary_mat = components.first().map_or(ItemMaterial::ScrapSteel, |c| c.material);
+    let tier = (avg_qual * 2.5).round().clamp(1.0, 10.0) as u32;
+
+    let mut matter = primary_mat.matter();
+    for c in &components {
+        matter.conductivity = matter.conductivity.max(c.matter.conductivity);
+        matter.signal_emission = matter.signal_emission.max(c.matter.signal_emission);
+    }
+
+    let combined = avg_power * mechanism.power_mult() * (0.85 + avg_prec * 0.2);
+    let (damage, reach, armor, heal) = match form {
+        ItemForm::Blade => (18.0 * combined, 2.3, 0.0, 0.0),
+        ItemForm::Blunt => (21.0 * combined, 2.1, 0.0, 0.0),
+        ItemForm::Sidearm => (24.0 * combined, 38.0 * avg_prec.clamp(0.7, 1.6), 0.0, 0.0),
+        ItemForm::Rifle => (35.0 * combined, 70.0 * avg_prec.clamp(0.7, 1.6), 0.0, 0.0),
+        ItemForm::Tool => (16.0 * combined, 2.4, 0.0, 0.0),
+        ItemForm::ArmorPlate => (0.0, 0.0, 22.0 * combined, 0.0),
+        ItemForm::MedInjector => (0.0, 0.0, 0.0, 32.0 * combined),
+        ItemForm::Ration => (0.0, 0.0, 0.0, 15.0 * combined),
+    };
+
+    let id = format!("proto_{}_{}", designer_actor_id, mix(seed, 99) % 1_000_000);
+    let base_price = ((55.0 * combined) as i64).max(25);
+    let unit_production_cost = (base_price * 55 / 100).max(12);
+    let production_days = (1 + tier / 2).min(6);
+    let ingredients = components
+        .iter()
+        .map(|c| (c.material.raw_ingredient().to_string(), 2))
+        .collect();
+
+    let item = GeneratedItem {
+        id: id.clone(),
+        display_name: custom_name.to_string(),
+        tier,
+        material: primary_mat,
+        form,
+        mechanism,
+        matter,
+        damage,
+        reach,
+        armor,
+        heal,
+        base_price,
+        recipe: GeneratedRecipe {
+            output_id: id.clone(),
+            workbench_tier: tier,
+            ingredients,
+        },
+    };
+
+    PrototypeBlueprint {
+        id,
+        custom_name: custom_name.to_string(),
+        designer_actor_id,
+        org_id,
+        form,
+        mechanism,
+        components,
+        item,
+        unit_production_cost,
+        production_days,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -299,5 +449,24 @@ mod tests {
         let t4 = generate_item(42, 4);
         assert!(t4.base_price > t1.base_price);
         assert_eq!(t4.recipe.workbench_tier, 4);
+    }
+
+    #[test]
+    fn lotj_component_engineering_and_prototype_mass_production_work_dry() {
+        let frame = engineer_component(ComponentKind::AlloyFrame, ItemMaterial::Titanium, 85.0, 1);
+        let cell = engineer_component(ComponentKind::PowerCell, ItemMaterial::Fulgurite, 90.0, 2);
+        let barrel = engineer_component(ComponentKind::BarrelOrEdge, ItemMaterial::AlienAlloy, 95.0, 3);
+        let bp = assemble_prototype(
+            77,
+            1,
+            Some(1),
+            "MK-IV Arc Carbine",
+            ItemForm::Rifle,
+            ItemMechanism::ElectricArc,
+            vec![frame, cell, barrel],
+        );
+        assert!(bp.item.damage > 60.0);
+        assert!(bp.unit_production_cost < bp.item.base_price);
+        assert_eq!(bp.custom_name, "MK-IV Arc Carbine");
     }
 }
