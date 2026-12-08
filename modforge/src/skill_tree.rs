@@ -98,6 +98,31 @@ impl SurvivorPerks {
             UnlockedAbility::CommandSquad => self.level(Discipline::Leadership) >= 4,
         }
     }
+
+    /// Endgame LOTJ 6: Universal combat damage multiplier for both players and NPCs.
+    pub fn combat_damage_mult(&self) -> f32 {
+        self.bonus_mult(Discipline::Combat).min(2.25)
+    }
+
+    /// Endgame LOTJ 6: Universal engineering craft quality bonus (0.0..=60.0).
+    pub fn craft_quality_bonus(&self) -> f32 {
+        (self.level(Discipline::Engineering) as f32 * 5.0).min(60.0)
+    }
+
+    /// Endgame LOTJ 6: Universal slicing intrusion skill bonus (0.0..=0.65).
+    pub fn slice_bonus(&self) -> f32 {
+        (self.level(Discipline::Slicing) as f32 * 0.08).min(0.65)
+    }
+
+    /// Endgame LOTJ 6: Universal smuggling concealment bonus (0.0..=0.50).
+    pub fn smuggle_bonus(&self) -> f32 {
+        (self.level(Discipline::Smuggling) as f32 * 0.06).min(0.50)
+    }
+
+    /// Endgame LOTJ 6: Universal diplomacy price discount multiplier (0.70..=1.0).
+    pub fn diplomacy_discount(&self) -> f32 {
+        (1.0 - self.level(Discipline::Diplomacy) as f32 * 0.025).max(0.70)
+    }
 }
 
 #[cfg(test)]

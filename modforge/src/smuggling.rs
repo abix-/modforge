@@ -169,6 +169,52 @@ impl SupplyBatch {
     }
 }
 
+/// Endgame LOTJ 4: Active interactive 3D police checkpoint stop awaiting driver choice.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct CheckpointStop {
+    pub driver_id: u64,
+    pub officer_name: String,
+    pub checkpoint_id: String,
+    pub cargo: Vec<String>,
+    pub bribe_demand: i64,
+    pub conceal_rating: f32,
+}
+
+/// Driver's interactive choice at a live 3D police checkpoint stop.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum StopAction {
+    SubmitInspection,
+    OfferBribe(i64),
+    PresentForgedManifest,
+    FleeCheckpoint,
+}
+
+impl SmugglingNetwork {
+    /// Endgame LOTJ 4: Resolve an interactive checkpoint stop based on driver choice.
+    pub fn resolve_stop(&mut self, stop: &CheckpointStop, action: StopAction) -> InspectionOutcome {
+        let actor_key = if stop.driver_id == 1 {
+            "player".to_string()
+        } else {
+            format!("actor_{}", stop.driver_id)
+        };
+        match action {
+            StopAction::SubmitInspection => {
+                self.inspect_cargo(&stop.checkpoint_id, &actor_key, &stop.cargo, stop.conceal_rating, 0)
+            }
+            StopAction::OfferBribe(amount) => {
+                self.inspect_cargo(&stop.checkpoint_id, &actor_key, &stop.cargo, stop.conceal_rating, amount)
+            }
+            StopAction::PresentForgedManifest => {
+                self.issue_forged_manifest(&actor_key);
+                self.inspect_cargo(&stop.checkpoint_id, &actor_key, &stop.cargo, stop.conceal_rating, 0)
+            }
+            StopAction::FleeCheckpoint => InspectionOutcome::Confiscated {
+                seized: Vec::new(),
+            },
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

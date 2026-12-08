@@ -666,6 +666,17 @@ impl OrganizationLedger {
                     self.recruit_with_role(oid, aid, rank, 130);
                 }
             }
+            // Endgame LOTJ 1: Autonomous parcel expansion when rival org treasury is healthy!
+            if treasury >= 8_000 {
+                let unclaimed = properties
+                    .deeds
+                    .values()
+                    .find(|d| self.orgs.values().all(|o| !o.controlled_deeds.contains(&d.id)))
+                    .map(|d| d.id);
+                if let Some(deed_id) = unclaimed {
+                    let _ = self.claim_deed(oid, deed_id);
+                }
+            }
             // Run a media smear OR trade pact against another org deterministically.
             if org_ids.len() >= 2 && ((seed ^ oid ^ tick) % 5 == 0) {
                 let target_id = org_ids[((seed ^ oid) as usize) % org_ids.len()];
@@ -689,6 +700,22 @@ impl OrganizationLedger {
                 }
             }
         }
+    }
+
+    /// Endgame LOTJ 2: Withdraw finished manufactured goods from an org's warehouse into physical 3D inventory/crates.
+    pub fn collect_warehouse_crate(&mut self, org_id: u64, item_id: &str, max_qty: u32) -> u32 {
+        let Some(org) = self.orgs.get_mut(&org_id) else {
+            return 0;
+        };
+        let Some(avail) = org.warehouse.get_mut(item_id) else {
+            return 0;
+        };
+        let take = (*avail).min(max_qty);
+        *avail -= take;
+        if *avail == 0 {
+            org.warehouse.remove(item_id);
+        }
+        take
     }
 }
 

@@ -39,6 +39,15 @@ pub enum EscapeOutcome {
     NotDetained,
 }
 
+/// Endgame LOTJ 5: Outcome of a courtroom trial / lawyer defense hearing.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum TrialVerdict {
+    Acquitted,
+    ReducedSentence { new_days: u32, fine: i64 },
+    Convicted { sentence_days: u32 },
+    NotDetained,
+}
+
 /// Complete prison & detention ledger across all factions.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct PrisonSystem {
@@ -136,6 +145,35 @@ impl PrisonSystem {
         rec.status = InmateStatus::Paroled;
         rec.days_remaining = 0;
         true
+    }
+
+    /// Endgame LOTJ 5: Hold a courtroom trial with a defense lawyer (`lawyer_skill` 0.0..=1.0)
+    /// weighed against prosecution `evidence_weight` (0.0..=1.0).
+    pub fn hold_trial(&mut self, actor: &str, lawyer_skill: f32, evidence_weight: f32) -> TrialVerdict {
+        let Some(rec) = self.inmates.get_mut(actor) else {
+            return TrialVerdict::NotDetained;
+        };
+        if rec.status != InmateStatus::Detained {
+            return TrialVerdict::NotDetained;
+        }
+        let defense = lawyer_skill.clamp(0.0, 1.0);
+        let prosecution = evidence_weight.clamp(0.0, 1.0);
+        if defense >= prosecution + 0.15 {
+            rec.status = InmateStatus::Released;
+            rec.days_remaining = 0;
+            TrialVerdict::Acquitted
+        } else if defense + 0.15 >= prosecution {
+            rec.days_remaining = (rec.days_remaining / 2).max(1);
+            let fine = (rec.bail_amount / 2).max(250);
+            TrialVerdict::ReducedSentence {
+                new_days: rec.days_remaining,
+                fine,
+            }
+        } else {
+            TrialVerdict::Convicted {
+                sentence_days: rec.days_remaining,
+            }
+        }
     }
 
     /// Advance all active sentences by one day, returning actors released today.

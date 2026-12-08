@@ -40,6 +40,16 @@ pub struct ComlinkChannel {
     pub recent_transmissions: Vec<(u64, String, String)>,
 }
 
+/// Physical planted GPS/RF tracking bug placed on an NPC or vehicle (LOTJ espionage).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PlantedTracker {
+    pub target_actor_id: u64,
+    pub planter_actor_id: u64,
+    pub installed_tick: u64,
+    pub battery_ticks: u64,
+    pub active: bool,
+}
+
 /// One hackable electronic node in the world.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct CyberNode {
@@ -71,6 +81,12 @@ pub struct CyberOpsGrid {
     /// LOTJ Depth 3: Forensic intrusion audit trail (wipeable by skilled slicers).
     #[serde(default)]
     pub forensic_logs: Vec<ForensicLogEntry>,
+    /// Endgame LOTJ 3: Planted physical tracking bugs on NPCs and vehicles.
+    #[serde(default)]
+    pub trackers: Vec<PlantedTracker>,
+    /// Endgame LOTJ 3: Active handheld comlink frequency per actor (MHz).
+    #[serde(default)]
+    pub tuned_frequency: BTreeMap<u64, u32>,
 }
 
 impl CyberOpsGrid {
@@ -195,6 +211,44 @@ impl CyberOpsGrid {
         } else {
             None
         }
+    }
+
+    /// Endgame LOTJ 3: Plant a physical RF tracker bug on a target actor or vehicle.
+    pub fn plant_tracker(&mut self, planter_actor_id: u64, target_actor_id: u64, tick: u64, battery_ticks: u64) {
+        self.trackers.retain(|t| !(t.planter_actor_id == planter_actor_id && t.target_actor_id == target_actor_id));
+        self.trackers.push(PlantedTracker {
+            target_actor_id,
+            planter_actor_id,
+            installed_tick: tick,
+            battery_ticks: battery_ticks.max(600),
+            active: true,
+        });
+    }
+
+    /// Return all active tracked target IDs planted by `planter_actor_id` at `now_tick`.
+    pub fn active_trackers_for(&self, planter_actor_id: u64, now_tick: u64) -> Vec<u64> {
+        self.trackers
+            .iter()
+            .filter(|t| t.active && t.planter_actor_id == planter_actor_id && now_tick.saturating_sub(t.installed_tick) < t.battery_ticks)
+            .map(|t| t.target_actor_id)
+            .collect()
+    }
+
+    /// Sweep and disable any planted tracker bugs on `target_actor_id`.
+    pub fn sweep_trackers(&mut self, target_actor_id: u64) -> usize {
+        let mut removed = 0;
+        for t in &mut self.trackers {
+            if t.active && t.target_actor_id == target_actor_id {
+                t.active = false;
+                removed += 1;
+            }
+        }
+        removed
+    }
+
+    /// Tune an actor's handheld comlink to a specific frequency (e.g. 462, 510, 666 MHz).
+    pub fn tune_comlink(&mut self, actor_id: u64, freq_mhz: u32) {
+        self.tuned_frequency.insert(actor_id, freq_mhz);
     }
 
     /// Advance active jammers by `dt_secs`.
