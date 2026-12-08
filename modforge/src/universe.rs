@@ -290,6 +290,9 @@ pub struct UniverseSim {
     /// LOTJ Depth 5: Living Holonet / town procedural news wire.
     #[serde(default)]
     pub news_feed: crate::broadcast::ProceduralNewsFeed,
+    /// LOTJ Real 6: Universal per-actor learn-by-doing skills (player = 1, NPCs = 2..N).
+    #[serde(default)]
+    pub actor_skills: std::collections::BTreeMap<u64, SurvivorPerks>,
 }
 
 impl UniverseSim {
@@ -317,6 +320,15 @@ impl UniverseSim {
                 acc.cash += amount;
             }
         }
+        // LOTJ Real 1: Autonomous rival NPC orgs found, hire, claim parcels & wage media wars!
+        self.orgs.step_autonomous_orgs(
+            &mut self.npc_finances,
+            &self.properties,
+            &mut self.economy.market.prices,
+            &mut self.news_feed,
+            seed,
+            seed,
+        );
         // Publish a live procedural town/holonet news bulletin (LOTJ Depth 5).
         if let Some(top_org) = self.orgs.orgs.values().max_by_key(|o| o.daily_revenue) {
             self.news_feed.publish(

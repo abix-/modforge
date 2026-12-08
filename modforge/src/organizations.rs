@@ -34,6 +34,64 @@ pub enum OrgRank {
     Member,
 }
 
+/// LOTJ Real 1: Explicit capability permissions per rank inside an Organization.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RankPermissions {
+    pub can_hire: bool,
+    pub can_spend_treasury: bool,
+    pub can_set_tax: bool,
+    pub can_diplomacy: bool,
+    pub can_broadcast_media: bool,
+    pub can_queue_production: bool,
+}
+
+impl OrgRank {
+    pub fn permissions(self) -> RankPermissions {
+        match self {
+            Self::Founder => RankPermissions {
+                can_hire: true,
+                can_spend_treasury: true,
+                can_set_tax: true,
+                can_diplomacy: true,
+                can_broadcast_media: true,
+                can_queue_production: true,
+            },
+            Self::Officer => RankPermissions {
+                can_hire: true,
+                can_spend_treasury: true,
+                can_set_tax: false,
+                can_diplomacy: true,
+                can_broadcast_media: true,
+                can_queue_production: true,
+            },
+            Self::Engineer => RankPermissions {
+                can_hire: false,
+                can_spend_treasury: false,
+                can_set_tax: false,
+                can_diplomacy: false,
+                can_broadcast_media: false,
+                can_queue_production: true,
+            },
+            Self::Diplomat => RankPermissions {
+                can_hire: false,
+                can_spend_treasury: false,
+                can_set_tax: false,
+                can_diplomacy: true,
+                can_broadcast_media: true,
+                can_queue_production: false,
+            },
+            Self::Enforcer | Self::Smuggler | Self::Member => RankPermissions {
+                can_hire: false,
+                can_spend_treasury: false,
+                can_set_tax: false,
+                can_diplomacy: false,
+                can_broadcast_media: false,
+                can_queue_production: false,
+            },
+        }
+    }
+}
+
 /// Member assignment and daily payroll rate inside an organization.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MemberRole {
@@ -483,6 +541,154 @@ impl OrganizationLedger {
         market_prices.insert(ticker.clone(), share_price);
         org.ticker = Some(ticker.clone());
         Some(ticker)
+    }
+
+    /// LOTJ Real 1: Set an organization's local parcel tax rate (`0.0..=0.25`) if `actor_id` has permission.
+    pub fn set_tax_rate(&mut self, org_id: u64, actor_id: u64, new_rate: f32) -> bool {
+        let Some(org) = self.orgs.get_mut(&org_id) else {
+            return false;
+        };
+        let allowed = org.founder_id == actor_id
+            || org.roster.get(&actor_id).is_some_and(|r| r.rank.permissions().can_set_tax);
+        if !allowed {
+            return false;
+        }
+        org.tax_rate = new_rate.clamp(0.0, 0.25);
+        true
+    }
+
+    /// LOTJ Real 1: Execute a hostile corporate takeover of a publicly traded org
+    /// once `buyer_shares` represents >= 51% of `total_shares` (default float = 100).
+    pub fn hostile_takeover(
+        &mut self,
+        buyer_actor_id: u64,
+        target_org_id: u64,
+        buyer_shares: i64,
+        total_shares: i64,
+        news: &mut crate::broadcast::ProceduralNewsFeed,
+        tick: u64,
+    ) -> bool {
+        let Some(org) = self.orgs.get_mut(&target_org_id) else {
+            return false;
+        };
+        if org.ticker.is_none() || org.founder_id == buyer_actor_id {
+            return false;
+        }
+        let needed = (total_shares.max(20) / 2) + 1;
+        if buyer_shares < needed {
+            return false;
+        }
+        let old_founder = org.founder_id;
+        org.founder_id = buyer_actor_id;
+        if !org.members.contains(&buyer_actor_id) {
+            org.members.push(buyer_actor_id);
+        }
+        org.roster.insert(buyer_actor_id, MemberRole { rank: OrgRank::Founder, daily_salary: 0 });
+        org.roster.insert(old_founder, MemberRole { rank: OrgRank::Member, daily_salary: 100 });
+        news.publish(
+            tick,
+            "TAKEOVER",
+            format!("HOSTILE TAKEOVER: Actor #{buyer_actor_id} seizes {}!", org.name),
+            format!("Controlling stake ({buyer_shares}/{total_shares} shares) ousted former founder #{old_founder}."),
+        );
+        true
+    }
+
+    /// LOTJ Real 1: Autonomous rival NPC organization lifecycle. Wealthy NPCs
+    /// found their own orgs, hire ranked specialists, claim unclaimed parcels,
+    /// sign trade pacts, and run media smear campaigns against rivals (including the player!).
+    pub fn step_autonomous_orgs(
+        &mut self,
+        finances: &mut crate::npc_finances::NpcFinanceLedger,
+        properties: &PropertyLedger,
+        market_prices: &mut BTreeMap<String, f32>,
+        news: &mut crate::broadcast::ProceduralNewsFeed,
+        seed: u64,
+        tick: u64,
+    ) {
+        // 1. Autonomous founding by wealthy unaligned NPCs (up to 6 active town orgs).
+        if self.orgs.len() < 6 {
+            let candidate = finances
+                .accounts
+                .values()
+                .find(|a| a.actor_id > 1 && a.cash >= 6_000 && self.member_org(a.actor_id).is_none())
+                .map(|a| a.actor_id);
+            if let Some(founder_id) = candidate {
+                if let Some(acc) = finances.accounts.get_mut(&founder_id) {
+                    acc.cash -= 5_000;
+                }
+                let free_deed = properties
+                    .deeds
+                    .values()
+                    .find(|d| self.orgs.values().all(|o| !o.controlled_deeds.contains(&d.id)))
+                    .map(|d| (d.id, d.district.clone()));
+                let (deed_id, district) = match free_deed {
+                    Some((id, d)) => (Some(id), d),
+                    None => (None, "Town".to_string()),
+                };
+                let kind = match (seed ^ founder_id) % 3 {
+                    0 => OrgKind::Company,
+                    1 => OrgKind::Gang,
+                    _ => OrgKind::Civic,
+                };
+                let oid = self.found(seed ^ founder_id, kind, &district, founder_id, deed_id, 5_000, market_prices);
+                if let Some(org) = self.orgs.get(&oid) {
+                    news.publish(
+                        tick,
+                        "ORGS",
+                        format!("New {}: {} founded!", org.perceived_label(), org.name),
+                        format!("Led by resident #{founder_id} in {district}."),
+                    );
+                }
+            }
+        }
+
+        // 2. Autonomous hiring, parcel expansion, and rival media smear / diplomacy!
+        let org_ids: Vec<u64> = self.orgs.keys().copied().collect();
+        for &oid in &org_ids {
+            let (is_npc_org, treasury, member_count) = match self.orgs.get(&oid) {
+                Some(o) => (o.founder_id > 1, o.treasury, o.members.len()),
+                None => continue,
+            };
+            if !is_npc_org {
+                continue;
+            }
+            // Hire an unaligned NPC specialist if treasury allows.
+            if treasury >= 3_000 && member_count < 6 {
+                let recruit = finances
+                    .accounts
+                    .keys()
+                    .copied()
+                    .find(|&aid| aid > 1 && self.member_org(aid).is_none());
+                if let Some(aid) = recruit {
+                    let ranks = [OrgRank::Engineer, OrgRank::Enforcer, OrgRank::Diplomat, OrgRank::Smuggler];
+                    let rank = ranks[(aid as usize) % ranks.len()];
+                    self.recruit_with_role(oid, aid, rank, 130);
+                }
+            }
+            // Run a media smear OR trade pact against another org deterministically.
+            if org_ids.len() >= 2 && ((seed ^ oid ^ tick) % 5 == 0) {
+                let target_id = org_ids[((seed ^ oid) as usize) % org_ids.len()];
+                if target_id != oid {
+                    let hostile = ((seed ^ oid ^ target_id) % 2) == 0;
+                    if hostile {
+                        self.set_relation(oid, target_id, DiplomaticStance::War);
+                        let target_name = self.orgs.get(&target_id).map(|o| o.name.clone()).unwrap_or_default();
+                        self.publish_media_spin(
+                            oid,
+                            target_id,
+                            -0.18,
+                            news,
+                            market_prices,
+                            tick,
+                            &format!("EXPOSE: Questions mount over {target_name} practices"),
+                        );
+                    } else {
+                        self.set_relation(oid, target_id, DiplomaticStance::TradePact);
+                    }
+                }
+            }
+        }
     }
 }
 
