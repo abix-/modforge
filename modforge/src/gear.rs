@@ -333,3 +333,167 @@ pub fn socket(defs: &GearDefs, def: &ItemDef, stack: &mut ItemStack, item: &str,
     }
     Some(out)
 }
+
+/// One named loadout definition supporting DRY inheritance (`extends`) and
+/// sparse slot overrides (`Some(item_id)` equips/overrides, `None` unequips).
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LoadoutSpec {
+    #[serde(default)]
+    pub extends: Option<String>,
+    /// Slot name -> `Some(item_id)` to equip/override, or `None` to explicitly unequip.
+    #[serde(default)]
+    pub slots: std::collections::BTreeMap<String, Option<String>>,
+}
+
+/// Minimal slot operations needed to transition from one equipped state to another.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LoadoutDiff {
+    /// `(slot, item_id)` pairs to remove.
+    pub unequip: Vec<(String, String)>,
+    /// `(slot, item_id)` pairs to equip.
+    pub equip: Vec<(String, String)>,
+}
+
+/// Per-character DRY loadout registry: one `base` loadout plus sparse situational
+/// overlays (`flying`, `underwater`, `stealth`, etc.) with composable stacking.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CharacterLoadouts {
+    pub profiles: std::collections::BTreeMap<String, LoadoutSpec>,
+}
+
+impl CharacterLoadouts {
+    pub fn define(&mut self, name: impl Into<String>, spec: LoadoutSpec) {
+        self.profiles.insert(name.into(), spec);
+    }
+
+    /// Resolve a single named loadout, following its `extends` chain safely (cycle-guarded).
+    pub fn resolve(&self, name: &str) -> std::collections::BTreeMap<String, String> {
+        let mut chain: Vec<&LoadoutSpec> = Vec::new();
+        let mut visited: std::collections::BTreeSet<&str> = std::collections::BTreeSet::new();
+        let mut cur = Some(name);
+        while let Some(key) = cur {
+            if !visited.insert(key) {
+                break;
+            }
+            let Some(spec) = self.profiles.get(key) else {
+                break;
+            };
+            chain.push(spec);
+            cur = spec.extends.as_deref();
+        }
+        let mut resolved = std::collections::BTreeMap::new();
+        for spec in chain.into_iter().rev() {
+            for (slot, item) in &spec.slots {
+                match item {
+                    Some(id) => {
+                        resolved.insert(slot.clone(), id.clone());
+                    }
+                    None => {
+                        resolved.remove(slot);
+                    }
+                }
+            }
+        }
+        resolved
+    }
+
+    /// Resolve a base loadout and fold any number of sparse overlays on top in order
+    /// (e.g. `resolve_stack("base", &["underwater", "stealth"])`).
+    pub fn resolve_stack(&self, base_name: &str, overlays: &[&str]) -> std::collections::BTreeMap<String, String> {
+        let mut resolved = self.resolve(base_name);
+        for &ov_name in overlays {
+            if let Some(spec) = self.profiles.get(ov_name) {
+                for (slot, item) in &spec.slots {
+                    match item {
+                        Some(id) => {
+                            resolved.insert(slot.clone(), id.clone());
+                        }
+                        None => {
+                            resolved.remove(slot);
+                        }
+                    }
+                }
+            }
+        }
+        resolved
+    }
+
+    /// Compute the minimal slot diff between `current` equipped items and `target`.
+    /// Unchanged slots are never touched.
+    pub fn diff(
+        current: &std::collections::BTreeMap<String, String>,
+        target: &std::collections::BTreeMap<String, String>,
+    ) -> LoadoutDiff {
+        let mut out = LoadoutDiff::default();
+        for (slot, cur_item) in current {
+            if target.get(slot) != Some(cur_item) {
+                out.unequip.push((slot.clone(), cur_item.clone()));
+            }
+        }
+        for (slot, tgt_item) in target {
+            if current.get(slot) != Some(tgt_item) {
+                out.equip.push((slot.clone(), tgt_item.clone()));
+            }
+        }
+        out
+    }
+}
+
+#[cfg(test)]
+mod loadout_tests {
+    use super::*;
+
+    #[test]
+    fn dry_base_plus_sparse_overlays_and_minimal_diff_work() {
+        let mut loadouts = CharacterLoadouts::default();
+        loadouts.define(
+            "base",
+            LoadoutSpec {
+                extends: None,
+                slots: [
+                    ("head".into(), Some("tactical_helmet".into())),
+                    ("body".into(), Some("mk3_vest".into())),
+                    ("back".into(), Some("field_pack".into())),
+                    ("main_hand".into(), Some("carbine".into())),
+                ]
+                .into_iter()
+                .collect(),
+            },
+        );
+        loadouts.define(
+            "flying",
+            LoadoutSpec {
+                extends: Some("base".into()),
+                slots: [("back".into(), Some("jetpack".into()))].into_iter().collect(),
+            },
+        );
+        loadouts.define(
+            "underwater",
+            LoadoutSpec {
+                extends: Some("base".into()),
+                slots: [
+                    ("head".into(), Some("rebreather_mask".into())),
+                    ("main_hand".into(), None),
+                ]
+                .into_iter()
+                .collect(),
+            },
+        );
+
+        let base = loadouts.resolve("base");
+        let flying = loadouts.resolve("flying");
+        assert_eq!(flying.get("back").map(String::as_str), Some("jetpack"));
+        assert_eq!(flying.get("main_hand").map(String::as_str), Some("carbine"));
+
+        // Minimal diff: ONLY `back` swaps from `field_pack` -> `jetpack`!
+        let diff = CharacterLoadouts::diff(&base, &flying);
+        assert_eq!(diff.unequip, vec![("back".into(), "field_pack".into())]);
+        assert_eq!(diff.equip, vec![("back".into(), "jetpack".into())]);
+
+        // Composable stack: flying + underwater -> jetpack + rebreather + unequipped main_hand!
+        let combo = loadouts.resolve_stack("flying", &["underwater"]);
+        assert_eq!(combo.get("back").map(String::as_str), Some("jetpack"));
+        assert_eq!(combo.get("head").map(String::as_str), Some("rebreather_mask"));
+        assert!(!combo.contains_key("main_hand"));
+    }
+}
