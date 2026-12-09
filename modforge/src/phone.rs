@@ -38,13 +38,17 @@ pub enum PhoneAppId {
     Delivery,
     Bounties,
     Vehicles,
+    Jobs,
+    Gym,
+    Radio,
+    Almanac,
     ShadowNet,
     AppStore,
 }
 
 impl PhoneAppId {
     /// All apps in home-screen grid order (excluding `Home` itself).
-    pub const ALL_APPS: [PhoneAppId; 17] = [
+    pub const ALL_APPS: [PhoneAppId; 21] = [
         PhoneAppId::Messages,
         PhoneAppId::Contacts,
         PhoneAppId::Maps,
@@ -55,11 +59,15 @@ impl PhoneAppId {
         PhoneAppId::TownWire,
         PhoneAppId::Delivery,
         PhoneAppId::Vehicles,
+        PhoneAppId::Jobs,
+        PhoneAppId::Gym,
         PhoneAppId::Bounties,
         PhoneAppId::OrgHQ,
         PhoneAppId::FabNet,
         PhoneAppId::Crew,
         PhoneAppId::Drops,
+        PhoneAppId::Radio,
+        PhoneAppId::Almanac,
         PhoneAppId::ShadowNet,
         PhoneAppId::AppStore,
     ];
@@ -79,6 +87,10 @@ impl PhoneAppId {
             PhoneAppId::Delivery => "Freight & Supply",
             PhoneAppId::Bounties => "Bounties",
             PhoneAppId::Vehicles => "Garage & Fleet",
+            PhoneAppId::Jobs => "Jobs & Shifts",
+            PhoneAppId::Gym => "Combat & Skills",
+            PhoneAppId::Radio => "Comlink & Scanner",
+            PhoneAppId::Almanac => "Intel Almanac",
             PhoneAppId::OrgHQ => "OrgHQ",
             PhoneAppId::FabNet => "FabNet & Bots",
             PhoneAppId::Crew => "Crew & Dealers",
@@ -103,6 +115,10 @@ impl PhoneAppId {
             PhoneAppId::Delivery => "Order physical supply crates dropped onto your Bunker Loading Pad.",
             PhoneAppId::Bounties => "Track live town fugitives on the map for 2x Live Capture rewards.",
             PhoneAppId::Vehicles => "Manage parked vehicles, smuggler compartments, and towing.",
+            PhoneAppId::Jobs => "Clock into town workplace shifts and collect real hourly wages.",
+            PhoneAppId::Gym => "Live RPG skills, boxing combo stats, active buffs, and fight club.",
+            PhoneAppId::Radio => "Tune live 462/510/777 MHz comlink channels and intercept broadcasts.",
+            PhoneAppId::Almanac => "Epistemic fog-of-war log of underground chambers, aliens, and Chaos.",
             PhoneAppId::OrgHQ => "Found and run organizations, rosters, parcels, and diplomacy.",
             PhoneAppId::FabNet => "Engineering blueprints, factories, robotics fleet, and patents.",
             PhoneAppId::Crew => "Assign street dealers (20% cut), collect payouts, and track ambushes.",
@@ -127,6 +143,8 @@ impl PhoneAppId {
                 | PhoneAppId::TownWire
                 | PhoneAppId::Delivery
                 | PhoneAppId::Vehicles
+                | PhoneAppId::Jobs
+                | PhoneAppId::Gym
                 | PhoneAppId::AppStore
         )
     }
@@ -152,8 +170,10 @@ impl PhoneAppId {
     pub const fn install_cost(self) -> i64 {
         match self {
             PhoneAppId::OrgHQ => 0,
+            PhoneAppId::Radio => 100,
             PhoneAppId::Bounties => 150,
             PhoneAppId::FabNet => 200,
+            PhoneAppId::Almanac => 200,
             PhoneAppId::Drops => 250,
             PhoneAppId::Crew => 300,
             PhoneAppId::ShadowNet => 400,
@@ -228,6 +248,15 @@ pub struct FreightOrder {
     pub delivered: bool,
 }
 
+/// Active town workplace shift tracked in the Jobs & Shifts app.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ActiveJobShift {
+    pub job_title: String,
+    pub workplace: String,
+    pub wage_per_shift: i64,
+    pub shifts_completed: u32,
+}
+
 /// Persistent state of the player's diegetic Cellphone & Desktop OS profile.
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct PhoneState {
@@ -239,6 +268,10 @@ pub struct PhoneState {
     pub customers: Vec<CustomerProfile>,
     pub dead_drops: Vec<DeadDropOrder>,
     pub pending_freight: Vec<FreightOrder>,
+    #[serde(default)]
+    pub active_job: Option<ActiveJobShift>,
+    #[serde(default)]
+    pub tuned_freq_mhz: u32,
 }
 
 impl PhoneState {
@@ -262,6 +295,8 @@ impl PhoneState {
                 PhoneAppId::TownWire,
                 PhoneAppId::Delivery,
                 PhoneAppId::Vehicles,
+                PhoneAppId::Jobs,
+                PhoneAppId::Gym,
                 PhoneAppId::AppStore,
             ],
             inbox: Vec::new(),
@@ -271,6 +306,8 @@ impl PhoneState {
             customers: Vec::new(),
             dead_drops: Vec::new(),
             pending_freight: Vec::new(),
+            active_job: None,
+            tuned_freq_mhz: 462,
         };
         s.push_message(
             0,
@@ -479,6 +516,41 @@ impl PhoneState {
             delivered: false,
         });
         id
+    }
+
+    /// Clock into a town workplace job shift.
+    pub fn clock_in(&mut self, title: impl Into<String>, workplace: impl Into<String>, wage: i64) {
+        let title = title.into();
+        let workplace = workplace.into();
+        let wage = wage.max(20);
+        let completed = self.active_job.as_ref().map_or(0, |j| j.shifts_completed);
+        self.push_message(
+            0,
+            workplace.clone(),
+            format!("Clocked in as {title} (${wage}/shift). Finish your shift in the Jobs app!"),
+        );
+        self.active_job = Some(ActiveJobShift {
+            job_title: title,
+            workplace,
+            wage_per_shift: wage,
+            shifts_completed: completed,
+        });
+    }
+
+    /// Complete the active workplace shift and return earned wage payout.
+    pub fn complete_shift(&mut self) -> Option<i64> {
+        let job = self.active_job.as_mut()?;
+        job.shifts_completed += 1;
+        let pay = job.wage_per_shift;
+        let title = job.job_title.clone();
+        let place = job.workplace.clone();
+        self.push_message(0, place, format!("Shift complete ({title}): paid ${pay} into your bank account!"));
+        Some(pay)
+    }
+
+    /// Tune the Comlink & Scanner app to a target MHz frequency.
+    pub fn tune_radio(&mut self, freq_mhz: u32) {
+        self.tuned_freq_mhz = freq_mhz;
     }
 
     /// Drain all pending freight crate orders to materialize as real 3D `Container`s.
@@ -771,5 +843,25 @@ mod tests {
         assert_eq!(orders.len(), 1);
         assert_eq!(orders[0].crate_kind, "Scrap Crate");
         assert!(phone.take_pending_freight().is_empty());
+    }
+
+    #[test]
+    fn jobs_gym_radio_and_almanac_apps_work() {
+        let mut phone = PhoneState::new_starter();
+        assert!(phone.is_installed(PhoneAppId::Jobs));
+        assert!(phone.is_installed(PhoneAppId::Gym));
+        assert!(!phone.is_installed(PhoneAppId::Radio));
+        assert!(!phone.is_installed(PhoneAppId::Almanac));
+        assert!(phone.install(PhoneAppId::Radio));
+        assert!(phone.install(PhoneAppId::Almanac));
+        assert_eq!(phone.tuned_freq_mhz, 462);
+
+        phone.clock_in("Diner Line Cook", "Town Diner", 95);
+        let pay = phone.complete_shift().expect("shift pays");
+        assert_eq!(pay, 95);
+        assert_eq!(phone.active_job.as_ref().unwrap().shifts_completed, 1);
+
+        phone.tune_radio(777);
+        assert_eq!(phone.tuned_freq_mhz, 777);
     }
 }
