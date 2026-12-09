@@ -46,13 +46,14 @@ pub enum PhoneAppId {
     Vaults,
     Bunker,
     Show,
+    Challenges,
     ShadowNet,
     AppStore,
 }
 
 impl PhoneAppId {
     /// All apps in home-screen grid order (excluding `Home` itself).
-    pub const ALL_APPS: [PhoneAppId; 25] = [
+    pub const ALL_APPS: [PhoneAppId; 26] = [
         PhoneAppId::Messages,
         PhoneAppId::Contacts,
         PhoneAppId::Maps,
@@ -68,6 +69,7 @@ impl PhoneAppId {
         PhoneAppId::Races,
         PhoneAppId::Bunker,
         PhoneAppId::Show,
+        PhoneAppId::Challenges,
         PhoneAppId::Bounties,
         PhoneAppId::OrgHQ,
         PhoneAppId::FabNet,
@@ -103,6 +105,7 @@ impl PhoneAppId {
             PhoneAppId::Vaults => "Heist Planner",
             PhoneAppId::Bunker => "Bunker & Base",
             PhoneAppId::Show => "Truman TV",
+            PhoneAppId::Challenges => "Challenges",
             PhoneAppId::OrgHQ => "OrgHQ",
             PhoneAppId::FabNet => "FabNet & Bots",
             PhoneAppId::Crew => "Crew & Dealers",
@@ -135,6 +138,7 @@ impl PhoneAppId {
             PhoneAppId::Vaults => "Plan multi-step town heists with Cell Jam, Getaway & Intel payout multipliers.",
             PhoneAppId::Bunker => "Excavate bunker wings/deep floors, toggle EMP shields, and check Rested Comfort.",
             PhoneAppId::Show => "Local cable guide and live broadcast producer feed (epistemically gated).",
+            PhoneAppId::Challenges => "Endless-tier street challenges that auto-pay cash bonuses as you play.",
             PhoneAppId::OrgHQ => "Found and run organizations, rosters, parcels, and diplomacy.",
             PhoneAppId::FabNet => "Engineering blueprints, factories, robotics fleet, and patents.",
             PhoneAppId::Crew => "Assign street dealers (20% cut), collect payouts, and track ambushes.",
@@ -164,6 +168,7 @@ impl PhoneAppId {
                 | PhoneAppId::Races
                 | PhoneAppId::Bunker
                 | PhoneAppId::Show
+                | PhoneAppId::Challenges
                 | PhoneAppId::AppStore
         )
     }
@@ -311,6 +316,18 @@ pub struct HeistPlan {
     pub completed_heists: u32,
 }
 
+/// Endless-tier Street Challenge that auto-pays cash and scales up on completion.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StreetChallenge {
+    pub id: u64,
+    pub title: String,
+    pub kind: String,
+    pub progress: u32,
+    pub target: u32,
+    pub reward_cash: i64,
+    pub tier: u32,
+}
+
 /// Persistent state of the player's diegetic Cellphone & Desktop OS profile.
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct PhoneState {
@@ -348,6 +365,10 @@ pub struct PhoneState {
     pub bunker_emp_shield: bool,
     #[serde(default)]
     pub hazard_combos: u32,
+    #[serde(default)]
+    pub challenges: Vec<StreetChallenge>,
+    #[serde(default)]
+    pub challenges_completed: u32,
 }
 
 impl PhoneState {
@@ -376,6 +397,7 @@ impl PhoneState {
                 PhoneAppId::Races,
                 PhoneAppId::Bunker,
                 PhoneAppId::Show,
+                PhoneAppId::Challenges,
                 PhoneAppId::AppStore,
             ],
             inbox: Vec::new(),
@@ -401,6 +423,13 @@ impl PhoneState {
             bunker_depth: 1,
             bunker_emp_shield: false,
             hazard_combos: 0,
+            challenges: vec![
+                StreetChallenge { id: 1, title: "Street Brawler".into(), kind: "combat".into(), progress: 0, target: 3, reward_cash: 400, tier: 1 },
+                StreetChallenge { id: 2, title: "Speed Demon".into(), kind: "race".into(), progress: 0, target: 1, reward_cash: 500, tier: 1 },
+                StreetChallenge { id: 3, title: "Mastermind".into(), kind: "heist".into(), progress: 0, target: 1, reward_cash: 750, tier: 1 },
+                StreetChallenge { id: 4, title: "Town Hustler".into(), kind: "hustle".into(), progress: 0, target: 3, reward_cash: 350, tier: 1 },
+            ],
+            challenges_completed: 0,
         };
         s.push_message(
             0,
@@ -798,6 +827,38 @@ impl PhoneState {
         d
     }
 
+    /// Advance all challenges matching `kind`; auto-rolls completed challenges to `tier + 1`
+    /// and returns total cash bonus unlocked.
+    pub fn advance_challenge(&mut self, kind: &str, amount: u32) -> i64 {
+        if amount == 0 {
+            return 0;
+        }
+        let mut payout = 0i64;
+        let mut finished: Vec<(String, u32, i64)> = Vec::new();
+        for ch in &mut self.challenges {
+            if ch.kind == kind {
+                ch.progress = ch.progress.saturating_add(amount);
+                while ch.progress >= ch.target {
+                    ch.progress -= ch.target;
+                    payout += ch.reward_cash;
+                    self.challenges_completed = self.challenges_completed.saturating_add(1);
+                    finished.push((ch.title.clone(), ch.tier, ch.reward_cash));
+                    ch.tier += 1;
+                    ch.target += 1;
+                    ch.reward_cash += 150;
+                }
+            }
+        }
+        for (title, tier, reward) in finished {
+            self.push_message(
+                0,
+                "Challenges",
+                format!("CHALLENGE COMPLETE: {title} Tier {tier} (+${reward} bonus! Tier {} now active)", tier + 1),
+            );
+        }
+        payout
+    }
+
     /// Drain all pending freight crate orders to materialize as real 3D `Container`s.
     pub fn take_pending_freight(&mut self) -> Vec<FreightOrder> {
         std::mem::take(&mut self.pending_freight)
@@ -1181,5 +1242,18 @@ mod tests {
 
         assert_eq!(phone.expand_bunker_wing(), 2);
         assert_eq!(phone.dig_bunker_depth(), 2);
+    }
+
+    #[test]
+    fn street_challenges_advance_reward_and_roll_next() {
+        let mut phone = PhoneState::new_starter();
+        assert!(phone.is_installed(PhoneAppId::Challenges));
+        assert_eq!(phone.challenges.len(), 4);
+        assert_eq!(phone.advance_challenge("race", 1), 500);
+        assert_eq!(phone.challenges_completed, 1);
+        let race = phone.challenges.iter().find(|c| c.kind == "race").unwrap();
+        assert_eq!(race.tier, 2);
+        assert_eq!(race.target, 2);
+        assert_eq!(race.reward_cash, 650);
     }
 }
