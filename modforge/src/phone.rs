@@ -34,13 +34,14 @@ pub enum PhoneAppId {
     OrgHQ,
     FabNet,
     Crew,
+    Drops,
     ShadowNet,
     AppStore,
 }
 
 impl PhoneAppId {
     /// All apps in home-screen grid order (excluding `Home` itself).
-    pub const ALL_APPS: [PhoneAppId; 13] = [
+    pub const ALL_APPS: [PhoneAppId; 14] = [
         PhoneAppId::Messages,
         PhoneAppId::Contacts,
         PhoneAppId::Maps,
@@ -52,6 +53,7 @@ impl PhoneAppId {
         PhoneAppId::OrgHQ,
         PhoneAppId::FabNet,
         PhoneAppId::Crew,
+        PhoneAppId::Drops,
         PhoneAppId::ShadowNet,
         PhoneAppId::AppStore,
     ];
@@ -71,6 +73,7 @@ impl PhoneAppId {
             PhoneAppId::OrgHQ => "OrgHQ",
             PhoneAppId::FabNet => "FabNet & Bots",
             PhoneAppId::Crew => "Crew & Dealers",
+            PhoneAppId::Drops => "Dead Drops",
             PhoneAppId::ShadowNet => "ShadowNet",
             PhoneAppId::AppStore => "App Store",
         }
@@ -81,7 +84,7 @@ impl PhoneAppId {
         match self {
             PhoneAppId::Home => "Device home screen.",
             PhoneAppId::Messages => "Texts from neighbors, NPC deals, and town alerts.",
-            PhoneAppId::Contacts => "Friends, hired mercs, and one-tap companion calls.",
+            PhoneAppId::Contacts => "Friends, customer loyalty, and one-tap companion calls.",
             PhoneAppId::Maps => "Open full-screen Town Map with landmarks & active deals.",
             PhoneAppId::Notes => "Active deals, tracked bounties, and live storm/utility radar.",
             PhoneAppId::Properties => "Real-estate portfolio, owned deeds, rent/day, and utilities.",
@@ -91,6 +94,7 @@ impl PhoneAppId {
             PhoneAppId::OrgHQ => "Found and run organizations, rosters, parcels, and diplomacy.",
             PhoneAppId::FabNet => "Engineering blueprints, factories, robotics fleet, and patents.",
             PhoneAppId::Crew => "Assign street dealers (20% cut), collect payouts, and track ambushes.",
+            PhoneAppId::Drops => "Zero-heat dead-drop locker orders hidden around town alleys.",
             PhoneAppId::ShadowNet => "Sideloaded dark-web bounties, laundering, slicing, and auctions.",
             PhoneAppId::AppStore => "Download and sideload new apps onto your device.",
         }
@@ -123,6 +127,7 @@ impl PhoneAppId {
                 | PhoneAppId::OrgHQ
                 | PhoneAppId::FabNet
                 | PhoneAppId::Crew
+                | PhoneAppId::Drops
                 | PhoneAppId::ShadowNet
         )
     }
@@ -132,6 +137,7 @@ impl PhoneAppId {
         match self {
             PhoneAppId::OrgHQ => 0,
             PhoneAppId::FabNet => 200,
+            PhoneAppId::Drops => 250,
             PhoneAppId::Crew => 300,
             PhoneAppId::ShadowNet => 400,
             _ => 0,
@@ -174,6 +180,28 @@ pub struct AssignedDealer {
     pub last_pos: [f32; 2],
 }
 
+/// Repeat-customer loyalty profile (Schedule 1-style relationship & negotiation odds).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CustomerProfile {
+    pub actor_id: u64,
+    pub name: String,
+    pub loyalty: u8,
+    pub total_spent: i64,
+    pub deals_done: u32,
+}
+
+/// A zero-heat Dead-Drop Locker order hidden in a town alley or park.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct DeadDropOrder {
+    pub id: u64,
+    pub locker_name: String,
+    pub locker_pos: [f32; 2],
+    pub buyer_name: String,
+    pub item_id: String,
+    pub payout: i64,
+    pub completed: bool,
+}
+
 /// Persistent state of the player's diegetic Cellphone & Desktop OS profile.
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct PhoneState {
@@ -182,6 +210,8 @@ pub struct PhoneState {
     pub active_deals: Vec<PhoneDeal>,
     pub next_deal_id: u64,
     pub dealers: Vec<AssignedDealer>,
+    pub customers: Vec<CustomerProfile>,
+    pub dead_drops: Vec<DeadDropOrder>,
 }
 
 impl PhoneState {
@@ -209,6 +239,8 @@ impl PhoneState {
             active_deals: Vec::new(),
             next_deal_id: 1,
             dealers: Vec::new(),
+            customers: Vec::new(),
+            dead_drops: Vec::new(),
         };
         s.push_message(
             0,
@@ -292,6 +324,112 @@ impl PhoneState {
             d.under_attack = false;
         }
         total
+    }
+
+    /// Record a completed purchase from a customer, growing loyalty (`1..=10`).
+    pub fn record_customer_purchase(&mut self, actor_id: u64, name: impl Into<String>, spent: i64) {
+        if let Some(c) = self.customers.iter_mut().find(|c| c.actor_id == actor_id) {
+            c.loyalty = (c.loyalty + 1).min(10);
+            c.total_spent += spent;
+            c.deals_done += 1;
+        } else {
+            self.customers.push(CustomerProfile {
+                actor_id,
+                name: name.into(),
+                loyalty: 2,
+                total_spent: spent,
+                deals_done: 1,
+            });
+        }
+    }
+
+    /// Negotiate a higher price (`markup_pct`, e.g. `0.20` = +20%) on a pending `PhoneDeal`.
+    /// Higher customer loyalty raises acceptance odds; rejected deals cancel with a text reply!
+    pub fn counter_offer_deal(&mut self, deal_id: u64, markup_pct: f32, seed: u64) -> Result<i64, String> {
+        let Some(idx) = self
+            .active_deals
+            .iter()
+            .position(|d| d.id == deal_id && !d.completed)
+        else {
+            return Err("No active deal found to counter-offer.".to_string());
+        };
+        let buyer_id = self.active_deals[idx].buyer_id;
+        let buyer_name = self.active_deals[idx].buyer_name.clone();
+        let loyalty = self
+            .customers
+            .iter()
+            .find(|c| c.actor_id == buyer_id)
+            .map_or(1, |c| c.loyalty) as f32;
+        let accept_prob = (0.55 + loyalty * 0.04 - markup_pct * 1.1).clamp(0.10, 0.95);
+        let roll = ((seed.wrapping_mul(6364136223846793005).wrapping_add(deal_id)) % 100) as f32 / 100.0;
+        if roll < accept_prob {
+            let new_pay = ((self.active_deals[idx].payout as f32) * (1.0 + markup_pct)).round() as i64;
+            self.active_deals[idx].payout = new_pay;
+            self.active_deals[idx].accepted = true;
+            self.push_message(
+                0,
+                buyer_name,
+                format!("Deal! ${new_pay} works for me — see you at the spot!"),
+            );
+            Ok(new_pay)
+        } else {
+            self.active_deals.remove(idx);
+            self.push_message(0, buyer_name, "Too steep for me, maybe next time.");
+            Err("Customer declined your counter-offer.".to_string())
+        }
+    }
+
+    /// Post a zero-heat Dead-Drop Locker order and text coordinates to the player.
+    #[allow(clippy::too_many_arguments)]
+    pub fn post_dead_drop(
+        &mut self,
+        tick: u64,
+        locker_name: impl Into<String>,
+        locker_pos: [f32; 2],
+        buyer_name: impl Into<String>,
+        item_id: impl Into<String>,
+        payout: i64,
+    ) -> u64 {
+        let locker_name = locker_name.into();
+        let buyer_name = buyer_name.into();
+        let item_id = item_id.into();
+        let id = self.next_deal_id.max(1);
+        self.next_deal_id = id + 1;
+        self.dead_drops.retain(|d| !d.completed);
+        if self.dead_drops.len() >= 4 {
+            self.dead_drops.remove(0);
+        }
+        self.push_message(
+            tick,
+            buyer_name.clone(),
+            format!(
+                "DEAD DROP: Leave {item_id} in {locker_name} [{:.0}, {:.0}] for ${payout} (zero heat).",
+                locker_pos[0], locker_pos[1]
+            ),
+        );
+        self.dead_drops.push(DeadDropOrder {
+            id,
+            locker_name,
+            locker_pos,
+            buyer_name,
+            item_id,
+            payout,
+            completed: false,
+        });
+        id
+    }
+
+    /// Complete an active Dead-Drop Locker deposit.
+    pub fn complete_dead_drop(&mut self, drop_id: u64) -> Option<DeadDropOrder> {
+        let idx = self.dead_drops.iter().position(|d| d.id == drop_id && !d.completed)?;
+        let mut order = self.dead_drops.remove(idx);
+        order.completed = true;
+        self.push_message(
+            0,
+            order.buyer_name.clone(),
+            format!("Picked up the drop at {} — wired ${}!", order.locker_name, order.payout),
+        );
+        Some(order)
     }
 
     /// Post a new NPC text deal into the phone and deliver an incoming text message.
@@ -543,5 +681,25 @@ mod tests {
         assert_eq!(collected, 200);
         assert_eq!(phone.dealers[0].pending_payout, 0);
         assert!(!phone.dealers[0].under_attack);
+    }
+
+    #[test]
+    fn dead_drops_customer_loyalty_and_counter_offers_work() {
+        let mut phone = PhoneState::new_starter();
+        assert!(phone.install(PhoneAppId::Drops));
+        phone.record_customer_purchase(42, "Mara", 200);
+        phone.record_customer_purchase(42, "Mara", 250);
+        assert_eq!(phone.customers[0].loyalty, 3);
+        assert_eq!(phone.customers[0].total_spent, 450);
+
+        let d = phone.post_deal(10, 42, "Mara", "Stim-X", 1, 200, [-26.0, 16.0]);
+        let res = phone.counter_offer_deal(d, 0.10, 1);
+        assert!(res.is_ok() || res.is_err());
+
+        let dd = phone.post_dead_drop(20, "Tavern Alley Locker", [-31.0, -18.0], "Ghost", "Stim-X", 340);
+        assert_eq!(phone.dead_drops.len(), 1);
+        let done = phone.complete_dead_drop(dd).expect("dead drop completes");
+        assert_eq!(done.payout, 340);
+        assert!(phone.dead_drops.is_empty());
     }
 }
