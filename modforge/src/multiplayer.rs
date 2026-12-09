@@ -56,13 +56,27 @@ pub struct ServerLobbyInfo {
     pub spectator_count: usize,
     pub allow_spectators: bool,
     pub seed: u64,
+    #[serde(default)]
+    pub mod_set_hash: u64,
+    #[serde(default)]
+    pub workshop_ids: Vec<u64>,
 }
 
 /// Packet sent from client -> authoritative server.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum ClientPacket {
-    JoinPlayer { player_name: String, requested_actor: Option<ActorId> },
-    JoinSpectator { viewer_name: String, delay_ticks: u64 },
+    JoinPlayer {
+        player_name: String,
+        requested_actor: Option<ActorId>,
+        #[serde(default)]
+        mod_set_hash: u64,
+    },
+    JoinSpectator {
+        viewer_name: String,
+        delay_ticks: u64,
+        #[serde(default)]
+        mod_set_hash: u64,
+    },
     InputBatch { tick: u64, actor_id: ActorId, actions: Vec<Action> },
     SpectatorFollow { actor_id: Option<ActorId> },
     /// Rev 7: Live multiplayer comlink chat over TCP.
@@ -135,6 +149,9 @@ pub struct MultiplayerServer {
     /// Ring buffer of recent authoritative snapshots for delayed spectator feeds.
     pub spectator_buffer: VecDeque<WorldSnapshot>,
     pub max_buffer_ticks: usize,
+    /// Deterministic mod-set hash required for joining clients (`0` = vanilla / any).
+    #[serde(default)]
+    pub expected_mod_hash: u64,
 }
 
 impl MultiplayerServer {
@@ -147,6 +164,25 @@ impl MultiplayerServer {
             possessed_actors: BTreeMap::new(),
             spectator_buffer: VecDeque::new(),
             max_buffer_ticks: max_buffer_ticks.max(16),
+            expected_mod_hash: 0,
+        }
+    }
+
+    pub fn set_expected_mod_hash(&mut self, hash: u64) {
+        self.expected_mod_hash = hash;
+    }
+
+    /// Reject joining clients whose enabled mod set does not match the server's.
+    pub fn validate_mod_hash(&self, client_hash: u64) -> Result<(), ServerPacket> {
+        if self.expected_mod_hash == 0 || self.expected_mod_hash == client_hash {
+            Ok(())
+        } else {
+            Err(ServerPacket::Rejected {
+                reason: format!(
+                    "mod mismatch: server {:016x} != client {:016x}",
+                    self.expected_mod_hash, client_hash
+                ),
+            })
         }
     }
 
@@ -336,6 +372,20 @@ impl MultiplayerServer {
     }
 }
 
+/// Engine-agnostic packet transport for authoritative servers (implemented by
+/// TCP [`NetServer`] and Steamworks SDR `SteamServerTransport`).
+pub trait ServerTransport: Send {
+    fn poll(&mut self) -> (Vec<(u64, ClientPacket)>, Vec<u64>);
+    fn send_to(&mut self, conn_id: u64, packet: &ServerPacket) -> bool;
+}
+
+/// Engine-agnostic packet transport for remote clients (implemented by TCP
+/// [`NetClient`] and Steamworks SDR `SteamClientTransport`).
+pub trait ClientTransport: Send {
+    fn poll(&mut self) -> Vec<ServerPacket>;
+    fn send(&mut self, packet: &ClientPacket) -> io::Result<()>;
+}
+
 /// Non-blocking newline-delimited JSON TCP server transport (MP 1).
 pub struct NetServer {
     listener: TcpListener,
@@ -425,6 +475,16 @@ impl NetServer {
     }
 }
 
+impl ServerTransport for NetServer {
+    fn poll(&mut self) -> (Vec<(u64, ClientPacket)>, Vec<u64>) {
+        NetServer::poll(self)
+    }
+
+    fn send_to(&mut self, conn_id: u64, packet: &ServerPacket) -> bool {
+        NetServer::send_to(self, conn_id, packet)
+    }
+}
+
 /// Non-blocking newline-delimited JSON TCP client transport (MP 1).
 pub struct NetClient {
     stream: TcpStream,
@@ -472,6 +532,16 @@ impl NetClient {
             }
         }
         out
+    }
+}
+
+impl ClientTransport for NetClient {
+    fn poll(&mut self) -> Vec<ServerPacket> {
+        NetClient::poll(self)
+    }
+
+    fn send(&mut self, packet: &ClientPacket) -> io::Result<()> {
+        NetClient::send(self, packet)
     }
 }
 
@@ -549,6 +619,7 @@ mod tests {
             .send(&ClientPacket::JoinPlayer {
                 player_name: "RemoteNeon".into(),
                 requested_actor: Some(ActorId(7)),
+                mod_set_hash: 0,
             })
             .expect("send join");
 
@@ -583,5 +654,47 @@ mod tests {
             std::thread::sleep(std::time::Duration::from_millis(5));
         }
         assert!(matches!(welcome, Some(ServerPacket::Welcome { server_tick: 42, .. })));
+    }
+
+    #[test]
+    fn mod_hash_validation_and_transport_traits_work() {
+        let mut srv = MultiplayerServer::new(8, true, 64);
+        assert!(srv.validate_mod_hash(0).is_ok());
+        assert!(srv.validate_mod_hash(0xdeadbeef).is_ok());
+
+        srv.set_expected_mod_hash(0x1234_5678_9abc_def0);
+        assert!(srv.validate_mod_hash(0x1234_5678_9abc_def0).is_ok());
+        assert!(matches!(
+            srv.validate_mod_hash(0),
+            Err(ServerPacket::Rejected { .. })
+        ));
+
+        let tcp_srv = NetServer::bind("127.0.0.1:0").expect("bind loopback");
+        let addr = tcp_srv.local_addr().unwrap().to_string();
+        let mut boxed_srv: Box<dyn ServerTransport> = Box::new(tcp_srv);
+        let mut boxed_cli: Box<dyn ClientTransport> =
+            Box::new(NetClient::connect(&addr).expect("connect loopback"));
+
+        boxed_cli
+            .send(&ClientPacket::JoinPlayer {
+                player_name: "Modded".into(),
+                requested_actor: None,
+                mod_set_hash: 0x1234_5678_9abc_def0,
+            })
+            .expect("send via trait");
+
+        let mut got = None;
+        for _ in 0..20 {
+            let (pkts, _) = boxed_srv.poll();
+            if let Some(first) = pkts.into_iter().next() {
+                got = Some(first);
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        assert!(matches!(
+            got,
+            Some((_, ClientPacket::JoinPlayer { mod_set_hash: 0x1234_5678_9abc_def0, .. }))
+        ));
     }
 }
