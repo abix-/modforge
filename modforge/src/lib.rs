@@ -104,6 +104,7 @@ pub mod fire;
 pub mod fishing_hunting;
 pub mod grow;
 pub mod plan;
+pub mod phone;
 pub mod layout;
 pub mod tier;
 pub mod trash;
