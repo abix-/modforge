@@ -322,6 +322,12 @@ pub struct PhoneState {
     pub race: StreetRaceState,
     #[serde(default)]
     pub heist: HeistPlan,
+    #[serde(default)]
+    pub cyber_tier: u8,
+    #[serde(default)]
+    pub deputy_busts: u32,
+    #[serde(default)]
+    pub hustle_earned: i64,
 }
 
 impl PhoneState {
@@ -365,6 +371,9 @@ impl PhoneState {
                 target_name: "First Suburb Bank Vault".to_string(),
                 ..Default::default()
             },
+            cyber_tier: 0,
+            deputy_busts: 0,
+            hustle_earned: 0,
         };
         s.push_message(
             0,
@@ -693,6 +702,39 @@ impl PhoneState {
             preps += 1;
         }
         1.0 + (preps as f32) * 0.25
+    }
+
+    /// Next Cybernetic Reflex Augment tier (`1..=5`) and its clinic cost (`$800 * tier`).
+    pub fn next_cyber_cost(&self) -> Option<(u8, i64)> {
+        if self.cyber_tier >= 5 {
+            None
+        } else {
+            let next = self.cyber_tier + 1;
+            Some((next, (next as i64) * 800))
+        }
+    }
+
+    /// Install the next Cybernetic Reflex Augment tier (`1..=5`), boosting melee, stamina & dodge!
+    pub fn install_cyber_tier(&mut self) -> Option<u8> {
+        let (next, _) = self.next_cyber_cost()?;
+        self.cyber_tier = next;
+        let pct = (next as u32) * 12;
+        self.push_message(
+            0,
+            "Clinic Cybernetics",
+            format!("Augment installed: Reflex Tier {next}/5 (+{pct}% melee power, stamina regen & dodge speed)!"),
+        );
+        Some(next)
+    }
+
+    /// Live reflex multiplier from installed cybernetics (`1.00x` -> `1.60x`).
+    pub fn cyber_reflex_mult(&self) -> f32 {
+        1.0 + (self.cyber_tier.min(5) as f32) * 0.12
+    }
+
+    /// Record street-hustle flea market earnings.
+    pub fn record_hustle(&mut self, amount: i64) {
+        self.hustle_earned = self.hustle_earned.saturating_add(amount.max(0));
     }
 
     /// Drain all pending freight crate orders to materialize as real 3D `Container`s.
@@ -1042,5 +1084,24 @@ mod tests {
         phone.heist.getaway_ready = true;
         phone.heist.intel_gathered = true;
         assert!((phone.heist_multiplier() - 1.75).abs() < 1e-4);
+    }
+
+    #[test]
+    fn cybernetics_and_hustle_progression_work() {
+        let mut phone = PhoneState::new_starter();
+        assert_eq!(phone.cyber_tier, 0);
+        assert!((phone.cyber_reflex_mult() - 1.0).abs() < 1e-4);
+        assert_eq!(phone.next_cyber_cost(), Some((1, 800)));
+        assert_eq!(phone.install_cyber_tier(), Some(1));
+        assert!((phone.cyber_reflex_mult() - 1.12).abs() < 1e-4);
+        for _ in 0..4 {
+            assert!(phone.install_cyber_tier().is_some());
+        }
+        assert_eq!(phone.cyber_tier, 5);
+        assert_eq!(phone.next_cyber_cost(), None);
+        assert!((phone.cyber_reflex_mult() - 1.60).abs() < 1e-4);
+
+        phone.record_hustle(340);
+        assert_eq!(phone.hustle_earned, 340);
     }
 }
