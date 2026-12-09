@@ -44,13 +44,15 @@ pub enum PhoneAppId {
     Almanac,
     Races,
     Vaults,
+    Bunker,
+    Show,
     ShadowNet,
     AppStore,
 }
 
 impl PhoneAppId {
     /// All apps in home-screen grid order (excluding `Home` itself).
-    pub const ALL_APPS: [PhoneAppId; 23] = [
+    pub const ALL_APPS: [PhoneAppId; 25] = [
         PhoneAppId::Messages,
         PhoneAppId::Contacts,
         PhoneAppId::Maps,
@@ -64,6 +66,8 @@ impl PhoneAppId {
         PhoneAppId::Jobs,
         PhoneAppId::Gym,
         PhoneAppId::Races,
+        PhoneAppId::Bunker,
+        PhoneAppId::Show,
         PhoneAppId::Bounties,
         PhoneAppId::OrgHQ,
         PhoneAppId::FabNet,
@@ -97,6 +101,8 @@ impl PhoneAppId {
             PhoneAppId::Almanac => "Intel Almanac",
             PhoneAppId::Races => "Street Races",
             PhoneAppId::Vaults => "Heist Planner",
+            PhoneAppId::Bunker => "Bunker & Base",
+            PhoneAppId::Show => "Truman TV",
             PhoneAppId::OrgHQ => "OrgHQ",
             PhoneAppId::FabNet => "FabNet & Bots",
             PhoneAppId::Crew => "Crew & Dealers",
@@ -127,6 +133,8 @@ impl PhoneAppId {
             PhoneAppId::Almanac => "Epistemic fog-of-war log of underground chambers, aliens, and Chaos.",
             PhoneAppId::Races => "Start live 3D town street races and parkour time trials for cash purses.",
             PhoneAppId::Vaults => "Plan multi-step town heists with Cell Jam, Getaway & Intel payout multipliers.",
+            PhoneAppId::Bunker => "Excavate bunker wings/deep floors, toggle EMP shields, and check Rested Comfort.",
+            PhoneAppId::Show => "Local cable guide and live broadcast producer feed (epistemically gated).",
             PhoneAppId::OrgHQ => "Found and run organizations, rosters, parcels, and diplomacy.",
             PhoneAppId::FabNet => "Engineering blueprints, factories, robotics fleet, and patents.",
             PhoneAppId::Crew => "Assign street dealers (20% cut), collect payouts, and track ambushes.",
@@ -154,6 +162,8 @@ impl PhoneAppId {
                 | PhoneAppId::Jobs
                 | PhoneAppId::Gym
                 | PhoneAppId::Races
+                | PhoneAppId::Bunker
+                | PhoneAppId::Show
                 | PhoneAppId::AppStore
         )
     }
@@ -328,6 +338,16 @@ pub struct PhoneState {
     pub deputy_busts: u32,
     #[serde(default)]
     pub hustle_earned: i64,
+    #[serde(default)]
+    pub rested_secs: f32,
+    #[serde(default)]
+    pub bunker_wings: u32,
+    #[serde(default)]
+    pub bunker_depth: u32,
+    #[serde(default)]
+    pub bunker_emp_shield: bool,
+    #[serde(default)]
+    pub hazard_combos: u32,
 }
 
 impl PhoneState {
@@ -354,6 +374,8 @@ impl PhoneState {
                 PhoneAppId::Jobs,
                 PhoneAppId::Gym,
                 PhoneAppId::Races,
+                PhoneAppId::Bunker,
+                PhoneAppId::Show,
                 PhoneAppId::AppStore,
             ],
             inbox: Vec::new(),
@@ -374,6 +396,11 @@ impl PhoneState {
             cyber_tier: 0,
             deputy_busts: 0,
             hustle_earned: 0,
+            rested_secs: 0.0,
+            bunker_wings: 1,
+            bunker_depth: 1,
+            bunker_emp_shield: false,
+            hazard_combos: 0,
         };
         s.push_message(
             0,
@@ -735,6 +762,40 @@ impl PhoneState {
     /// Record street-hustle flea market earnings.
     pub fn record_hustle(&mut self, amount: i64) {
         self.hustle_earned = self.hustle_earned.saturating_add(amount.max(0));
+    }
+
+    /// Refresh Valheim-style Cozy Bunker Comfort `Rested` buff (up to 300s).
+    pub fn refresh_rested(&mut self, comfort_level: u8) {
+        let dur = (120.0 + (comfort_level as f32) * 45.0).min(300.0);
+        if dur > self.rested_secs {
+            self.rested_secs = dur;
+        }
+    }
+
+    /// Tick active `Rested` buff countdown.
+    pub fn tick_rested(&mut self, dt: f32) {
+        self.rested_secs = (self.rested_secs - dt).max(0.0);
+    }
+
+    /// Whether the player currently has the Cozy Bunker `Rested` buff active.
+    pub fn is_rested(&self) -> bool {
+        self.rested_secs > 0.0
+    }
+
+    /// Excavate a new horizontal bunker wing.
+    pub fn expand_bunker_wing(&mut self) -> u32 {
+        self.bunker_wings = self.bunker_wings.max(1) + 1;
+        let w = self.bunker_wings;
+        self.push_message(0, "Bunker Systems", format!("Excavated Horizontal Bunker Wing #{w}! More storage & storm-proof comfort."));
+        w
+    }
+
+    /// Dig a deeper vertical subterranean bunker floor.
+    pub fn dig_bunker_depth(&mut self) -> u32 {
+        self.bunker_depth = self.bunker_depth.max(1) + 1;
+        let d = self.bunker_depth;
+        self.push_message(0, "Bunker Systems", format!("Excavated Deep Bunker Floor -{d}! Protected against deep vertical storms."));
+        d
     }
 
     /// Drain all pending freight crate orders to materialize as real 3D `Container`s.
@@ -1103,5 +1164,22 @@ mod tests {
 
         phone.record_hustle(340);
         assert_eq!(phone.hustle_earned, 340);
+    }
+
+    #[test]
+    fn bunker_rested_and_show_apps_work() {
+        let mut phone = PhoneState::new_starter();
+        assert!(phone.is_installed(PhoneAppId::Bunker));
+        assert!(phone.is_installed(PhoneAppId::Show));
+        assert!(!phone.is_rested());
+
+        phone.refresh_rested(3);
+        assert!(phone.is_rested());
+        assert!((phone.rested_secs - 255.0).abs() < 1e-3);
+        phone.tick_rested(55.0);
+        assert!((phone.rested_secs - 200.0).abs() < 1e-3);
+
+        assert_eq!(phone.expand_bunker_wing(), 2);
+        assert_eq!(phone.dig_bunker_depth(), 2);
     }
 }
