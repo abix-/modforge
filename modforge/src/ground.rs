@@ -74,6 +74,8 @@ pub enum Ground {
     Rubble,
     /// A road laid between places people used.
     Road,
+    /// A concrete sidewalk flanking town roads for pedestrian traffic.
+    Sidewalk,
     Water,
     Cliff,
     /// Past the world's edge: nothing is there and nobody goes.

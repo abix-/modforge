@@ -586,6 +586,69 @@ impl Town {
         self.street_tiles.contains(&t)
     }
 
+    /// Town Streets 1: Whether tile `t` is a concrete sidewalk immediately flanking
+    /// a town street or turnaround (skipping street asphalt itself).
+    pub fn is_sidewalk(&self, t: Cell) -> bool {
+        if self.is_street(t) {
+            return false;
+        }
+        for dy in -2i32..=2 {
+            for dx in -2i32..=2 {
+                if dx.abs() + dy.abs() <= 2 && self.street_tiles.contains(&(t.0 + dx, t.1 + dy)) {
+                    return true;
+                }
+            }
+        }
+        false
+    }
+
+    /// Town Streets 1: Snap a pedestrian coordinate near a street onto the adjacent curb
+    /// sidewalk so calm townspeople walk logically along sidewalks instead of asphalt lanes.
+    pub fn snap_to_sidewalk(&self, p: Vec2) -> Option<Vec2> {
+        let mut best: Option<(f32, Vec2)> = None;
+        for s in &self.streets {
+            let ab = s.to - s.from;
+            let len_sq = ab.length_squared();
+            if len_sq < 1e-4 {
+                continue;
+            }
+            let t = ((p - s.from).dot(ab) / len_sq).clamp(0.05, 0.95);
+            let nearest = s.from + ab * t;
+            let dist = p.distance(nearest);
+            if dist <= s.width * 0.5 + 3.5 {
+                let along = ab.normalize_or_zero();
+                let side_dir = along.perp();
+                let sign = if (p - nearest).dot(side_dir) >= 0.0 { 1.0 } else { -1.0 };
+                let curb = nearest + side_dir * sign * (s.width * 0.5 + 1.1);
+                if !self.on_any_street(curb, 0.15) {
+                    if best.is_none_or(|(bd, _)| dist < bd) {
+                        best = Some((dist, curb));
+                    }
+                }
+            }
+        }
+        best.map(|(_, pos)| pos)
+    }
+
+    /// Town Streets 1: Right-hand vehicle lane segments `(start, end)` along every street
+    /// (both directions) for logical autonomous NPC road traffic.
+    pub fn vehicle_lane_waypoints(&self) -> Vec<(Vec2, Vec2)> {
+        let mut lanes = Vec::new();
+        for s in &self.streets {
+            let ab = s.to - s.from;
+            let len = ab.length();
+            if len < 8.0 {
+                continue;
+            }
+            let along = ab / len;
+            let right = Vec2::new(-along.y, along.x);
+            let offset = (s.width * 0.25).clamp(1.2, 2.6);
+            lanes.push((s.from + right * offset, s.to + right * offset));
+            lanes.push((s.to - right * offset, s.from - right * offset));
+        }
+        lanes
+    }
+
     /// Whether `p` is in the town: on a street or a lot.
     pub fn covers(&self, p: Vec2) -> bool {
         self.is_street(cell_of(p)) || self.lots.iter().any(|l| l.covers(p))

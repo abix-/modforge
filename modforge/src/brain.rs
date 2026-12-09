@@ -995,17 +995,45 @@ pub fn pressing(t: &mut Think, _: &Target) -> bool {
 
 /// How quickly a person reacts, by what they are doing (topside life.md
 /// "How often a person thinks"), in seconds.
+/// NPC Cognition 1: Calm baseline humans think fluidly every ~3.5s (never
+/// frantic 1s jitter), snap to 0.6s when alert (threats/crimes/storms),
+/// 0.25s in active combat, and 12s while asleep.
 pub const COMBAT_REACTION: f32 = 0.25;
-pub const AWAKE_REACTION: f32 = 1.0;
-pub const ASLEEP_REACTION: f32 = 10.0;
+pub const ALERT_REACTION: f32 = 0.60;
+pub const AWAKE_REACTION: f32 = 3.5;
+pub const ASLEEP_REACTION: f32 = 12.0;
 /// The most tiredness slows a person: half as slow again with no rest.
 pub const TIRED_SLOWEST: f32 = 1.5;
 
-/// Ticks (at `ticks_per_sec`) until this person next decides: their
-/// reaction time for what they are doing (asleep, fighting, or otherwise
-/// awake), slower the more tired they are, quicker or slower by
-/// personality the way it sets their swing. Being hit does not shorten
-/// it: a person under fire is at the combat rate.
+/// Ticks (at `ticks_per_sec`) until this person next decides, scaling by
+/// biological alertness (`asleep`/`fighting`/`alert`/`calm`) AND cybernetic or
+/// robotic reflex multiplier (`1.0` baseline human, `2.0..=5.0` upgraded robots
+/// or cybernetically enhanced actors).
+pub fn reaction_ticks_scaled(
+    asleep: bool,
+    fighting: bool,
+    alert: bool,
+    rest: f32,
+    personality: &Personality,
+    reflex_mult: f32,
+    ticks_per_sec: f32,
+) -> u64 {
+    let base = if asleep {
+        ASLEEP_REACTION
+    } else if fighting {
+        COMBAT_REACTION
+    } else if alert {
+        ALERT_REACTION
+    } else {
+        AWAKE_REACTION
+    };
+    let tired = 1.0 + (TIRED_SLOWEST - 1.0) * (1.0 - rest / crate::survival::FULL).clamp(0.0, 1.0);
+    let quickness = personality.swing_delay(1.0);
+    let mult = reflex_mult.clamp(0.5, 5.0);
+    ((base * tired * quickness / mult * ticks_per_sec).round() as u64).max(1)
+}
+
+/// Ticks (at `ticks_per_sec`) until this person next decides (baseline human `reflex_mult = 1.0`).
 pub fn reaction_ticks(
     asleep: bool,
     fighting: bool,
@@ -1013,16 +1041,7 @@ pub fn reaction_ticks(
     personality: &Personality,
     ticks_per_sec: f32,
 ) -> u64 {
-    let base = if asleep {
-        ASLEEP_REACTION
-    } else if fighting {
-        COMBAT_REACTION
-    } else {
-        AWAKE_REACTION
-    };
-    let tired = 1.0 + (TIRED_SLOWEST - 1.0) * (1.0 - rest / crate::survival::FULL).clamp(0.0, 1.0);
-    let quickness = personality.swing_delay(1.0);
-    ((base * tired * quickness * ticks_per_sec).round() as u64).max(1)
+    reaction_ticks_scaled(asleep, fighting, false, rest, personality, 1.0, ticks_per_sec)
 }
 
 // Steering.
@@ -1698,24 +1717,34 @@ mod tests {
             "combat, 250 ms"
         );
         assert_eq!(
+            reaction_ticks_scaled(false, false, true, full, &calm, 1.0, 60.0),
+            36,
+            "alert, 600 ms"
+        );
+        assert_eq!(
             reaction_ticks(false, false, full, &calm, 60.0),
-            60,
-            "awake, 1 s"
+            210,
+            "calm awake human, 3.5 s"
         );
         assert_eq!(
             reaction_ticks(true, false, full, &calm, 60.0),
-            600,
-            "asleep, 10 s"
+            720,
+            "asleep, 12 s"
         );
         assert_eq!(
             reaction_ticks(false, false, 0.0, &calm, 60.0),
-            90,
+            315,
             "exhausted, half as slow again"
+        );
+        assert_eq!(
+            reaction_ticks_scaled(false, false, false, full, &calm, 3.0, 60.0),
+            70,
+            "cybernetic/robot 3x reflex mult is 3x faster"
         );
         let mut quick = calm;
         quick.axes[Axis::Agility as usize] = 1.0;
         assert!(
-            reaction_ticks(false, false, full, &quick, 60.0) < 60,
+            reaction_ticks(false, false, full, &quick, 60.0) < 210,
             "an agile person is quicker"
         );
     }

@@ -439,6 +439,8 @@ impl World2d {
                     let g = &mut chunk.ground[index(t)];
                     if town.is_street(t) {
                         *g = Ground::Road;
+                    } else if town.is_sidewalk(t) {
+                        *g = Ground::Sidewalk;
                     } else if matches!(g, Ground::Water | Ground::Cliff) && town.covers(centre(t)) {
                         *g = Ground::Grass;
                     }
