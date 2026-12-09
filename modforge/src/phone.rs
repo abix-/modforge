@@ -24,6 +24,9 @@ pub enum PhoneAppId {
     #[default]
     Home,
     Messages,
+    Contacts,
+    Maps,
+    Notes,
     Bank,
     TownWire,
     OrgHQ,
@@ -34,8 +37,11 @@ pub enum PhoneAppId {
 
 impl PhoneAppId {
     /// All apps in home-screen grid order (excluding `Home` itself).
-    pub const ALL_APPS: [PhoneAppId; 7] = [
+    pub const ALL_APPS: [PhoneAppId; 10] = [
         PhoneAppId::Messages,
+        PhoneAppId::Contacts,
+        PhoneAppId::Maps,
+        PhoneAppId::Notes,
         PhoneAppId::Bank,
         PhoneAppId::TownWire,
         PhoneAppId::OrgHQ,
@@ -49,6 +55,9 @@ impl PhoneAppId {
         match self {
             PhoneAppId::Home => "Home",
             PhoneAppId::Messages => "Messages",
+            PhoneAppId::Contacts => "Contacts",
+            PhoneAppId::Maps => "Maps",
+            PhoneAppId::Notes => "Notes",
             PhoneAppId::Bank => "Bank & Stocks",
             PhoneAppId::TownWire => "Town Wire",
             PhoneAppId::OrgHQ => "OrgHQ",
@@ -62,7 +71,10 @@ impl PhoneAppId {
     pub const fn description(self) -> &'static str {
         match self {
             PhoneAppId::Home => "Device home screen.",
-            PhoneAppId::Messages => "Texts from neighbors, friends, and town alerts.",
+            PhoneAppId::Messages => "Texts from neighbors, NPC deals, and town alerts.",
+            PhoneAppId::Contacts => "Friends, hired mercs, and one-tap companion calls.",
+            PhoneAppId::Maps => "Open full-screen Town Map with landmarks & active deals.",
+            PhoneAppId::Notes => "Active deals, tracked bounties, and storm countdown.",
             PhoneAppId::Bank => "First Suburb Bank balance, loans, and live stock exchange.",
             PhoneAppId::TownWire => "Live local news, town stability, and multiplayer lobby.",
             PhoneAppId::OrgHQ => "Found and run organizations, rosters, parcels, and diplomacy.",
@@ -78,6 +90,9 @@ impl PhoneAppId {
             self,
             PhoneAppId::Home
                 | PhoneAppId::Messages
+                | PhoneAppId::Contacts
+                | PhoneAppId::Maps
+                | PhoneAppId::Notes
                 | PhoneAppId::Bank
                 | PhoneAppId::TownWire
                 | PhoneAppId::AppStore
@@ -116,16 +131,34 @@ pub struct TextMessage {
     pub unread: bool,
 }
 
+/// A Schedule 1-style live NPC text deal / street delivery order.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct PhoneDeal {
+    pub id: u64,
+    pub buyer_id: u64,
+    pub buyer_name: String,
+    pub item_id: String,
+    pub qty: u32,
+    pub payout: i64,
+    pub meet_pos: [f32; 2],
+    pub accepted: bool,
+    pub completed: bool,
+}
+
 /// Persistent state of the player's diegetic Cellphone & Desktop OS profile.
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct PhoneState {
     pub installed: Vec<PhoneAppId>,
     pub inbox: Vec<TextMessage>,
+    pub active_deals: Vec<PhoneDeal>,
+    pub next_deal_id: u64,
 }
 
 impl PhoneState {
     /// Maximum recent messages retained in the inbox.
     pub const MAX_INBOX: usize = 24;
+    /// Maximum simultaneous open deals on the phone.
+    pub const MAX_DEALS: usize = 6;
 
     /// Build a fresh Day-1 starter phone with normal citizen apps and an opening text.
     pub fn new_starter() -> Self {
@@ -133,11 +166,16 @@ impl PhoneState {
             installed: vec![
                 PhoneAppId::Home,
                 PhoneAppId::Messages,
+                PhoneAppId::Contacts,
+                PhoneAppId::Maps,
+                PhoneAppId::Notes,
                 PhoneAppId::Bank,
                 PhoneAppId::TownWire,
                 PhoneAppId::AppStore,
             ],
             inbox: Vec::new(),
+            active_deals: Vec::new(),
+            next_deal_id: 1,
         };
         s.push_message(
             0,
@@ -150,6 +188,84 @@ impl PhoneState {
             "Welcome to Topside OS. Open App Store to install OrgHQ, FabNet, or sideload ShadowNet.",
         );
         s
+    }
+
+    /// Post a new NPC text deal into the phone and deliver an incoming text message.
+    #[allow(clippy::too_many_arguments)]
+    pub fn post_deal(
+        &mut self,
+        tick: u64,
+        buyer_id: u64,
+        buyer_name: impl Into<String>,
+        item_id: impl Into<String>,
+        qty: u32,
+        payout: i64,
+        meet_pos: [f32; 2],
+    ) -> u64 {
+        let buyer_name = buyer_name.into();
+        let item_id = item_id.into();
+        let id = self.next_deal_id.max(1);
+        self.next_deal_id = id + 1;
+        self.active_deals.retain(|d| !d.completed);
+        if self.active_deals.len() >= Self::MAX_DEALS {
+            if let Some(pos) = self.active_deals.iter().position(|d| !d.accepted) {
+                self.active_deals.remove(pos);
+            } else {
+                self.active_deals.remove(0);
+            }
+        }
+        self.push_message(
+            tick,
+            buyer_name.clone(),
+            format!(
+                "Hey, looking for {qty}x {item_id} for ${payout}. Meet me near [{:.0}, {:.0}]!",
+                meet_pos[0], meet_pos[1]
+            ),
+        );
+        self.active_deals.push(PhoneDeal {
+            id,
+            buyer_id,
+            buyer_name,
+            item_id,
+            qty,
+            payout,
+            meet_pos,
+            accepted: false,
+            completed: false,
+        });
+        id
+    }
+
+    /// Accept a pending NPC deal so its meeting point appears on the Town Map.
+    pub fn accept_deal(&mut self, deal_id: u64) -> bool {
+        if let Some(d) = self.active_deals.iter_mut().find(|d| d.id == deal_id && !d.completed) {
+            d.accepted = true;
+            return true;
+        }
+        false
+    }
+
+    /// Decline and remove a pending NPC deal.
+    pub fn decline_deal(&mut self, deal_id: u64) -> bool {
+        let before = self.active_deals.len();
+        self.active_deals.retain(|d| d.id != deal_id);
+        self.active_deals.len() < before
+    }
+
+    /// Complete an accepted deal upon 3D handoff, returning the completed deal record.
+    pub fn complete_deal(&mut self, deal_id: u64) -> Option<PhoneDeal> {
+        let idx = self
+            .active_deals
+            .iter()
+            .position(|d| d.id == deal_id && d.accepted && !d.completed)?;
+        let mut deal = self.active_deals.remove(idx);
+        deal.completed = true;
+        self.push_message(
+            0,
+            deal.buyer_name.clone(),
+            format!("Pleasure doing business! Sent ${} for {}x {}.", deal.payout, deal.qty, deal.item_id),
+        );
+        Some(deal)
     }
 
     /// Whether an app is currently installed on this device.
@@ -275,5 +391,28 @@ mod tests {
         assert_eq!(phone.unread_count(), PhoneState::MAX_INBOX);
         phone.mark_all_read();
         assert_eq!(phone.unread_count(), 0);
+    }
+
+    #[test]
+    fn starter_includes_contacts_maps_and_notes() {
+        let phone = PhoneState::new_starter();
+        assert!(phone.is_installed(PhoneAppId::Contacts));
+        assert!(phone.is_installed(PhoneAppId::Maps));
+        assert!(phone.is_installed(PhoneAppId::Notes));
+    }
+
+    #[test]
+    fn phone_deals_post_accept_decline_and_complete() {
+        let mut phone = PhoneState::new_starter();
+        let d1 = phone.post_deal(100, 42, "Mara", "bandage", 2, 180, [-26.0, 16.0]);
+        let d2 = phone.post_deal(120, 43, "Gus", "scrap", 3, 220, [12.0, -8.0]);
+        assert_eq!(phone.active_deals.len(), 2);
+        assert!(phone.accept_deal(d1));
+        assert!(phone.decline_deal(d2));
+        assert_eq!(phone.active_deals.len(), 1);
+        let done = phone.complete_deal(d1).expect("deal completes");
+        assert_eq!(done.payout, 180);
+        assert!(done.completed);
+        assert!(phone.active_deals.is_empty());
     }
 }
