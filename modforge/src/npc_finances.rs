@@ -67,6 +67,9 @@ pub struct NpcFinanceAccount {
     pub delinquent_days: u32,
     pub possessions: Vec<Possession>,
     pub last_choice: FinanceChoice,
+    /// When true, `step_day` skips autonomous NPC wage/bill/loan ticks (used for the player).
+    #[serde(default)]
+    pub player_controlled: bool,
 }
 
 fn default_law_abiding() -> f32 {
@@ -133,6 +136,7 @@ impl NpcFinanceLedger {
                 delinquent_days: 0,
                 possessions,
                 last_choice: FinanceChoice::WorkAndPay,
+                player_controlled: false,
             },
         );
     }
@@ -201,6 +205,9 @@ impl NpcFinanceLedger {
         let ids: Vec<u64> = self.accounts.keys().copied().collect();
 
         for id in ids {
+            if self.accounts.get(&id).is_some_and(|a| a.player_controlled) {
+                continue;
+            }
             let h = crate::ground::tile_hash(seed ^ 0xF1A4_CE01, (id as i32, day as i32), 0xB111);
             let roll_01 = ((h & 0xFFFF) as f32) / 65535.0;
 
