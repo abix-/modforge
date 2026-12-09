@@ -19,7 +19,7 @@
 use glam::{Vec2, Vec3};
 
 use crate::monument::{Roll, WALL, door, spaced, window};
-use crate::structure::{LightDef, Opening, Rgb, RoomDef, Side, SolidDef, StructureDef, turned, validate};
+use crate::structure::{Hatch, LightDef, Opening, Rgb, RoomDef, Side, SolidDef, StructureDef, turned, validate};
 /// What a house varies by.
 #[derive(Clone, Debug, PartialEq)]
 pub struct HouseDef {
@@ -183,13 +183,12 @@ pub fn fixtures(front: Vec2) -> Vec<(&'static str, Vec2)> {
 /// its front wall, with the light it turns on, at the room's middle, each
 /// from the house's middle, turned to face `front`. A house over a bunker
 /// has no garage, so no garage switch.
-pub fn wiring(front: Vec2, over_bunker: bool) -> (Vec2, Vec<(Vec2, Vec2)>) {
+pub fn wiring(front: Vec2, _over_bunker: bool) -> (Vec2, Vec<(Vec2, Vec2)>) {
     let q = quarters_for(front);
     let turn = |p: Vec3| (0..q).fold(Vec2::new(p.x, p.z), |p, _| Vec2::new(-p.y, p.x));
     let breaker = turn(room_at(2, 0) + Vec3::new(-0.4 * COLUMNS[2], 0.0, 0.4 * ROWS[0]));
     let rooms = ROOMS
         .iter()
-        .filter(|(_, name)| !(over_bunker && *name == "garage"))
         .map(|&((c, r), _)| (turn(room_at(c, r) + Vec3::new(0.3 * COLUMNS[c], 0.0, 0.45 * ROWS[r])), turn(room_at(c, r))))
         .collect();
     (breaker, rooms)
@@ -371,8 +370,9 @@ pub fn bunker_offset() -> Vec2 {
 /// A house rolled from `seed`: the plan, its colours and small details,
 /// its front door facing `front` (a unit vector on the ground, toward its
 /// street; the plan's own front faces +z, the ground's +y), the house's
-/// middle at the structure's origin. Over a bunker, the house has no
-/// garage: the bunker's top room stands there, its own door to the front.
+/// middle at the structure's origin. Over a basement/bunker, the house
+/// keeps its normal unified garage and roof, with a clean floor hatch in
+/// the east side of the garage leading down to the basement stairwell.
 pub fn house(def: &HouseDef, front: Vec2, seed: u64, over_bunker: bool) -> StructureDef {
     let mut roll = Roll::new(seed);
     let wall_color = *roll.pick(&def.walls);
@@ -381,11 +381,7 @@ pub fn house(def: &HouseDef, front: Vec2, seed: u64, over_bunker: bool) -> Struc
     let mut rooms = Vec::new();
     let mut furniture = Vec::new();
     let mut lights = Vec::new();
-    let garage = (0, 0);
     for &((c, r), name) in &ROOMS {
-        if over_bunker && (c, r) == garage {
-            continue;
-        }
         let (w, l) = (COLUMNS[c], ROWS[r]);
         let origin = room_at(c, r);
         let mut openings: Vec<Opening> = Vec::new();
@@ -397,9 +393,6 @@ pub fn house(def: &HouseDef, front: Vec2, seed: u64, over_bunker: bool) -> Struc
                 Side::North => (wc, wr + 1),
                 _ => continue,
             };
-            if over_bunker && ((wc, wr) == garage || other == garage) {
-                continue;
-            }
             if (wc, wr) == (c, r) {
                 openings.push(Opening { door: hung, ..door(side, 0.0) });
             } else if other == (c, r) {
@@ -460,6 +453,9 @@ pub fn house(def: &HouseDef, front: Vec2, seed: u64, over_bunker: bool) -> Struc
             ceiling: true,
         });
         for &([fx, fz], [sx, sy, sz], always, model) in furniture_of(name) {
+            if over_bunker && name == "garage" && model == "garage shelf" {
+                continue;
+            }
             if !always && !roll.chance(def.extras) {
                 continue;
             }
@@ -480,13 +476,23 @@ pub fn house(def: &HouseDef, front: Vec2, seed: u64, over_bunker: bool) -> Struc
             intensity: 300_000.0,
         });
     }
+    let mut hatches = Vec::new();
+    if over_bunker {
+        let g = room_at(0, 0);
+        hatches.push(Hatch {
+            level: 0.0,
+            min: (g.x.round() as i32 + 1, g.z.round() as i32 - 2),
+            size: (2, 4),
+            hinge: Side::East,
+        });
+    }
     let plan = StructureDef {
         name: "house".to_string(),
         wall_color,
         floor_color,
         rooms,
         stairs: Vec::new(),
-        hatches: Vec::new(),
+        hatches,
         furniture,
         lights,
         parts: Vec::new(),
@@ -496,4 +502,29 @@ pub fn house(def: &HouseDef, front: Vec2, seed: u64, over_bunker: bool) -> Struc
     }
     // The plan's front faces +z; a quarter turn takes +z to -x.
     turned(&plan, quarters_for(front))
+}
+
+#[cfg(test)]
+mod house_basement_tests {
+    use super::*;
+
+    #[test]
+    fn house_over_bunker_keeps_unified_garage_and_basement_hatch() {
+        let def = HouseDef {
+            walls: vec![[0.85, 0.80, 0.72]],
+            floors: vec![[0.55, 0.45, 0.35]],
+            furniture: vec![[0.45, 0.35, 0.25]],
+            extras: 1000,
+            back_windows: 500,
+            height: 3.0,
+        };
+        let plan = house(&def, Vec2::Y, 42, true);
+        assert!(validate(&plan).is_ok(), "unified house over basement must pass validate");
+        assert_eq!(plan.rooms.len(), ROOMS.len(), "garage room must be kept for unified roof");
+        assert_eq!(plan.hatches.len(), 1, "garage must include one basement stairwell hatch");
+        assert!(
+            !plan.furniture.iter().any(|f| f.model.as_deref() == Some("garage shelf")),
+            "east-wall garage shelf must be omitted to keep hatch clear"
+        );
+    }
 }
