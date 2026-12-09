@@ -90,7 +90,7 @@ impl TunnelNetwork {
 }
 
 /// Archetype of a procedurally generated endless underground chamber.
-/// Deeper strata escalate from town sewers -> bunker ruins -> alien/chaos rifts.
+/// Deeper strata escalate from town sewers -> bunker ruins -> alien/chaos/void rifts.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ChamberKind {
     SewerJunction,
@@ -102,6 +102,22 @@ pub enum ChamberKind {
     MutantDen,
     AlienVault,
     ChaosRift,
+    SubterraneanLab,
+    FloodedSubway,
+    AncientReactor,
+    VoidSanctum,
+}
+
+/// Active environmental hazard inside an underground chamber.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ChamberHazard {
+    #[default]
+    None,
+    ToxicGas,
+    Radiation,
+    LowOxygen,
+    VoidStatic,
+    TurretGrid,
 }
 
 impl ChamberKind {
@@ -116,6 +132,10 @@ impl ChamberKind {
             Self::MutantDen => "Subterranean Mutant Den",
             Self::AlienVault => "Ancient Alien Vault",
             Self::ChaosRift => "Unstable Chaos Rift",
+            Self::SubterraneanLab => "Abandoned Subterranean Lab",
+            Self::FloodedSubway => "Flooded Subway Tunnel",
+            Self::AncientReactor => "Ancient Geothermal Reactor",
+            Self::VoidSanctum => "Deep Void Sanctum",
         }
     }
 
@@ -123,12 +143,31 @@ impl ChamberKind {
         match self {
             Self::SewerJunction | Self::UtilityConduit => [0.85, 0.68, 0.35],
             Self::SmugglerCache => [0.95, 0.78, 0.20],
-            Self::FloodedDrain => [0.25, 0.65, 0.85],
+            Self::FloodedDrain | Self::FloodedSubway => [0.25, 0.65, 0.85],
             Self::BunkerRuin => [0.65, 0.62, 0.55],
             Self::CrystalVein => [0.30, 0.90, 0.95],
             Self::MutantDen => [0.65, 0.90, 0.25],
+            Self::SubterraneanLab => [0.40, 0.82, 0.96],
+            Self::AncientReactor => [0.98, 0.52, 0.14],
             Self::AlienVault => [0.62, 0.28, 0.98],
             Self::ChaosRift => [0.98, 0.18, 0.45],
+            Self::VoidSanctum => [0.35, 0.08, 0.72],
+        }
+    }
+
+    pub fn map_glyph(self) -> char {
+        match self {
+            Self::SewerJunction | Self::UtilityConduit => '+',
+            Self::SmugglerCache => '$',
+            Self::FloodedDrain | Self::FloodedSubway => '~',
+            Self::BunkerRuin => '#',
+            Self::CrystalVein => '*',
+            Self::MutantDen => 'M',
+            Self::SubterraneanLab => 'L',
+            Self::AncientReactor => 'R',
+            Self::AlienVault => 'A',
+            Self::ChaosRift => '!',
+            Self::VoidSanctum => 'V',
         }
     }
 }
@@ -146,6 +185,8 @@ pub struct UndergroundChamber {
     pub has_shaft_down: bool,
     pub loot_remaining: u32,
     pub alien_threat: bool,
+    #[serde(default)]
+    pub hazard: ChamberHazard,
     /// If Chaos/Storm mutated this already-discovered chamber, records what it used to be.
     pub mutated_from: Option<ChamberKind>,
 }
@@ -186,33 +227,50 @@ impl UndergroundFrontier {
         }
         let h = Self::roll_hash(seed, gx, gz, d);
         let kind = match d {
-            1 => match h % 6 {
+            1 => match h % 7 {
                 0 | 1 => ChamberKind::SewerJunction,
                 2 | 3 => ChamberKind::UtilityConduit,
                 4 => ChamberKind::SmugglerCache,
-                _ => ChamberKind::FloodedDrain,
+                5 => ChamberKind::FloodedDrain,
+                _ => ChamberKind::FloodedSubway,
             },
-            2 => match h % 6 {
-                0 | 1 => ChamberKind::BunkerRuin,
-                2 => ChamberKind::CrystalVein,
-                3 => ChamberKind::MutantDen,
-                4 => ChamberKind::SmugglerCache,
+            2 => match h % 7 {
+                0 => ChamberKind::BunkerRuin,
+                1 => ChamberKind::CrystalVein,
+                2 => ChamberKind::MutantDen,
+                3 => ChamberKind::SmugglerCache,
+                4 => ChamberKind::SubterraneanLab,
+                5 => ChamberKind::AncientReactor,
                 _ => ChamberKind::AlienVault,
             },
-            _ => match h % 6 {
+            _ => match h % 7 {
                 0 | 1 => ChamberKind::AlienVault,
-                2 | 3 => ChamberKind::ChaosRift,
-                4 => ChamberKind::CrystalVein,
-                _ => ChamberKind::MutantDen,
+                2 => ChamberKind::ChaosRift,
+                3 => ChamberKind::VoidSanctum,
+                4 => ChamberKind::AncientReactor,
+                5 => ChamberKind::SubterraneanLab,
+                _ => ChamberKind::CrystalVein,
             },
+        };
+        let hazard = match kind {
+            ChamberKind::FloodedDrain | ChamberKind::FloodedSubway => ChamberHazard::LowOxygen,
+            ChamberKind::AncientReactor => ChamberHazard::Radiation,
+            ChamberKind::MutantDen => ChamberHazard::ToxicGas,
+            ChamberKind::ChaosRift | ChamberKind::VoidSanctum => ChamberHazard::VoidStatic,
+            ChamberKind::AlienVault | ChamberKind::SubterraneanLab if (h >> 5) % 2 == 0 => ChamberHazard::TurretGrid,
+            _ => ChamberHazard::None,
         };
         let has_shaft_down = (h >> 8) % 3 == 0 || (gx == 0 && gz == 0);
         let loot_remaining = match kind {
-            ChamberKind::SmugglerCache | ChamberKind::AlienVault | ChamberKind::CrystalVein => 3,
+            ChamberKind::VoidSanctum | ChamberKind::AlienVault => 4,
+            ChamberKind::SmugglerCache | ChamberKind::CrystalVein | ChamberKind::SubterraneanLab | ChamberKind::AncientReactor => 3,
             ChamberKind::BunkerRuin | ChamberKind::ChaosRift => 2,
             _ => 1,
         };
-        let alien_threat = matches!(kind, ChamberKind::AlienVault | ChamberKind::ChaosRift | ChamberKind::MutantDen);
+        let alien_threat = matches!(
+            kind,
+            ChamberKind::AlienVault | ChamberKind::ChaosRift | ChamberKind::MutantDen | ChamberKind::VoidSanctum
+        );
         self.deepest_reached = self.deepest_reached.max(d);
         self.chambers.insert(
             key,
@@ -225,10 +283,49 @@ impl UndergroundFrontier {
                 has_shaft_down,
                 loot_remaining,
                 alien_threat,
+                hazard,
                 mutated_from: None,
             },
         );
         (&self.chambers[&key], true)
+    }
+
+    /// Clear an active environmental hazard in a chamber (e.g. disabling turret grid / venting gas).
+    pub fn clear_hazard(&mut self, gx: i32, gz: i32, depth: u32) -> bool {
+        if let Some(ch) = self.chambers.get_mut(&(gx, gz, depth))
+            && ch.hazard != ChamberHazard::None
+        {
+            ch.hazard = ChamberHazard::None;
+            return true;
+        }
+        false
+    }
+
+    /// Count how many discovered chambers have been mutated by Chaos/Storms.
+    pub fn mutated_count(&self) -> usize {
+        self.chambers.values().filter(|c| c.mutated_from.is_some()).count()
+    }
+
+    /// Render a compact Factorio-style fog-of-war ASCII map around `(cx, cz)` at `depth`.
+    pub fn ascii_minimap(&self, cx: i32, cz: i32, depth: u32, radius: i32) -> String {
+        let mut out = String::new();
+        for dz in -radius..=radius {
+            for dx in -radius..=radius {
+                let gx = cx + dx;
+                let gz = cz + dz;
+                if dx == 0 && dz == 0 {
+                    out.push('@');
+                } else if let Some(ch) = self.chambers.get(&(gx, gz, depth)) {
+                    out.push(ch.kind.map_glyph());
+                } else {
+                    out.push('.');
+                }
+            }
+            if dz < radius {
+                out.push('/');
+            }
+        }
+        out
     }
 
     /// Chaos / Storm mutation pass: most discovered chambers remain unchanged,

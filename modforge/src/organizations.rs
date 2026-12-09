@@ -717,6 +717,49 @@ impl OrganizationLedger {
         }
         take
     }
+
+    /// Rev 7: Promote a member's rank inside an organization (with raised daily salary).
+    pub fn promote_member(&mut self, org_id: u64, actor_id: u64, new_rank: OrgRank, new_salary: i64) -> bool {
+        let Some(org) = self.orgs.get_mut(&org_id) else {
+            return false;
+        };
+        if !org.members.contains(&actor_id) {
+            return false;
+        }
+        org.roster.insert(
+            actor_id,
+            MemberRole {
+                rank: new_rank,
+                daily_salary: new_salary.max(0),
+            },
+        );
+        true
+    }
+
+    /// Rev 7: Compute an organization's real net worth (treasury + controlled parcel market values).
+    pub fn org_net_worth(&self, org_id: u64, properties: &PropertyLedger) -> i64 {
+        let Some(org) = self.orgs.get(&org_id) else {
+            return 0;
+        };
+        let land: i64 = org
+            .controlled_deeds
+            .iter()
+            .filter_map(|id| properties.deeds.get(id))
+            .map(|d| d.market_value)
+            .sum();
+        org.treasury + land
+    }
+
+    /// Rev 7: Return live ranked Organization leaderboard `(org_id, name, perceived_label, net_worth)`.
+    pub fn leaderboard(&self, properties: &PropertyLedger) -> Vec<(u64, String, &'static str, i64)> {
+        let mut rows: Vec<_> = self
+            .orgs
+            .values()
+            .map(|o| (o.id, o.name.clone(), o.perceived_label(), self.org_net_worth(o.id, properties)))
+            .collect();
+        rows.sort_by(|a, b| b.3.cmp(&a.3));
+        rows
+    }
 }
 
 #[cfg(test)]

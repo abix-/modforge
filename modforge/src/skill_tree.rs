@@ -123,6 +123,41 @@ impl SurvivorPerks {
     pub fn diplomacy_discount(&self) -> f32 {
         (1.0 - self.level(Discipline::Diplomacy) as f32 * 0.025).max(0.70)
     }
+
+    /// Rev 7: Sum of all 10 discipline levels.
+    pub fn total_level(&self) -> u32 {
+        self.disciplines.values().map(|p| p.level).sum()
+    }
+
+    /// Rev 7: Highest-leveled discipline for emergent character identity.
+    pub fn highest_discipline(&self) -> Option<(Discipline, u32)> {
+        self.disciplines
+            .iter()
+            .max_by_key(|(_, p)| p.level)
+            .map(|(&d, p)| (d, p.level))
+    }
+
+    /// Rev 7: Emergent dynamic character title derived purely from learned skills.
+    pub fn title(&self) -> &'static str {
+        let Some((disc, lvl)) = self.highest_discipline() else {
+            return "Newcomer";
+        };
+        if lvl < 2 {
+            return "Town Resident";
+        }
+        match disc {
+            Discipline::Combat => if lvl >= 6 { "Warlord" } else { "Enforcer" },
+            Discipline::Foraging => if lvl >= 6 { "Master Harvester" } else { "Prospector" },
+            Discipline::Crafting => if lvl >= 6 { "Master Artisan" } else { "Fabricator" },
+            Discipline::Stealth => if lvl >= 6 { "Shadow Ghost" } else { "Infiltrator" },
+            Discipline::Engineering => if lvl >= 6 { "Chief Architect" } else { "Systems Engineer" },
+            Discipline::Slicing => if lvl >= 6 { "Cyber Phantom" } else { "Net Slicer" },
+            Discipline::Diplomacy => if lvl >= 6 { "Grand Statesman" } else { "Envoy" },
+            Discipline::Smuggling => if lvl >= 6 { "Void Runner" } else { "Smuggler" },
+            Discipline::Medicine => if lvl >= 6 { "Bio-Alchemist" } else { "Field Medic" },
+            Discipline::Leadership => if lvl >= 6 { "Industrial Tycoon" } else { "Org Director" },
+        }
+    }
 }
 
 #[cfg(test)]

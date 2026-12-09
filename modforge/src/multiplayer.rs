@@ -65,6 +65,10 @@ pub enum ClientPacket {
     JoinSpectator { viewer_name: String, delay_ticks: u64 },
     InputBatch { tick: u64, actor_id: ActorId, actions: Vec<Action> },
     SpectatorFollow { actor_id: Option<ActorId> },
+    /// Rev 7: Live multiplayer comlink chat over TCP.
+    ChatMessage { channel: u32, text: String },
+    /// Rev 7: Request live ServerLobbyInfo before joining.
+    QueryLobby,
     Disconnect,
 }
 
@@ -105,6 +109,8 @@ pub enum ServerPacket {
     Welcome { client_id: u64, role: ClientRole, server_tick: u64 },
     Snapshot(WorldSnapshot),
     DeltaSnapshot(WorldSnapshotDelta),
+    ChatBroadcast { from: String, channel: u32, text: String, tick: u64 },
+    LobbyInfo(ServerLobbyInfo),
     Rejected { reason: String },
 }
 
@@ -215,6 +221,20 @@ impl MultiplayerServer {
     /// (so local AI skips thinking for them).
     pub fn is_human_controlled(&self, actor_id: ActorId) -> bool {
         self.possessed_actors.contains_key(&actor_id.0)
+    }
+
+    pub fn active_player_count(&self) -> usize {
+        self.clients
+            .values()
+            .filter(|c| matches!(c.role, ClientRole::Player { .. }))
+            .count()
+    }
+
+    pub fn active_spectator_count(&self) -> usize {
+        self.clients
+            .values()
+            .filter(|c| matches!(c.role, ClientRole::Spectator { .. }))
+            .count()
     }
 
     /// Record an authoritative tick snapshot into the spectator ring buffer.
