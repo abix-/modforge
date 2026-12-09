@@ -42,13 +42,15 @@ pub enum PhoneAppId {
     Gym,
     Radio,
     Almanac,
+    Races,
+    Vaults,
     ShadowNet,
     AppStore,
 }
 
 impl PhoneAppId {
     /// All apps in home-screen grid order (excluding `Home` itself).
-    pub const ALL_APPS: [PhoneAppId; 21] = [
+    pub const ALL_APPS: [PhoneAppId; 23] = [
         PhoneAppId::Messages,
         PhoneAppId::Contacts,
         PhoneAppId::Maps,
@@ -61,6 +63,7 @@ impl PhoneAppId {
         PhoneAppId::Vehicles,
         PhoneAppId::Jobs,
         PhoneAppId::Gym,
+        PhoneAppId::Races,
         PhoneAppId::Bounties,
         PhoneAppId::OrgHQ,
         PhoneAppId::FabNet,
@@ -68,6 +71,7 @@ impl PhoneAppId {
         PhoneAppId::Drops,
         PhoneAppId::Radio,
         PhoneAppId::Almanac,
+        PhoneAppId::Vaults,
         PhoneAppId::ShadowNet,
         PhoneAppId::AppStore,
     ];
@@ -91,6 +95,8 @@ impl PhoneAppId {
             PhoneAppId::Gym => "Combat & Skills",
             PhoneAppId::Radio => "Comlink & Scanner",
             PhoneAppId::Almanac => "Intel Almanac",
+            PhoneAppId::Races => "Street Races",
+            PhoneAppId::Vaults => "Heist Planner",
             PhoneAppId::OrgHQ => "OrgHQ",
             PhoneAppId::FabNet => "FabNet & Bots",
             PhoneAppId::Crew => "Crew & Dealers",
@@ -119,6 +125,8 @@ impl PhoneAppId {
             PhoneAppId::Gym => "Live RPG skills, boxing combo stats, active buffs, and fight club.",
             PhoneAppId::Radio => "Tune live 462/510/777 MHz comlink channels and intercept broadcasts.",
             PhoneAppId::Almanac => "Epistemic fog-of-war log of underground chambers, aliens, and Chaos.",
+            PhoneAppId::Races => "Start live 3D town street races and parkour time trials for cash purses.",
+            PhoneAppId::Vaults => "Plan multi-step town heists with Cell Jam, Getaway & Intel payout multipliers.",
             PhoneAppId::OrgHQ => "Found and run organizations, rosters, parcels, and diplomacy.",
             PhoneAppId::FabNet => "Engineering blueprints, factories, robotics fleet, and patents.",
             PhoneAppId::Crew => "Assign street dealers (20% cut), collect payouts, and track ambushes.",
@@ -145,6 +153,7 @@ impl PhoneAppId {
                 | PhoneAppId::Vehicles
                 | PhoneAppId::Jobs
                 | PhoneAppId::Gym
+                | PhoneAppId::Races
                 | PhoneAppId::AppStore
         )
     }
@@ -162,6 +171,7 @@ impl PhoneAppId {
                 | PhoneAppId::FabNet
                 | PhoneAppId::Crew
                 | PhoneAppId::Drops
+                | PhoneAppId::Vaults
                 | PhoneAppId::ShadowNet
         )
     }
@@ -176,6 +186,7 @@ impl PhoneAppId {
             PhoneAppId::Almanac => 200,
             PhoneAppId::Drops => 250,
             PhoneAppId::Crew => 300,
+            PhoneAppId::Vaults => 350,
             PhoneAppId::ShadowNet => 400,
             _ => 0,
         }
@@ -267,6 +278,29 @@ pub struct CombatRecord {
     pub best_style: String,
 }
 
+/// Live 3D town street race / parkour time-trial state.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct StreetRaceState {
+    pub active: bool,
+    pub course_name: String,
+    pub checkpoint_idx: usize,
+    pub checkpoints: Vec<[f32; 2]>,
+    pub elapsed_secs: f32,
+    pub purse: i64,
+    pub wins: u32,
+    pub best_secs: Option<f32>,
+}
+
+/// Multi-step Town Heist Planner state (Cell Jam + Getaway + Intel = up to 1.75x payout!).
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HeistPlan {
+    pub target_name: String,
+    pub cell_jammed: bool,
+    pub getaway_ready: bool,
+    pub intel_gathered: bool,
+    pub completed_heists: u32,
+}
+
 /// Persistent state of the player's diegetic Cellphone & Desktop OS profile.
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct PhoneState {
@@ -284,6 +318,10 @@ pub struct PhoneState {
     pub tuned_freq_mhz: u32,
     #[serde(default)]
     pub combat_record: CombatRecord,
+    #[serde(default)]
+    pub race: StreetRaceState,
+    #[serde(default)]
+    pub heist: HeistPlan,
 }
 
 impl PhoneState {
@@ -309,6 +347,7 @@ impl PhoneState {
                 PhoneAppId::Vehicles,
                 PhoneAppId::Jobs,
                 PhoneAppId::Gym,
+                PhoneAppId::Races,
                 PhoneAppId::AppStore,
             ],
             inbox: Vec::new(),
@@ -321,6 +360,11 @@ impl PhoneState {
             active_job: None,
             tuned_freq_mhz: 462,
             combat_record: CombatRecord::default(),
+            race: StreetRaceState::default(),
+            heist: HeistPlan {
+                target_name: "First Suburb Bank Vault".to_string(),
+                ..Default::default()
+            },
         };
         s.push_message(
             0,
@@ -584,6 +628,71 @@ impl PhoneState {
     /// Record a Gears-style Active Reload in lifetime stats.
     pub fn record_active_reload(&mut self) {
         self.combat_record.active_reloads = self.combat_record.active_reloads.saturating_add(1);
+    }
+
+    /// Start a live 3D street race / parkour time trial.
+    pub fn start_race(&mut self, course_name: impl Into<String>, checkpoints: Vec<[f32; 2]>, purse: i64) {
+        if checkpoints.is_empty() {
+            return;
+        }
+        let name = course_name.into();
+        let first = checkpoints[0];
+        self.race.active = true;
+        self.race.course_name = name.clone();
+        self.race.checkpoint_idx = 0;
+        self.race.checkpoints = checkpoints;
+        self.race.elapsed_secs = 0.0;
+        self.race.purse = purse.max(50);
+        self.push_message(
+            0,
+            "Street Races",
+            format!("RACE LIVE: {name} (${purse} purse)! Hit Checkpoint 1 at [{:.0}, {:.0}]!", first[0], first[1]),
+        );
+    }
+
+    /// Advance the active street race checkpoint. Returns `Some(purse)` on crossing the finish line!
+    pub fn advance_race_checkpoint(&mut self) -> Option<i64> {
+        if !self.race.active {
+            return None;
+        }
+        self.race.checkpoint_idx += 1;
+        if self.race.checkpoint_idx >= self.race.checkpoints.len() {
+            self.race.active = false;
+            self.race.wins = self.race.wins.saturating_add(1);
+            let t = self.race.elapsed_secs;
+            if self.race.best_secs.is_none_or(|b| t < b) {
+                self.race.best_secs = Some(t);
+            }
+            let purse = self.race.purse;
+            let course = self.race.course_name.clone();
+            self.push_message(
+                0,
+                "Street Races",
+                format!("FINISH! Won {course} in {t:.1}s (+${purse} purse)!"),
+            );
+            return Some(purse);
+        }
+        None
+    }
+
+    /// Set the active Heist Planner target.
+    pub fn set_heist_target(&mut self, target_name: impl Into<String>) {
+        self.heist.target_name = target_name.into();
+    }
+
+    /// Compute the live Heist payout multiplier (`1.0` base + `0.25` per completed prep up to `1.75x`).
+    pub fn heist_multiplier(&self) -> f32 {
+        let mut preps = 0u32;
+        if self.heist.cell_jammed {
+            preps += 1;
+        }
+        if self.heist.getaway_ready {
+            preps += 1;
+        }
+        if self.heist.intel_gathered {
+            preps += 1;
+        }
+        1.0 + (preps as f32) * 0.25
     }
 
     /// Drain all pending freight crate orders to materialize as real 3D `Container`s.
@@ -910,5 +1019,28 @@ mod tests {
         assert_eq!(phone.combat_record.parries, 1);
         assert_eq!(phone.combat_record.guard_breaks, 1);
         assert_eq!(phone.combat_record.active_reloads, 1);
+    }
+
+    #[test]
+    fn street_races_and_heist_planner_work() {
+        let mut phone = PhoneState::new_starter();
+        assert!(phone.is_installed(PhoneAppId::Races));
+        assert!(!phone.is_installed(PhoneAppId::Vaults));
+        assert!(phone.install(PhoneAppId::Vaults));
+
+        phone.start_race("Main St Sprint", vec![[0.0, 0.0], [20.0, 0.0]], 500);
+        assert!(phone.race.active);
+        phone.race.elapsed_secs = 14.5;
+        assert_eq!(phone.advance_race_checkpoint(), None);
+        assert_eq!(phone.advance_race_checkpoint(), Some(500));
+        assert!(!phone.race.active);
+        assert_eq!(phone.race.wins, 1);
+        assert_eq!(phone.race.best_secs, Some(14.5));
+
+        assert!((phone.heist_multiplier() - 1.0).abs() < 1e-4);
+        phone.heist.cell_jammed = true;
+        phone.heist.getaway_ready = true;
+        phone.heist.intel_gathered = true;
+        assert!((phone.heist_multiplier() - 1.75).abs() < 1e-4);
     }
 }
