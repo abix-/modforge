@@ -27,25 +27,31 @@ pub enum PhoneAppId {
     Contacts,
     Maps,
     Notes,
+    Properties,
+    Recipes,
     Bank,
     TownWire,
     OrgHQ,
     FabNet,
+    Crew,
     ShadowNet,
     AppStore,
 }
 
 impl PhoneAppId {
     /// All apps in home-screen grid order (excluding `Home` itself).
-    pub const ALL_APPS: [PhoneAppId; 10] = [
+    pub const ALL_APPS: [PhoneAppId; 13] = [
         PhoneAppId::Messages,
         PhoneAppId::Contacts,
         PhoneAppId::Maps,
         PhoneAppId::Notes,
+        PhoneAppId::Properties,
+        PhoneAppId::Recipes,
         PhoneAppId::Bank,
         PhoneAppId::TownWire,
         PhoneAppId::OrgHQ,
         PhoneAppId::FabNet,
+        PhoneAppId::Crew,
         PhoneAppId::ShadowNet,
         PhoneAppId::AppStore,
     ];
@@ -57,11 +63,14 @@ impl PhoneAppId {
             PhoneAppId::Messages => "Messages",
             PhoneAppId::Contacts => "Contacts",
             PhoneAppId::Maps => "Maps",
-            PhoneAppId::Notes => "Notes",
+            PhoneAppId::Notes => "Notes & Radar",
+            PhoneAppId::Properties => "Properties",
+            PhoneAppId::Recipes => "Recipes & Lab",
             PhoneAppId::Bank => "Bank & Stocks",
             PhoneAppId::TownWire => "Town Wire",
             PhoneAppId::OrgHQ => "OrgHQ",
             PhoneAppId::FabNet => "FabNet & Bots",
+            PhoneAppId::Crew => "Crew & Dealers",
             PhoneAppId::ShadowNet => "ShadowNet",
             PhoneAppId::AppStore => "App Store",
         }
@@ -74,11 +83,14 @@ impl PhoneAppId {
             PhoneAppId::Messages => "Texts from neighbors, NPC deals, and town alerts.",
             PhoneAppId::Contacts => "Friends, hired mercs, and one-tap companion calls.",
             PhoneAppId::Maps => "Open full-screen Town Map with landmarks & active deals.",
-            PhoneAppId::Notes => "Active deals, tracked bounties, and storm countdown.",
+            PhoneAppId::Notes => "Active deals, tracked bounties, and live storm/utility radar.",
+            PhoneAppId::Properties => "Real-estate portfolio, owned deeds, rent/day, and utilities.",
+            PhoneAppId::Recipes => "Discovered Bio-Alchemy compounds and engineered prototypes.",
             PhoneAppId::Bank => "First Suburb Bank balance, loans, and live stock exchange.",
             PhoneAppId::TownWire => "Live local news, town stability, and multiplayer lobby.",
             PhoneAppId::OrgHQ => "Found and run organizations, rosters, parcels, and diplomacy.",
             PhoneAppId::FabNet => "Engineering blueprints, factories, robotics fleet, and patents.",
+            PhoneAppId::Crew => "Assign street dealers (20% cut), collect payouts, and track ambushes.",
             PhoneAppId::ShadowNet => "Sideloaded dark-web bounties, laundering, slicing, and auctions.",
             PhoneAppId::AppStore => "Download and sideload new apps onto your device.",
         }
@@ -93,6 +105,8 @@ impl PhoneAppId {
                 | PhoneAppId::Contacts
                 | PhoneAppId::Maps
                 | PhoneAppId::Notes
+                | PhoneAppId::Properties
+                | PhoneAppId::Recipes
                 | PhoneAppId::Bank
                 | PhoneAppId::TownWire
                 | PhoneAppId::AppStore
@@ -105,8 +119,10 @@ impl PhoneAppId {
             self,
             PhoneAppId::Bank
                 | PhoneAppId::TownWire
+                | PhoneAppId::Properties
                 | PhoneAppId::OrgHQ
                 | PhoneAppId::FabNet
+                | PhoneAppId::Crew
                 | PhoneAppId::ShadowNet
         )
     }
@@ -116,6 +132,7 @@ impl PhoneAppId {
         match self {
             PhoneAppId::OrgHQ => 0,
             PhoneAppId::FabNet => 200,
+            PhoneAppId::Crew => 300,
             PhoneAppId::ShadowNet => 400,
             _ => 0,
         }
@@ -145,6 +162,18 @@ pub struct PhoneDeal {
     pub completed: bool,
 }
 
+/// A Schedule 1-style assigned NPC street dealer / runner who sells goods autonomously.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct AssignedDealer {
+    pub actor_id: u64,
+    pub name: String,
+    pub cut_pct: f32,
+    pub pending_payout: i64,
+    pub total_sales: u32,
+    pub under_attack: bool,
+    pub last_pos: [f32; 2],
+}
+
 /// Persistent state of the player's diegetic Cellphone & Desktop OS profile.
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct PhoneState {
@@ -152,6 +181,7 @@ pub struct PhoneState {
     pub inbox: Vec<TextMessage>,
     pub active_deals: Vec<PhoneDeal>,
     pub next_deal_id: u64,
+    pub dealers: Vec<AssignedDealer>,
 }
 
 impl PhoneState {
@@ -169,6 +199,8 @@ impl PhoneState {
                 PhoneAppId::Contacts,
                 PhoneAppId::Maps,
                 PhoneAppId::Notes,
+                PhoneAppId::Properties,
+                PhoneAppId::Recipes,
                 PhoneAppId::Bank,
                 PhoneAppId::TownWire,
                 PhoneAppId::AppStore,
@@ -176,6 +208,7 @@ impl PhoneState {
             inbox: Vec::new(),
             active_deals: Vec::new(),
             next_deal_id: 1,
+            dealers: Vec::new(),
         };
         s.push_message(
             0,
@@ -185,9 +218,80 @@ impl PhoneState {
         s.push_message(
             0,
             "Topside Mobile",
-            "Welcome to Topside OS. Open App Store to install OrgHQ, FabNet, or sideload ShadowNet.",
+            "Welcome to Topside OS. Open App Store to install OrgHQ, FabNet, Crew & Dealers, or ShadowNet.",
         );
         s
+    }
+
+    /// Assign a living NPC as an autonomous street dealer (idempotent by `actor_id`).
+    pub fn assign_dealer(&mut self, actor_id: u64, name: impl Into<String>, cut_pct: f32, pos: [f32; 2]) -> bool {
+        if self.dealers.iter().any(|d| d.actor_id == actor_id) {
+            return false;
+        }
+        let name = name.into();
+        self.push_message(
+            0,
+            name.clone(),
+            format!("I'm on the streets for you now ({:.0}% cut). I'll text when cash is ready!", cut_pct * 100.0),
+        );
+        self.dealers.push(AssignedDealer {
+            actor_id,
+            name,
+            cut_pct: cut_pct.clamp(0.05, 0.50),
+            pending_payout: 0,
+            total_sales: 0,
+            under_attack: false,
+            last_pos: pos,
+        });
+        true
+    }
+
+    /// Record an autonomous dealer street sale (keeping `cut_pct`, banking net into `pending_payout`).
+    /// When `ambushed` is true, flags `under_attack` and texts an urgent rescue alert!
+    pub fn record_dealer_sale(
+        &mut self,
+        tick: u64,
+        actor_id: u64,
+        gross_revenue: i64,
+        ambushed: bool,
+        pos: [f32; 2],
+    ) -> i64 {
+        let Some(idx) = self.dealers.iter().position(|d| d.actor_id == actor_id) else {
+            return 0;
+        };
+        let cut = (gross_revenue as f32 * self.dealers[idx].cut_pct).round() as i64;
+        let net = (gross_revenue - cut).max(0);
+        self.dealers[idx].last_pos = pos;
+        self.dealers[idx].under_attack = ambushed;
+        let dname = self.dealers[idx].name.clone();
+        if ambushed {
+            self.push_message(
+                tick,
+                dname,
+                format!("HELP! Rival crew jumping me near [{:.0}, {:.0}] — need backup!", pos[0], pos[1]),
+            );
+            return 0;
+        }
+        self.dealers[idx].pending_payout += net;
+        self.dealers[idx].total_sales += 1;
+        let total = self.dealers[idx].pending_payout;
+        self.push_message(
+            tick,
+            dname,
+            format!("Moved a batch (+${net} net after cut). Holding ${total} for you in Crew app!"),
+        );
+        net
+    }
+
+    /// Collect all pending cash payouts from every assigned street dealer.
+    pub fn collect_all_dealer_payouts(&mut self) -> i64 {
+        let mut total = 0i64;
+        for d in &mut self.dealers {
+            total += d.pending_payout;
+            d.pending_payout = 0;
+            d.under_attack = false;
+        }
+        total
     }
 
     /// Post a new NPC text deal into the phone and deliver an incoming text message.
@@ -414,5 +518,30 @@ mod tests {
         assert_eq!(done.payout, 180);
         assert!(done.completed);
         assert!(phone.active_deals.is_empty());
+    }
+
+    #[test]
+    fn assigned_dealers_keep_cut_report_ambushes_and_collect() {
+        let mut phone = PhoneState::new_starter();
+        assert!(phone.is_installed(PhoneAppId::Properties));
+        assert!(phone.is_installed(PhoneAppId::Recipes));
+        assert!(!phone.is_installed(PhoneAppId::Crew));
+        assert!(phone.install(PhoneAppId::Crew));
+
+        assert!(phone.assign_dealer(77, "Benji", 0.20, [-20.0, 12.0]));
+        assert!(!phone.assign_dealer(77, "Benji", 0.20, [-20.0, 12.0]));
+        let net = phone.record_dealer_sale(200, 77, 250, false, [-22.0, 14.0]);
+        assert_eq!(net, 200);
+        assert_eq!(phone.dealers[0].total_sales, 1);
+
+        let amb = phone.record_dealer_sale(260, 77, 250, true, [-24.0, 14.0]);
+        assert_eq!(amb, 0);
+        assert!(phone.dealers[0].under_attack);
+        assert!(phone.inbox.last().unwrap().body.contains("HELP!"));
+
+        let collected = phone.collect_all_dealer_payouts();
+        assert_eq!(collected, 200);
+        assert_eq!(phone.dealers[0].pending_payout, 0);
+        assert!(!phone.dealers[0].under_attack);
     }
 }
