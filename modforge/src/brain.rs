@@ -498,6 +498,25 @@ fn need_target(p: &Perception) -> Option<Target> {
         .into_iter()
         .take_while(|(_, value)| *value < NEED_LINE)
         .find_map(|(need, _)| {
+            // Anyone who has a home sleeps at their OWN home instead of dogpiling
+            // a single public Rest monument across town. If their memory has a
+            // restable place near `home`, use its key; otherwise head directly to `home`.
+            if need == Need::Rest
+                && let Some(home) = p.home
+            {
+                let home_key = p
+                    .memory
+                    .good_for(need, p.worth)
+                    .filter(|(k, _)| k.position.distance(home) <= 12.0)
+                    .map(|(k, _)| k.key)
+                    .next()
+                    .unwrap_or(0);
+                return Some(Target::Thing {
+                    key: home_key,
+                    at: home,
+                    need: Some(Need::Rest),
+                });
+            }
             let (known, _) = p
                 .memory
                 .good_for(need, p.worth)
