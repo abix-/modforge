@@ -47,13 +47,15 @@ pub enum PhoneAppId {
     Bunker,
     Show,
     Challenges,
+    Civic,
+    Wilds,
     ShadowNet,
     AppStore,
 }
 
 impl PhoneAppId {
     /// All apps in home-screen grid order (excluding `Home` itself).
-    pub const ALL_APPS: [PhoneAppId; 26] = [
+    pub const ALL_APPS: [PhoneAppId; 28] = [
         PhoneAppId::Messages,
         PhoneAppId::Contacts,
         PhoneAppId::Maps,
@@ -70,6 +72,8 @@ impl PhoneAppId {
         PhoneAppId::Bunker,
         PhoneAppId::Show,
         PhoneAppId::Challenges,
+        PhoneAppId::Civic,
+        PhoneAppId::Wilds,
         PhoneAppId::Bounties,
         PhoneAppId::OrgHQ,
         PhoneAppId::FabNet,
@@ -106,6 +110,8 @@ impl PhoneAppId {
             PhoneAppId::Bunker => "Bunker & Base",
             PhoneAppId::Show => "Truman TV",
             PhoneAppId::Challenges => "Challenges",
+            PhoneAppId::Civic => "City Hall",
+            PhoneAppId::Wilds => "Wilds & Harvest",
             PhoneAppId::OrgHQ => "OrgHQ",
             PhoneAppId::FabNet => "FabNet & Bots",
             PhoneAppId::Crew => "Crew & Dealers",
@@ -139,6 +145,8 @@ impl PhoneAppId {
             PhoneAppId::Bunker => "Excavate bunker wings/deep floors, toggle EMP shields, and check Rested Comfort.",
             PhoneAppId::Show => "Local cable guide and live broadcast producer feed (epistemically gated).",
             PhoneAppId::Challenges => "Endless-tier street challenges that auto-pay cash bonuses as you play.",
+            PhoneAppId::Civic => "Mayor campaign approval, town tax rate, and active municipal ordinances.",
+            PhoneAppId::Wilds => "Fishing trophies, farm harvests, foundry smelts, poker P&L, and salvage chains.",
             PhoneAppId::OrgHQ => "Found and run organizations, rosters, parcels, and diplomacy.",
             PhoneAppId::FabNet => "Engineering blueprints, factories, robotics fleet, and patents.",
             PhoneAppId::Crew => "Assign street dealers (20% cut), collect payouts, and track ambushes.",
@@ -169,6 +177,8 @@ impl PhoneAppId {
                 | PhoneAppId::Bunker
                 | PhoneAppId::Show
                 | PhoneAppId::Challenges
+                | PhoneAppId::Civic
+                | PhoneAppId::Wilds
                 | PhoneAppId::AppStore
         )
     }
@@ -328,6 +338,43 @@ pub struct StreetChallenge {
     pub tier: u32,
 }
 
+/// Town governance, mayor campaign approval, and active municipal ordinance.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CivicState {
+    pub mayor_name: String,
+    pub town_approval: i32,
+    pub tax_rate_pct: u8,
+    pub curfew_active: bool,
+    pub active_ordinance: String,
+    pub player_is_mayor: bool,
+}
+
+impl Default for CivicState {
+    fn default() -> Self {
+        Self {
+            mayor_name: "Mayor Vance".to_string(),
+            town_approval: 35,
+            tax_rate_pct: 5,
+            curfew_active: false,
+            active_ordinance: "Open Markets".to_string(),
+            player_is_mayor: false,
+        }
+    }
+}
+
+/// Lifetime wilderness, foundry, civic response, and tavern gaming stats.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct WildsRecord {
+    pub fish_caught: u32,
+    pub biggest_fish_lb: f32,
+    pub crops_harvested: u32,
+    pub ingots_smelted: u32,
+    pub fires_extinguished: u32,
+    pub poker_net_cash: i64,
+    pub pizza_deliveries: u32,
+    pub salvage_chain: u32,
+}
+
 /// Persistent state of the player's diegetic Cellphone & Desktop OS profile.
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct PhoneState {
@@ -369,6 +416,10 @@ pub struct PhoneState {
     pub challenges: Vec<StreetChallenge>,
     #[serde(default)]
     pub challenges_completed: u32,
+    #[serde(default)]
+    pub civic: CivicState,
+    #[serde(default)]
+    pub wilds: WildsRecord,
 }
 
 impl PhoneState {
@@ -398,6 +449,8 @@ impl PhoneState {
                 PhoneAppId::Bunker,
                 PhoneAppId::Show,
                 PhoneAppId::Challenges,
+                PhoneAppId::Civic,
+                PhoneAppId::Wilds,
                 PhoneAppId::AppStore,
             ],
             inbox: Vec::new(),
@@ -430,6 +483,8 @@ impl PhoneState {
                 StreetChallenge { id: 4, title: "Town Hustler".into(), kind: "hustle".into(), progress: 0, target: 3, reward_cash: 350, tier: 1 },
             ],
             challenges_completed: 0,
+            civic: CivicState::default(),
+            wilds: WildsRecord::default(),
         };
         s.push_message(
             0,
@@ -1000,6 +1055,62 @@ impl PhoneState {
         }
         !app.requires_network() || mode == DeviceMode::DesktopWorkstation || signal > 0
     }
+
+    /// Raise town approval toward winning the mayoral election (>= 75%).
+    /// Returns `true` on the exact call that elects the player as Mayor.
+    pub fn campaign_rally(&mut self, gain: i32) -> bool {
+        self.civic.town_approval = (self.civic.town_approval + gain).clamp(0, 100);
+        if self.civic.town_approval >= 75 && !self.civic.player_is_mayor {
+            self.civic.player_is_mayor = true;
+            self.civic.mayor_name = "You (Mayor)".to_string();
+            true
+        } else {
+            false
+        }
+    }
+
+    /// Enact an active municipal ordinance and update curfew and tax rate.
+    pub fn enact_ordinance(&mut self, name: &str, curfew: bool, tax_pct: u8) {
+        self.civic.active_ordinance = name.to_string();
+        self.civic.curfew_active = curfew;
+        self.civic.tax_rate_pct = tax_pct.min(20);
+    }
+
+    /// Record a caught fish weight in pounds; returns `true` if it sets a new personal best.
+    pub fn record_fish(&mut self, weight_lb: f32) -> bool {
+        self.wilds.fish_caught += 1;
+        if weight_lb > self.wilds.biggest_fish_lb {
+            self.wilds.biggest_fish_lb = weight_lb;
+            true
+        } else {
+            false
+        }
+    }
+
+    pub fn record_harvest(&mut self, qty: u32) {
+        self.wilds.crops_harvested += qty;
+    }
+
+    pub fn record_smelt(&mut self, qty: u32) {
+        self.wilds.ingots_smelted += qty;
+    }
+
+    pub fn record_fire_response(&mut self) {
+        self.wilds.fires_extinguished += 1;
+    }
+
+    pub fn record_poker_hand(&mut self, delta: i64) {
+        self.wilds.poker_net_cash += delta;
+    }
+
+    pub fn record_pizza_delivery(&mut self) {
+        self.wilds.pizza_deliveries += 1;
+    }
+
+    pub fn record_salvage_hit(&mut self) -> u32 {
+        self.wilds.salvage_chain += 1;
+        self.wilds.salvage_chain
+    }
 }
 
 #[cfg(test)]
@@ -1255,5 +1366,49 @@ mod tests {
         assert_eq!(race.tier, 2);
         assert_eq!(race.target, 2);
         assert_eq!(race.reward_cash, 650);
+    }
+
+    #[test]
+    fn civic_campaign_election_and_ordinances_work() {
+        let mut phone = PhoneState::new_starter();
+        assert!(phone.is_installed(PhoneAppId::Civic));
+        assert!(!phone.civic.player_is_mayor);
+        assert_eq!(phone.civic.town_approval, 35);
+        assert!(!phone.campaign_rally(20));
+        assert_eq!(phone.civic.town_approval, 55);
+        assert!(phone.campaign_rally(25));
+        assert!(phone.civic.player_is_mayor);
+        assert_eq!(phone.civic.mayor_name, "You (Mayor)");
+        assert!(!phone.campaign_rally(10));
+
+        phone.enact_ordinance("Bounty Surge", false, 8);
+        assert_eq!(phone.civic.active_ordinance, "Bounty Surge");
+        assert!(!phone.civic.curfew_active);
+        assert_eq!(phone.civic.tax_rate_pct, 8);
+    }
+
+    #[test]
+    fn wilds_fishing_harvest_smelt_and_poker_work() {
+        let mut phone = PhoneState::new_starter();
+        assert!(phone.is_installed(PhoneAppId::Wilds));
+        assert!(phone.record_fish(12.5));
+        assert!(!phone.record_fish(9.0));
+        assert!(phone.record_fish(18.2));
+        assert_eq!(phone.wilds.fish_caught, 3);
+        assert!((phone.wilds.biggest_fish_lb - 18.2).abs() < 1e-3);
+
+        phone.record_harvest(3);
+        phone.record_smelt(2);
+        phone.record_fire_response();
+        phone.record_poker_hand(260);
+        phone.record_poker_hand(-100);
+        phone.record_pizza_delivery();
+        assert_eq!(phone.record_salvage_hit(), 1);
+        assert_eq!(phone.record_salvage_hit(), 2);
+        assert_eq!(phone.wilds.crops_harvested, 3);
+        assert_eq!(phone.wilds.ingots_smelted, 2);
+        assert_eq!(phone.wilds.fires_extinguished, 1);
+        assert_eq!(phone.wilds.poker_net_cash, 160);
+        assert_eq!(phone.wilds.pizza_deliveries, 1);
     }
 }
