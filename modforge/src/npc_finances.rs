@@ -157,6 +157,31 @@ impl NpcFinanceLedger {
         true
     }
 
+    /// NPC Life 1: Pay real workplace shift wages when an NPC physically works at their job.
+    pub fn pay_workplace_shift(&mut self, actor_id: u64, wage: i64) -> i64 {
+        let Some(acc) = self.accounts.get_mut(&actor_id) else {
+            return 0;
+        };
+        let pay = wage.max(1);
+        acc.cash += pay;
+        acc.last_choice = FinanceChoice::WorkAndPay;
+        pay
+    }
+
+    /// NPC Life 1: Buy groceries / water in person at a shop or pay home utility resupply.
+    pub fn buy_groceries_in_person(&mut self, actor_id: u64, cost: i64) -> bool {
+        let Some(acc) = self.accounts.get_mut(&actor_id) else {
+            return false;
+        };
+        let c = cost.max(0);
+        if acc.cash >= c {
+            acc.cash -= c;
+            return true;
+        }
+        // Housed residents with running home water/kitchen utilities can still drink tap water.
+        acc.deed_id.is_some()
+    }
+
     /// Run one full day of autonomous NPC finances:
     /// earn wages (or stay home slacking), pay rent/mortgage/utility/TV/food/water/pleasure,
     /// take loans when short, compound interest, and repossess possessions or
@@ -497,10 +522,93 @@ pub fn generate_contracts_from_world(
     out
 }
 
+/// NPC Life 2: Autonomous persona-driven career & ambition actions any living NPC
+/// can pursue symmetrically with the player based on their 8-axis `Personality`,
+/// cash reserves, and organization membership.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum NpcCareerAction {
+    WorkShift,
+    ShopGroceries,
+    FoundOrg,
+    RecruitNeighbor,
+    ResearchPrototype,
+    SliceTerminal,
+    TradeStock,
+    CampaignMayor,
+    HuntBounty,
+    StreetCrime,
+}
+
+/// Pure DRY 8-axis persona career selector: ANY NPC can choose ANY career action
+/// based on their continuous personality traits, cash, and org membership.
+#[allow(clippy::too_many_arguments)]
+pub fn choose_persona_career(
+    courage: f32,
+    diligence: f32,
+    vitality: f32,
+    power: f32,
+    agility: f32,
+    precision: f32,
+    ferocity: f32,
+    fear: f32,
+    cash: i64,
+    has_org: bool,
+    seed: u64,
+) -> NpcCareerAction {
+    if cash < 25 && (ferocity > 0.25 || fear > 0.35) {
+        return NpcCareerAction::StreetCrime;
+    }
+    if cash >= 600 && !has_org && (power + courage) > 0.75 {
+        return NpcCareerAction::FoundOrg;
+    }
+    let jitter = ((seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) >> 48) as f32 / 65535.0) * 0.22;
+    let scores = [
+        (NpcCareerAction::ResearchPrototype, diligence * 0.8 + precision * 0.9 + jitter),
+        (
+            NpcCareerAction::RecruitNeighbor,
+            if has_org { power * 0.8 + courage * 0.6 + 0.35 } else { -1.0 },
+        ),
+        (NpcCareerAction::SliceTerminal, agility * 0.7 + precision * 0.8 + fear * 0.4),
+        (
+            NpcCareerAction::TradeStock,
+            if cash >= 200 { diligence * 0.7 + power * 0.5 + 0.25 } else { -1.0 },
+        ),
+        (NpcCareerAction::CampaignMayor, power * 0.85 + courage * 0.55 - ferocity * 0.4),
+        (NpcCareerAction::HuntBounty, ferocity * 0.75 + courage * 0.75 + vitality * 0.3),
+        (NpcCareerAction::WorkShift, diligence * 0.65 + vitality * 0.35 + 0.15),
+    ];
+    scores
+        .into_iter()
+        .max_by(|a, b| a.1.total_cmp(&b.1))
+        .map_or(NpcCareerAction::WorkShift, |(act, _)| act)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::property::{ParcelBounds, PropertyKind};
+
+    #[test]
+    fn persona_career_selection_and_shift_groceries_are_dry() {
+        assert_eq!(
+            choose_persona_career(0.1, 0.0, 0.0, 0.0, 0.0, 0.0, 0.8, 0.6, 10, false, 1),
+            NpcCareerAction::StreetCrime
+        );
+        assert_eq!(
+            choose_persona_career(0.8, 0.2, 0.1, 0.9, 0.0, 0.0, 0.0, 0.0, 900, false, 2),
+            NpcCareerAction::FoundOrg
+        );
+        assert_eq!(
+            choose_persona_career(0.0, 0.95, 0.0, 0.0, 0.0, 0.95, -0.3, 0.0, 150, false, 3),
+            NpcCareerAction::ResearchPrototype
+        );
+        let mut fin = NpcFinanceLedger::default();
+        fin.enroll(7, "Bank", None, 20, 40, 0.8, vec![]);
+        assert_eq!(fin.pay_workplace_shift(7, 15), 15);
+        assert_eq!(fin.accounts[&7].cash, 35);
+        assert!(fin.buy_groceries_in_person(7, 6));
+        assert_eq!(fin.accounts[&7].cash, 29);
+    }
 
     #[test]
     fn generative_shops_and_contracts_derive_from_live_world_state() {
