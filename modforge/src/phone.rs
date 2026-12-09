@@ -257,6 +257,16 @@ pub struct ActiveJobShift {
     pub shifts_completed: u32,
 }
 
+/// Persistent lifetime combat & gunplay stats shown in the Combat & Skills phone app.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CombatRecord {
+    pub kos: u32,
+    pub parries: u32,
+    pub guard_breaks: u32,
+    pub active_reloads: u32,
+    pub best_style: String,
+}
+
 /// Persistent state of the player's diegetic Cellphone & Desktop OS profile.
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct PhoneState {
@@ -272,6 +282,8 @@ pub struct PhoneState {
     pub active_job: Option<ActiveJobShift>,
     #[serde(default)]
     pub tuned_freq_mhz: u32,
+    #[serde(default)]
+    pub combat_record: CombatRecord,
 }
 
 impl PhoneState {
@@ -308,6 +320,7 @@ impl PhoneState {
             pending_freight: Vec::new(),
             active_job: None,
             tuned_freq_mhz: 462,
+            combat_record: CombatRecord::default(),
         };
         s.push_message(
             0,
@@ -551,6 +564,26 @@ impl PhoneState {
     /// Tune the Comlink & Scanner app to a target MHz frequency.
     pub fn tune_radio(&mut self, freq_mhz: u32) {
         self.tuned_freq_mhz = freq_mhz;
+    }
+
+    /// Record a combat KO / elimination in lifetime stats.
+    pub fn record_ko(&mut self) {
+        self.combat_record.kos = self.combat_record.kos.saturating_add(1);
+    }
+
+    /// Record a timed Perfect Parry in lifetime stats.
+    pub fn record_parry(&mut self) {
+        self.combat_record.parries = self.combat_record.parries.saturating_add(1);
+    }
+
+    /// Record a Heavy Finisher / Power Strike Guard Break in lifetime stats.
+    pub fn record_guard_break(&mut self) {
+        self.combat_record.guard_breaks = self.combat_record.guard_breaks.saturating_add(1);
+    }
+
+    /// Record a Gears-style Active Reload in lifetime stats.
+    pub fn record_active_reload(&mut self) {
+        self.combat_record.active_reloads = self.combat_record.active_reloads.saturating_add(1);
     }
 
     /// Drain all pending freight crate orders to materialize as real 3D `Container`s.
@@ -863,5 +896,19 @@ mod tests {
 
         phone.tune_radio(777);
         assert_eq!(phone.tuned_freq_mhz, 777);
+    }
+
+    #[test]
+    fn combat_record_tracks_kos_parries_breaks_and_reloads() {
+        let mut phone = PhoneState::new_starter();
+        phone.record_ko();
+        phone.record_ko();
+        phone.record_parry();
+        phone.record_guard_break();
+        phone.record_active_reload();
+        assert_eq!(phone.combat_record.kos, 2);
+        assert_eq!(phone.combat_record.parries, 1);
+        assert_eq!(phone.combat_record.guard_breaks, 1);
+        assert_eq!(phone.combat_record.active_reloads, 1);
     }
 }
