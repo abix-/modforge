@@ -35,13 +35,16 @@ pub enum PhoneAppId {
     FabNet,
     Crew,
     Drops,
+    Delivery,
+    Bounties,
+    Vehicles,
     ShadowNet,
     AppStore,
 }
 
 impl PhoneAppId {
     /// All apps in home-screen grid order (excluding `Home` itself).
-    pub const ALL_APPS: [PhoneAppId; 14] = [
+    pub const ALL_APPS: [PhoneAppId; 17] = [
         PhoneAppId::Messages,
         PhoneAppId::Contacts,
         PhoneAppId::Maps,
@@ -50,6 +53,9 @@ impl PhoneAppId {
         PhoneAppId::Recipes,
         PhoneAppId::Bank,
         PhoneAppId::TownWire,
+        PhoneAppId::Delivery,
+        PhoneAppId::Vehicles,
+        PhoneAppId::Bounties,
         PhoneAppId::OrgHQ,
         PhoneAppId::FabNet,
         PhoneAppId::Crew,
@@ -70,6 +76,9 @@ impl PhoneAppId {
             PhoneAppId::Recipes => "Recipes & Lab",
             PhoneAppId::Bank => "Bank & Stocks",
             PhoneAppId::TownWire => "Town Wire",
+            PhoneAppId::Delivery => "Freight & Supply",
+            PhoneAppId::Bounties => "Bounties",
+            PhoneAppId::Vehicles => "Garage & Fleet",
             PhoneAppId::OrgHQ => "OrgHQ",
             PhoneAppId::FabNet => "FabNet & Bots",
             PhoneAppId::Crew => "Crew & Dealers",
@@ -91,6 +100,9 @@ impl PhoneAppId {
             PhoneAppId::Recipes => "Discovered Bio-Alchemy compounds and engineered prototypes.",
             PhoneAppId::Bank => "First Suburb Bank balance, loans, and live stock exchange.",
             PhoneAppId::TownWire => "Live local news, town stability, and multiplayer lobby.",
+            PhoneAppId::Delivery => "Order physical supply crates dropped onto your Bunker Loading Pad.",
+            PhoneAppId::Bounties => "Track live town fugitives on the map for 2x Live Capture rewards.",
+            PhoneAppId::Vehicles => "Manage parked vehicles, smuggler compartments, and towing.",
             PhoneAppId::OrgHQ => "Found and run organizations, rosters, parcels, and diplomacy.",
             PhoneAppId::FabNet => "Engineering blueprints, factories, robotics fleet, and patents.",
             PhoneAppId::Crew => "Assign street dealers (20% cut), collect payouts, and track ambushes.",
@@ -113,6 +125,8 @@ impl PhoneAppId {
                 | PhoneAppId::Recipes
                 | PhoneAppId::Bank
                 | PhoneAppId::TownWire
+                | PhoneAppId::Delivery
+                | PhoneAppId::Vehicles
                 | PhoneAppId::AppStore
         )
     }
@@ -123,6 +137,8 @@ impl PhoneAppId {
             self,
             PhoneAppId::Bank
                 | PhoneAppId::TownWire
+                | PhoneAppId::Delivery
+                | PhoneAppId::Bounties
                 | PhoneAppId::Properties
                 | PhoneAppId::OrgHQ
                 | PhoneAppId::FabNet
@@ -136,6 +152,7 @@ impl PhoneAppId {
     pub const fn install_cost(self) -> i64 {
         match self {
             PhoneAppId::OrgHQ => 0,
+            PhoneAppId::Bounties => 150,
             PhoneAppId::FabNet => 200,
             PhoneAppId::Drops => 250,
             PhoneAppId::Crew => 300,
@@ -202,6 +219,15 @@ pub struct DeadDropOrder {
     pub completed: bool,
 }
 
+/// A Freight & Supply crate order queued for physical 3D drop onto the Bunker Loading Pad.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FreightOrder {
+    pub id: u64,
+    pub crate_kind: String,
+    pub cost: i64,
+    pub delivered: bool,
+}
+
 /// Persistent state of the player's diegetic Cellphone & Desktop OS profile.
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct PhoneState {
@@ -212,6 +238,7 @@ pub struct PhoneState {
     pub dealers: Vec<AssignedDealer>,
     pub customers: Vec<CustomerProfile>,
     pub dead_drops: Vec<DeadDropOrder>,
+    pub pending_freight: Vec<FreightOrder>,
 }
 
 impl PhoneState {
@@ -233,6 +260,8 @@ impl PhoneState {
                 PhoneAppId::Recipes,
                 PhoneAppId::Bank,
                 PhoneAppId::TownWire,
+                PhoneAppId::Delivery,
+                PhoneAppId::Vehicles,
                 PhoneAppId::AppStore,
             ],
             inbox: Vec::new(),
@@ -241,6 +270,7 @@ impl PhoneState {
             dealers: Vec::new(),
             customers: Vec::new(),
             dead_drops: Vec::new(),
+            pending_freight: Vec::new(),
         };
         s.push_message(
             0,
@@ -430,6 +460,30 @@ impl PhoneState {
             format!("Picked up the drop at {} — wired ${}!", order.locker_name, order.payout),
         );
         Some(order)
+    }
+
+    /// Queue a physical 3D supply crate order for delivery to the Bunker Loading Pad.
+    pub fn order_freight(&mut self, tick: u64, crate_kind: impl Into<String>, cost: i64) -> u64 {
+        let crate_kind = crate_kind.into();
+        let id = self.next_deal_id.max(1);
+        self.next_deal_id = id + 1;
+        self.push_message(
+            tick,
+            "Topside Freight",
+            format!("Order #{id} confirmed: {crate_kind} (${cost}) dropping onto your Bunker Loading Pad [8, -4]!"),
+        );
+        self.pending_freight.push(FreightOrder {
+            id,
+            crate_kind,
+            cost,
+            delivered: false,
+        });
+        id
+    }
+
+    /// Drain all pending freight crate orders to materialize as real 3D `Container`s.
+    pub fn take_pending_freight(&mut self) -> Vec<FreightOrder> {
+        std::mem::take(&mut self.pending_freight)
     }
 
     /// Post a new NPC text deal into the phone and deliver an incoming text message.
@@ -701,5 +755,21 @@ mod tests {
         let done = phone.complete_dead_drop(dd).expect("dead drop completes");
         assert_eq!(done.payout, 340);
         assert!(phone.dead_drops.is_empty());
+    }
+
+    #[test]
+    fn freight_delivery_and_new_starter_apps_work() {
+        let mut phone = PhoneState::new_starter();
+        assert!(phone.is_installed(PhoneAppId::Delivery));
+        assert!(phone.is_installed(PhoneAppId::Vehicles));
+        assert!(!phone.is_installed(PhoneAppId::Bounties));
+        assert!(phone.install(PhoneAppId::Bounties));
+
+        let oid = phone.order_freight(500, "Scrap Crate", 120);
+        assert_eq!(oid, 1);
+        let orders = phone.take_pending_freight();
+        assert_eq!(orders.len(), 1);
+        assert_eq!(orders[0].crate_kind, "Scrap Crate");
+        assert!(phone.take_pending_freight().is_empty());
     }
 }
