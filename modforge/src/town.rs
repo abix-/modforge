@@ -948,4 +948,95 @@ impl Town {
         lots.chain(streets)
             .fold((Vec2::splat(f32::MAX), Vec2::splat(f32::MIN)), |(lo, hi), p| (lo.min(p), hi.max(p)))
     }
+
+    /// Town Neighborhoods 1: Classify any world coordinate into its logical town district.
+    pub fn zone_of(&self, p: Vec2) -> TownZone {
+        if p.distance(Vec2::new(-26.0, 16.0)) <= 22.0 {
+            TownZone::ParkSquare
+        } else if p.y.abs() <= 24.0 && p.x.abs() <= 75.0 {
+            TownZone::Downtown
+        } else if p.x.abs() > 85.0 && p.y > 20.0 {
+            TownZone::Industrial
+        } else if self.covers(p) {
+            TownZone::Suburbs
+        } else {
+            TownZone::Outskirts
+        }
+    }
+}
+
+/// Town Neighborhoods 1: Distinct zoned districts of a living town.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum TownZone {
+    Downtown,
+    Suburbs,
+    Industrial,
+    ParkSquare,
+    Outskirts,
+}
+
+/// Town Infrastructure 1: Live town power & water utility grid state (sabotageable & repairable).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct TownUtilityGrid {
+    pub power_online: bool,
+    pub water_online: bool,
+    pub blackout_ticks: u64,
+    pub water_outage_ticks: u64,
+}
+
+impl Default for TownUtilityGrid {
+    fn default() -> Self {
+        Self {
+            power_online: true,
+            water_online: true,
+            blackout_ticks: 0,
+            water_outage_ticks: 0,
+        }
+    }
+}
+
+impl TownUtilityGrid {
+    pub fn sabotage_power(&mut self) {
+        self.power_online = false;
+    }
+    pub fn repair_power(&mut self) {
+        self.power_online = true;
+    }
+    pub fn sabotage_water(&mut self) {
+        self.water_online = false;
+    }
+    pub fn repair_water(&mut self) {
+        self.water_online = true;
+    }
+    pub fn step_tick(&mut self) {
+        if !self.power_online {
+            self.blackout_ticks += 1;
+        }
+        if !self.water_online {
+            self.water_outage_ticks += 1;
+        }
+    }
+}
+
+#[cfg(test)]
+mod town_zone_tests {
+    use super::*;
+
+    #[test]
+    fn utility_grid_sabotage_and_repair_track_outages() {
+        let mut grid = TownUtilityGrid::default();
+        assert!(grid.power_online && grid.water_online);
+        grid.sabotage_power();
+        grid.step_tick();
+        grid.step_tick();
+        assert!(!grid.power_online);
+        assert_eq!(grid.blackout_ticks, 2);
+        grid.repair_power();
+        assert!(grid.power_online);
+        grid.sabotage_water();
+        grid.step_tick();
+        assert_eq!(grid.water_outage_ticks, 1);
+        grid.repair_water();
+        assert!(grid.water_online);
+    }
 }
