@@ -49,13 +49,15 @@ pub enum PhoneAppId {
     Challenges,
     Civic,
     Wilds,
+    Arena,
+    Legacy,
     ShadowNet,
     AppStore,
 }
 
 impl PhoneAppId {
     /// All apps in home-screen grid order (excluding `Home` itself).
-    pub const ALL_APPS: [PhoneAppId; 28] = [
+    pub const ALL_APPS: [PhoneAppId; 30] = [
         PhoneAppId::Messages,
         PhoneAppId::Contacts,
         PhoneAppId::Maps,
@@ -74,6 +76,8 @@ impl PhoneAppId {
         PhoneAppId::Challenges,
         PhoneAppId::Civic,
         PhoneAppId::Wilds,
+        PhoneAppId::Arena,
+        PhoneAppId::Legacy,
         PhoneAppId::Bounties,
         PhoneAppId::OrgHQ,
         PhoneAppId::FabNet,
@@ -112,6 +116,8 @@ impl PhoneAppId {
             PhoneAppId::Challenges => "Challenges",
             PhoneAppId::Civic => "City Hall",
             PhoneAppId::Wilds => "Wilds & Harvest",
+            PhoneAppId::Arena => "Fight Club & Pets",
+            PhoneAppId::Legacy => "Hall of Fame",
             PhoneAppId::OrgHQ => "OrgHQ",
             PhoneAppId::FabNet => "FabNet & Bots",
             PhoneAppId::Crew => "Crew & Dealers",
@@ -147,6 +153,8 @@ impl PhoneAppId {
             PhoneAppId::Challenges => "Endless-tier street challenges that auto-pay cash bonuses as you play.",
             PhoneAppId::Civic => "Mayor campaign approval, town tax rate, and active municipal ordinances.",
             PhoneAppId::Wilds => "Fishing trophies, farm harvests, foundry smelts, poker P&L, and salvage chains.",
+            PhoneAppId::Arena => "Underground Fight Club championship ladder and loyal town companion pet.",
+            PhoneAppId::Legacy => "Lifetime citizen rank, unlocked mastery titles, and witnessed world events.",
             PhoneAppId::OrgHQ => "Found and run organizations, rosters, parcels, and diplomacy.",
             PhoneAppId::FabNet => "Engineering blueprints, factories, robotics fleet, and patents.",
             PhoneAppId::Crew => "Assign street dealers (20% cut), collect payouts, and track ambushes.",
@@ -179,6 +187,8 @@ impl PhoneAppId {
                 | PhoneAppId::Challenges
                 | PhoneAppId::Civic
                 | PhoneAppId::Wilds
+                | PhoneAppId::Arena
+                | PhoneAppId::Legacy
                 | PhoneAppId::AppStore
         )
     }
@@ -375,6 +385,40 @@ pub struct WildsRecord {
     pub salvage_chain: u32,
 }
 
+/// Underground Fight Club championship ladder and loyal companion pet state.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ArenaPetState {
+    pub arena_rank: u32,
+    pub arena_wins: u32,
+    pub arena_streak: u32,
+    pub arena_earnings: i64,
+    pub pet_name: Option<String>,
+    pub pet_species: String,
+    pub pet_bond: u8,
+}
+
+impl Default for ArenaPetState {
+    fn default() -> Self {
+        Self {
+            arena_rank: 10,
+            arena_wins: 0,
+            arena_streak: 0,
+            arena_earnings: 0,
+            pet_name: None,
+            pet_species: String::new(),
+            pet_bond: 0,
+        }
+    }
+}
+
+/// Cross-system lifetime titles, witnessed emergent events, and citizen legacy rank.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LegacyRecord {
+    pub titles: Vec<String>,
+    pub director_events_seen: u32,
+    pub recent_events: Vec<String>,
+}
+
 /// Persistent state of the player's diegetic Cellphone & Desktop OS profile.
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct PhoneState {
@@ -420,6 +464,10 @@ pub struct PhoneState {
     pub civic: CivicState,
     #[serde(default)]
     pub wilds: WildsRecord,
+    #[serde(default)]
+    pub arena: ArenaPetState,
+    #[serde(default)]
+    pub legacy: LegacyRecord,
 }
 
 impl PhoneState {
@@ -451,6 +499,8 @@ impl PhoneState {
                 PhoneAppId::Challenges,
                 PhoneAppId::Civic,
                 PhoneAppId::Wilds,
+                PhoneAppId::Arena,
+                PhoneAppId::Legacy,
                 PhoneAppId::AppStore,
             ],
             inbox: Vec::new(),
@@ -485,6 +535,8 @@ impl PhoneState {
             challenges_completed: 0,
             civic: CivicState::default(),
             wilds: WildsRecord::default(),
+            arena: ArenaPetState::default(),
+            legacy: LegacyRecord::default(),
         };
         s.push_message(
             0,
@@ -1111,6 +1163,69 @@ impl PhoneState {
         self.wilds.salvage_chain += 1;
         self.wilds.salvage_chain
     }
+
+    /// Record a Fight Club championship bout victory and climb toward Rank #1.
+    pub fn record_arena_win(&mut self, purse: i64) -> u32 {
+        self.arena.arena_wins += 1;
+        self.arena.arena_streak += 1;
+        self.arena.arena_earnings += purse;
+        self.arena.arena_rank = self.arena.arena_rank.saturating_sub(1).max(1);
+        if self.arena.arena_rank == 1 {
+            let _ = self.unlock_title("Fight Club Champion");
+        }
+        self.arena.arena_rank
+    }
+
+    /// Adopt a loyal town companion pet.
+    pub fn adopt_pet(&mut self, name: &str, species: &str) {
+        self.arena.pet_name = Some(name.to_string());
+        self.arena.pet_species = species.to_string();
+        self.arena.pet_bond = self.arena.pet_bond.max(1);
+    }
+
+    /// Increase companion pet bond up to Lv. 10.
+    pub fn bond_pet(&mut self) -> u8 {
+        if self.arena.pet_name.is_some() {
+            self.arena.pet_bond = (self.arena.pet_bond + 1).min(10);
+        }
+        self.arena.pet_bond
+    }
+
+    /// Unlock a lifetime Hall of Fame title (idempotent).
+    pub fn unlock_title(&mut self, title: &str) -> bool {
+        if self.legacy.titles.iter().any(|t| t == title) {
+            return false;
+        }
+        self.legacy.titles.push(title.to_string());
+        true
+    }
+
+    /// Log a witnessed emergent Replayability Director world event (keeps last 6).
+    pub fn record_director_event(&mut self, headline: &str) {
+        self.legacy.director_events_seen += 1;
+        self.legacy.recent_events.push(headline.to_string());
+        if self.legacy.recent_events.len() > 6 {
+            let excess = self.legacy.recent_events.len() - 6;
+            self.legacy.recent_events.drain(0..excess);
+        }
+    }
+
+    /// Overall cross-system Citizen Rank displayed in the Hall of Fame app.
+    pub fn citizen_rank(&self, net_worth: i64, storms_survived: u32) -> &'static str {
+        if storms_survived >= 3 && net_worth >= 50_000 {
+            "Truman Breaker"
+        } else if self.civic.player_is_mayor {
+            "Mayor of Topside"
+        } else if net_worth >= 40_000 || self.heist.completed_heists >= 2 {
+            "Underworld Kingpin"
+        } else if net_worth >= 20_000 {
+            "Town Tycoon"
+        } else if self.arena.arena_wins >= 3 || self.challenges_completed >= 2 {
+            "Street Legend"
+        } else {
+            "Newcomer"
+        }
+    }
 }
 
 #[cfg(test)]
@@ -1410,5 +1525,40 @@ mod tests {
         assert_eq!(phone.wilds.fires_extinguished, 1);
         assert_eq!(phone.wilds.poker_net_cash, 160);
         assert_eq!(phone.wilds.pizza_deliveries, 1);
+    }
+
+    #[test]
+    fn arena_ladder_and_pet_bond_work() {
+        let mut phone = PhoneState::new_starter();
+        assert!(phone.is_installed(PhoneAppId::Arena));
+        assert_eq!(phone.arena.arena_rank, 10);
+        for _ in 0..9 {
+            phone.record_arena_win(300);
+        }
+        assert_eq!(phone.arena.arena_rank, 1);
+        assert_eq!(phone.arena.arena_wins, 9);
+        assert_eq!(phone.arena.arena_earnings, 2_700);
+        assert!(phone.legacy.titles.iter().any(|t| t == "Fight Club Champion"));
+
+        phone.adopt_pet("Rex", "Town Hound");
+        assert_eq!(phone.arena.pet_name.as_deref(), Some("Rex"));
+        assert_eq!(phone.arena.pet_bond, 1);
+        assert_eq!(phone.bond_pet(), 2);
+    }
+
+    #[test]
+    fn legacy_titles_events_and_rank_work() {
+        let mut phone = PhoneState::new_starter();
+        assert!(phone.is_installed(PhoneAppId::Legacy));
+        assert_eq!(phone.citizen_rank(5_000, 0), "Newcomer");
+        assert!(phone.unlock_title("Town Benefactor"));
+        assert!(!phone.unlock_title("Town Benefactor"));
+        for i in 0..8 {
+            phone.record_director_event(&format!("Event {i}"));
+        }
+        assert_eq!(phone.legacy.director_events_seen, 8);
+        assert_eq!(phone.legacy.recent_events.len(), 6);
+        assert_eq!(phone.citizen_rank(25_000, 1), "Town Tycoon");
+        assert_eq!(phone.citizen_rank(60_000, 3), "Truman Breaker");
     }
 }
