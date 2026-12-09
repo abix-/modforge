@@ -434,6 +434,27 @@ pub fn assemble_prototype(
     }
 }
 
+/// Overclock an existing prototype blueprint by `bonus_tiers`, raising its tier,
+/// combat/armor/heal stats, and base price incrementally (endless engineering loop).
+pub fn overclock_prototype(bp: &mut PrototypeBlueprint, bonus_tiers: u32) -> f32 {
+    let delta = bonus_tiers.max(1);
+    let mult = 1.0 + 0.14 * delta as f32;
+    bp.item.tier = bp.item.tier.saturating_add(delta);
+    bp.item.damage *= mult;
+    bp.item.armor *= mult;
+    bp.item.heal *= mult;
+    bp.item.reach *= 1.0 + 0.04 * delta as f32;
+    bp.item.base_price = ((bp.item.base_price as f32) * mult).round() as i64;
+    bp.unit_production_cost = ((bp.unit_production_cost as f32) * (1.0 + 0.08 * delta as f32)).round() as i64;
+    if !bp.custom_name.ends_with('+') {
+        bp.custom_name.push_str(&format!(" Mk+{}", bp.item.tier));
+    } else {
+        bp.custom_name.push('+');
+    }
+    bp.item.display_name = bp.custom_name.clone();
+    mult
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -456,7 +477,7 @@ mod tests {
         let frame = engineer_component(ComponentKind::AlloyFrame, ItemMaterial::Titanium, 85.0, 1);
         let cell = engineer_component(ComponentKind::PowerCell, ItemMaterial::Fulgurite, 90.0, 2);
         let barrel = engineer_component(ComponentKind::BarrelOrEdge, ItemMaterial::AlienAlloy, 95.0, 3);
-        let bp = assemble_prototype(
+        let mut bp = assemble_prototype(
             77,
             1,
             Some(1),
@@ -465,8 +486,13 @@ mod tests {
             ItemMechanism::ElectricArc,
             vec![frame, cell, barrel],
         );
-        assert!(bp.item.damage > 60.0);
+        let base_dmg = bp.item.damage;
+        assert!(base_dmg > 60.0);
         assert!(bp.unit_production_cost < bp.item.base_price);
         assert_eq!(bp.custom_name, "MK-IV Arc Carbine");
+
+        let mult = overclock_prototype(&mut bp, 2);
+        assert!(mult > 1.25);
+        assert!(bp.item.damage > base_dmg * 1.25);
     }
 }

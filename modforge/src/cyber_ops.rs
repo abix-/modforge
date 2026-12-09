@@ -87,6 +87,9 @@ pub struct CyberOpsGrid {
     /// Endgame LOTJ 3: Active handheld comlink frequency per actor (MHz).
     #[serde(default)]
     pub tuned_frequency: BTreeMap<u64, u32>,
+    /// Rev 8: Persistent installed netrunning backdoors (`node_id -> (hacker, tier)`).
+    #[serde(default)]
+    pub backdoors: BTreeMap<String, (String, u32)>,
 }
 
 impl CyberOpsGrid {
@@ -249,6 +252,32 @@ impl CyberOpsGrid {
     /// Tune an actor's handheld comlink to a specific frequency (e.g. 462, 510, 666 MHz).
     pub fn tune_comlink(&mut self, actor_id: u64, freq_mhz: u32) {
         self.tuned_frequency.insert(actor_id, freq_mhz);
+    }
+
+    /// Rev 8: Install a persistent backdoor on a compromised node (passively siphons credits/intel!).
+    pub fn install_backdoor(&mut self, node_id: &str, hacker: &str, tier: u32) -> bool {
+        let ok = self
+            .nodes
+            .get(node_id)
+            .is_some_and(|n| n.compromised_by.as_deref() == Some(hacker));
+        if ok {
+            self.backdoors
+                .insert(node_id.to_string(), (hacker.to_string(), tier.max(1)));
+        }
+        ok
+    }
+
+    /// Rev 8: Passively siphon credits from all active backdoors owned by `hacker`.
+    pub fn siphon_backdoors(&self, hacker: &str) -> (usize, i64) {
+        let mut count = 0usize;
+        let mut payout = 0i64;
+        for (owner, tier) in self.backdoors.values() {
+            if owner == hacker {
+                count += 1;
+                payout += 90 * (*tier as i64);
+            }
+        }
+        (count, payout)
     }
 
     /// Advance active jammers by `dt_secs`.

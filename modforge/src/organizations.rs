@@ -760,6 +760,18 @@ impl OrganizationLedger {
         rows.sort_by(|a, b| b.3.cmp(&a.3));
         rows
     }
+
+    /// Rev 8: Issue a corporate expansion bond adding capital to org treasury (slight legitimacy test).
+    pub fn issue_corporate_bond(&mut self, org_id: u64, amount: i64) -> bool {
+        let Some(org) = self.orgs.get_mut(&org_id) else {
+            return false;
+        };
+        if org.public_legitimacy < -0.25 || amount <= 0 {
+            return false;
+        }
+        org.treasury += amount;
+        true
+    }
 }
 
 #[cfg(test)]

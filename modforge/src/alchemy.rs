@@ -96,6 +96,38 @@ impl ChemLab {
             *tol = (*tol - 0.1).max(0.0);
         }
     }
+
+    /// Rev 8: Procedurally discover a new Tier-N custom bio-alchemy compound.
+    pub fn discover_compound(&mut self, seed: u64, tier: u32, kind: FormulaKind) -> String {
+        const PREFIXES: [&str; 6] = ["Cryo", "Voltaic", "Neuro", "Aegis", "Hyper", "Void"];
+        let t = tier.max(1);
+        let prefix = PREFIXES[((seed ^ (t as u64 * 17)) as usize) % PREFIXES.len()];
+        let suffix = match kind {
+            FormulaKind::Stimulant => "Adrenaline",
+            FormulaKind::Poison => "Venom",
+            FormulaKind::Antidote => "Purge",
+            FormulaKind::RadBlocker => "RadShield",
+        };
+        let name = format!("Mk.{t} {prefix}-{suffix}");
+        let potency = (0.45 + (t as f32) * 0.08).min(1.0);
+        let toxicity = if kind == FormulaKind::Antidote || kind == FormulaKind::RadBlocker {
+            0.0
+        } else {
+            (0.42 - (t as f32) * 0.02).clamp(0.12, 0.45)
+        };
+        self.register_formula(name.clone(), kind, potency, toxicity);
+        name
+    }
+
+    /// Rev 8: Live stimulant buff multiplier (`1.0..=1.45`) based on safe non-overdosed active chemistry.
+    pub fn active_buff_mult(&self, actor: &str) -> f32 {
+        let tox = self.toxicity.get(actor).copied().unwrap_or(0.0);
+        if tox <= 0.01 || tox >= 1.0 {
+            1.0
+        } else {
+            (1.0 + tox * 0.45).min(1.45)
+        }
+    }
 }
 
 #[cfg(test)]
