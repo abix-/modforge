@@ -54,13 +54,37 @@ impl AmmoPress {
         self.press_tier = self.press_tier.saturating_add(tiers);
     }
 
-    /// Press a batch of custom ammo from `sulfur_used` and `brass_used`.
+    /// Press a batch of custom ammo from `sulfur_used` and `brass_used`,
+    /// routed through `craft_engine::run_process` (`Craft-N 1b`).
     pub fn press(&mut self, caliber: &str, payload: AmmoPayload, sulfur_used: u32, brass_used: u32) -> Option<AmmoBatch> {
         let base_sets = sulfur_used.min(brass_used);
         if base_sets == 0 {
             return None;
         }
         self.batches_pressed = self.batches_pressed.saturating_add(1);
+        let inputs = [
+            crate::craft_engine::MaterialSample::copper_ore("Brass Casings", 0.85, self.batches_pressed * 19 + 1),
+            crate::craft_engine::MaterialSample::sample_from_origin(
+                self.batches_pressed * 19 + 2,
+                "Sulfur Powder",
+                "Ammo Press",
+                self.press_tier.max(1),
+                0,
+            ),
+        ];
+        let params = crate::craft_engine::ProcessParams {
+            kind: crate::craft_engine::ProcessKind::ShapeMachine,
+            temperature_c: 140.0,
+            duration_mins: 10.0,
+            tooling: if self.press_tier >= 4 {
+                crate::craft_engine::ToolingTier::GridLatheKiln
+            } else {
+                crate::craft_engine::ToolingTier::BenchJigs
+            },
+            ventilated: true,
+        };
+        let proc_purity = crate::craft_engine::run_process(&inputs, params, 0, self.press_tier.max(1))
+            .map_or(1.0, |out| (0.95 + out.sample.structural.purity * 0.1).clamp(0.95, 1.05));
         let tier_bonus = 1.0 + (self.press_tier.saturating_sub(1) as f32) * 0.15;
         let rounds = ((base_sets as f32 * 6.0 * tier_bonus).round() as u32).max(6);
 
@@ -79,47 +103,11 @@ impl AmmoPress {
             caliber: caliber.to_string(),
             payload,
             rounds,
-            damage_mult: base_dmg * (1.0 + (self.press_tier.saturating_sub(1) as f32) * 0.04),
+            damage_mult: base_dmg * (1.0 + (self.press_tier.saturating_sub(1) as f32) * 0.04) * proc_purity,
             armor_pen: pen,
             element,
             press_tier: self.press_tier,
         })
-    }
-
-    /// Press custom ammunition through the unified `craft_engine::run_process` kernel (`Craft-N 1b`).
-    pub fn press_via_craft_engine(
-        &mut self,
-        caliber: &str,
-        payload: AmmoPayload,
-        sulfur_used: u32,
-        brass_used: u32,
-        maker_id: u32,
-        day: u32,
-    ) -> Option<(AmmoBatch, crate::craft_engine::ProcessOutcome)> {
-        if sulfur_used.min(brass_used) == 0 {
-            return None;
-        }
-        let inputs = [
-            crate::craft_engine::MaterialSample::copper_ore("Brass Casings", 0.85, (day as u64) * 19 + 1),
-            crate::craft_engine::MaterialSample::sample_from_origin(
-                (day as u64) * 19 + 2,
-                "Sulfur Powder",
-                "Ammo Press",
-                day,
-                0,
-            ),
-        ];
-        let params = crate::craft_engine::ProcessParams {
-            kind: crate::craft_engine::ProcessKind::ShapeMachine,
-            temperature_c: 140.0,
-            duration_mins: 10.0,
-            tooling: crate::craft_engine::ToolingTier::BenchJigs,
-            ventilated: true,
-        };
-        let outcome = crate::craft_engine::run_process(&inputs, params, maker_id, day)?;
-        let mut batch = self.press(caliber, payload, sulfur_used, brass_used)?;
-        batch.damage_mult *= (0.85 + outcome.sample.structural.purity * 0.3).clamp(0.75, 1.35);
-        Some((batch, outcome))
     }
 }
 

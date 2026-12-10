@@ -1,6 +1,6 @@
 //! Invariant tests for `modforge::sim_kernels` (`Phys-N`, `Econ-N`, `Law-N`, `Social-N`, `Bio-N`).
 
-use modforge::sim_kernels::*;
+use modforge::kernels::sim::*;
 
 #[test]
 fn phys_n_conduction_wet_arc_o2_burn_and_actor_extinguish_are_physical() {

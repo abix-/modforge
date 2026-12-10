@@ -97,7 +97,8 @@ impl ChemLab {
         }
     }
 
-    /// Rev 8: Procedurally discover a new Tier-N custom bio-alchemy compound.
+    /// Rev 8: Procedurally discover a new Tier-N custom bio-alchemy compound,
+    /// routed directly through `craft_engine::run_process` (`Craft-N 1b`).
     pub fn discover_compound(&mut self, seed: u64, tier: u32, kind: FormulaKind) -> String {
         const PREFIXES: [&str; 6] = ["Cryo", "Voltaic", "Neuro", "Aegis", "Hyper", "Void"];
         let t = tier.max(1);
@@ -109,7 +110,27 @@ impl ChemLab {
             FormulaKind::RadBlocker => "RadShield",
         };
         let name = format!("Mk.{t} {prefix}-{suffix}");
-        let potency = (0.45 + (t as f32) * 0.08).min(1.0);
+        let input = crate::craft_engine::MaterialSample::sample_from_origin(
+            seed.wrapping_add(t as u64),
+            &name,
+            "Chem Lab",
+            t,
+            0,
+        );
+        let params = crate::craft_engine::ProcessParams {
+            kind: crate::craft_engine::ProcessKind::FermentDistill,
+            temperature_c: 92.0,
+            duration_mins: 15.0,
+            tooling: if t >= 3 {
+                crate::craft_engine::ToolingTier::GridLatheKiln
+            } else {
+                crate::craft_engine::ToolingTier::BenchJigs
+            },
+            ventilated: true,
+        };
+        let purity_boost = crate::craft_engine::run_process(&[input], params, 0, t)
+            .map_or(0.0, |out| (out.sample.structural.purity - 0.5) * 0.08);
+        let potency = (0.45 + (t as f32) * 0.08 + purity_boost).clamp(0.05, 1.0);
         let toxicity = if kind == FormulaKind::Antidote || kind == FormulaKind::RadBlocker {
             0.0
         } else {
@@ -127,41 +148,6 @@ impl ChemLab {
         } else {
             (1.0 + tox * 0.45).min(1.45)
         }
-    }
-
-    /// Delegate chemical compounding directly through `craft_engine::run_process` (`Craft-N 1b`).
-    pub fn compound_via_craft_engine(
-        &mut self,
-        name: impl Into<String>,
-        kind: FormulaKind,
-        temperature_c: f32,
-        maker_id: u32,
-        day: u32,
-    ) -> Option<crate::craft_engine::ProcessOutcome> {
-        let formula_name = name.into();
-        let input = crate::craft_engine::MaterialSample::sample_from_origin(
-            (day as u64).wrapping_mul(37).wrapping_add(maker_id as u64 + 1),
-            &formula_name,
-            "Chem Lab",
-            day,
-            0,
-        );
-        let params = crate::craft_engine::ProcessParams {
-            kind: crate::craft_engine::ProcessKind::FermentDistill,
-            temperature_c,
-            duration_mins: 15.0,
-            tooling: crate::craft_engine::ToolingTier::BenchJigs,
-            ventilated: true,
-        };
-        let outcome = crate::craft_engine::run_process(&[input], params, maker_id, day)?;
-        let potency = (0.35 + outcome.sample.structural.purity * 0.65).clamp(0.05, 1.0);
-        let toxicity = if kind == FormulaKind::Antidote || kind == FormulaKind::RadBlocker {
-            0.0
-        } else {
-            (outcome.sample.matter.toxicity.max(0.15)).clamp(0.0, 1.0)
-        };
-        self.register_formula(formula_name, kind, potency, toxicity);
-        Some(outcome)
     }
 }
 

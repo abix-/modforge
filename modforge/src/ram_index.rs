@@ -819,6 +819,7 @@ pub fn decode_compressed_snapshot<T: DeserializeOwned>(bytes: &[u8]) -> Result<T
 
 struct SaveJob {
     path: PathBuf,
+    header_prefix: Vec<u8>,
     raw_bincode: Vec<u8>,
     zstd_level: i32,
 }
@@ -853,6 +854,10 @@ impl BackgroundSaver {
                     {
                         let mut f = fs::File::create(&tmp)
                             .map_err(|e| format!("bg create {} failed: {e}", tmp.display()))?;
+                        if !job.header_prefix.is_empty() {
+                            f.write_all(&job.header_prefix)
+                                .map_err(|e| format!("bg write header {} failed: {e}", tmp.display()))?;
+                        }
                         f.write_all(&compressed)
                             .map_err(|e| format!("bg write {} failed: {e}", tmp.display()))?;
                         let _ = f.sync_all();
@@ -870,14 +875,27 @@ impl BackgroundSaver {
         }
     }
 
-    /// Submit a pre-serialized `bincode 2` payload for non-blocking `zstd` compression & atomic write.
+    /// Submit a pre-serialized payload for non-blocking `zstd` compression & atomic write.
     pub fn submit(&self, path: PathBuf, raw_bincode: Vec<u8>, zstd_level: i32) -> Result<(), String> {
+        self.submit_with_header(path, Vec::new(), raw_bincode, zstd_level)
+    }
+
+    /// Submit a payload preceded by an uncompressed `header_prefix` (e.g. JSON line-1 header)
+    /// for non-blocking `zstd` compression & atomic `.tmp -> sync_all -> rename` write.
+    pub fn submit_with_header(
+        &self,
+        path: PathBuf,
+        header_prefix: Vec<u8>,
+        raw_bincode: Vec<u8>,
+        zstd_level: i32,
+    ) -> Result<(), String> {
         let tx = self
             .tx
             .as_ref()
             .ok_or_else(|| "BackgroundSaver already closed".to_string())?;
         tx.send(SaveJob {
             path,
+            header_prefix,
             raw_bincode,
             zstd_level,
         })

@@ -138,6 +138,26 @@ impl FurnaceState {
                     if let Some(c) = self.ore_counts.get_mut(&rec.input_ore) {
                         *c = c.saturating_sub(1);
                     }
+                    let temp_c = match heat {
+                        3 => 1450.0,
+                        2 => 1120.0,
+                        _ => 780.0,
+                    };
+                    let ore_sample = crate::craft_engine::MaterialSample::sample_from_origin(
+                        (heat as u64) * 31 + rec.output_qty as u64,
+                        &rec.input_ore,
+                        "Furnace Hopper",
+                        heat as u32,
+                        0,
+                    );
+                    let smelt_params = crate::craft_engine::ProcessParams {
+                        kind: crate::craft_engine::ProcessKind::HeatSmelt,
+                        temperature_c: temp_c,
+                        duration_mins: (rec.smelt_secs / 60.0).max(5.0),
+                        tooling: crate::craft_engine::ToolingTier::GridLatheKiln,
+                        ventilated: true,
+                    };
+                    let _ = crate::craft_engine::run_process(&[ore_sample], smelt_params, 0, heat as u32);
                     *self.outputs.entry(rec.output_item.clone()).or_default() += rec.output_qty;
                     produced.push((rec.output_item.clone(), rec.output_qty));
                 }
@@ -150,42 +170,6 @@ impl FurnaceState {
             self.active_fuel = None;
         }
         produced
-    }
-
-    /// Smelt one ore batch through the unified `craft_engine::run_process` thermal kernel (`Craft-N 1b`).
-    pub fn smelt_via_craft_engine(
-        &mut self,
-        ore_name: &str,
-        maker_id: u32,
-        day: u32,
-    ) -> Option<crate::craft_engine::ProcessOutcome> {
-        let have = self.ore_counts.get_mut(ore_name)?;
-        if *have == 0 {
-            return None;
-        }
-        *have -= 1;
-        let temp_c = match self.active_fuel.map_or(1, |f| f.heat_tier()) {
-            3 => 1450.0,
-            2 => 1120.0,
-            _ => 780.0,
-        };
-        let input = crate::craft_engine::MaterialSample::sample_from_origin(
-            (day as u64) * 23 + maker_id as u64,
-            ore_name,
-            "Furnace Hopper",
-            day,
-            0,
-        );
-        let params = crate::craft_engine::ProcessParams {
-            kind: crate::craft_engine::ProcessKind::HeatSmelt,
-            temperature_c: temp_c,
-            duration_mins: 20.0,
-            tooling: crate::craft_engine::ToolingTier::GridLatheKiln,
-            ventilated: true,
-        };
-        let outcome = crate::craft_engine::run_process(&[input], params, maker_id, day)?;
-        *self.outputs.entry(outcome.sample.name.clone()).or_default() += 1;
-        Some(outcome)
     }
 }
 

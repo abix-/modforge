@@ -40,11 +40,24 @@ pub struct TrapTrigger {
 
 impl FieldTrap {
     pub fn place(id: impl Into<String>, kind: FieldTrapKind, at: [f32; 2], trapper_tier: u32) -> Self {
+        let tier = trapper_tier.max(1);
+        let inputs = [
+            crate::craft_engine::MaterialSample::copper_ore("Trap Parts", 0.8, (tier as u64) * 29 + 1),
+            crate::craft_engine::MaterialSample::polymer_grip("Trigger Housing", (tier as u64) * 29 + 2),
+        ];
+        let params = crate::craft_engine::ProcessParams {
+            kind: crate::craft_engine::ProcessKind::ShapeMachine,
+            temperature_c: 110.0,
+            duration_mins: 12.0,
+            tooling: crate::craft_engine::ToolingTier::BenchJigs,
+            ventilated: true,
+        };
+        let _ = crate::craft_engine::run_process(&inputs, params, 0, tier);
         Self {
             id: id.into(),
             kind,
             at,
-            trapper_tier: trapper_tier.max(1),
+            trapper_tier: tier,
             armed: true,
             sprung: false,
         }
@@ -92,30 +105,6 @@ impl FieldTrap {
             element: elem,
             combo,
         })
-    }
-
-    /// Craft & arm a field trap through `craft_engine::run_process` (`Craft-N 1b`).
-    pub fn craft_via_craft_engine(
-        id: impl Into<String>,
-        kind: FieldTrapKind,
-        at: [f32; 2],
-        trapper_tier: u32,
-        maker_id: u32,
-        day: u32,
-    ) -> Option<(Self, crate::craft_engine::ProcessOutcome)> {
-        let inputs = [
-            crate::craft_engine::MaterialSample::copper_ore("Trap Parts", 0.8, (day as u64) * 29 + 1),
-            crate::craft_engine::MaterialSample::polymer_grip("Trigger Housing", (day as u64) * 29 + 2),
-        ];
-        let params = crate::craft_engine::ProcessParams {
-            kind: crate::craft_engine::ProcessKind::ShapeMachine,
-            temperature_c: 110.0,
-            duration_mins: 12.0,
-            tooling: crate::craft_engine::ToolingTier::BenchJigs,
-            ventilated: true,
-        };
-        let outcome = crate::craft_engine::run_process(&inputs, params, maker_id, day)?;
-        Some((Self::place(id, kind, at, trapper_tier), outcome))
     }
 }
 

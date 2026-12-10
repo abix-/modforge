@@ -43,7 +43,17 @@ impl ForgeMastery {
             .or_default();
         *lvl = lvl.saturating_add(1);
         let cur = *lvl;
-        let stat_mult = 1.0 + (cur as f32).ln_1p() * 0.18 + (cur as f32 * 0.015);
+        let input = crate::craft_engine::MaterialSample::titanium_ingot("Forge Anvil", 1.2, seed);
+        let params = crate::craft_engine::ProcessParams {
+            kind: crate::craft_engine::ProcessKind::HeatSmelt,
+            temperature_c: 1180.0,
+            duration_mins: 22.0,
+            tooling: crate::craft_engine::ToolingTier::GridLatheKiln,
+            ventilated: true,
+        };
+        let forge_scale = crate::craft_engine::run_process(&[input], params, 0, cur)
+            .map_or(1.0, |out| (0.97 + out.sample.structural.hardness * 0.06).clamp(0.95, 1.05));
+        let stat_mult = (1.0 + (cur as f32).ln_1p() * 0.18 + (cur as f32 * 0.015)) * forge_scale;
         let durability_mult = 1.0 + (cur as f32 * 0.05).min(5.0);
 
         let display_name = if cur >= 10 {
@@ -64,29 +74,6 @@ impl ForgeMastery {
             stat_mult,
             durability_mult,
         }
-    }
-
-    /// Forge & temper an item through the unified `craft_engine::run_process` kernel (`Craft-N 1b`).
-    pub fn forge_item_via_craft_engine(
-        &mut self,
-        smith: &str,
-        base_item: &str,
-        seed: u64,
-        maker_id: u32,
-        day: u32,
-    ) -> Option<(ForgedItem, crate::craft_engine::ProcessOutcome)> {
-        let input = crate::craft_engine::MaterialSample::titanium_ingot("Forge Anvil", 1.2, seed);
-        let params = crate::craft_engine::ProcessParams {
-            kind: crate::craft_engine::ProcessKind::HeatSmelt,
-            temperature_c: 1180.0,
-            duration_mins: 22.0,
-            tooling: crate::craft_engine::ToolingTier::GridLatheKiln,
-            ventilated: true,
-        };
-        let outcome = crate::craft_engine::run_process(&[input], params, maker_id, day)?;
-        let mut forged = self.forge_item(smith, base_item, seed);
-        forged.stat_mult *= (0.88 + outcome.sample.structural.hardness * 0.24).clamp(0.8, 1.35);
-        Some((forged, outcome))
     }
 }
 

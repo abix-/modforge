@@ -791,6 +791,31 @@ impl UniverseSim {
             }
         }
 
+        // Audio-N & Kernel-Dedupe 1: live canonical `modforge::kernels` radio mood & acoustic occlusion evaluation.
+        let _radio_mood = crate::kernels::select_radio_mood(
+            ((day * 7) % 24) as u8,
+            if storm_active { 0.85 } else { 0.0 },
+            if rival_wall_breaches > 0 { 0.9 } else { 0.1 },
+            !self.municipal_grid.grid_powered(),
+        );
+        if rival_wall_breaches > 0 {
+            let sig = crate::kernels::compute_occluded_sound(
+                crate::kernels::SurfaceMaterial::MetalGrate,
+                96.0,
+                20.0,
+                0,
+                1,
+                35.0,
+            );
+            if sig.audible {
+                self.causal.emit(WorldImpulse::AcousticAlert {
+                    source_pos: [0.0, 0.0, 0.0],
+                    radius_m: sig.attenuated_db.clamp(12.0, 60.0),
+                    kind: "Perimeter wall breach siren".to_string(),
+                });
+            }
+        }
+
         NthDegreeDayReport {
             orgs_active,
             cold_cases_traced,
