@@ -1,0 +1,330 @@
+//! Human flourishing drives, cozy idle verbs, citizen hobbies, daily Noticeboard
+//! favors, and personal memory callbacks (`Utopia Systems 1`).
+//!
+//! 100% DRY full player/NPC parity: Actor #1 (player) and every townsperson
+//! read and write the exact same `FlourishingBoard`.
+
+use std::collections::BTreeMap;
+
+use serde::{Deserialize, Serialize};
+
+/// Four positive thriving drives complementary to survival needs.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct FlourishingDrives {
+    /// Mental ease and physical recovery (sitting, strolling, napping).
+    pub rest: f32,
+    /// Belonging and neighborly warmth (greetings, cafe chat, shared favors).
+    pub community: f32,
+    /// Everyday delight (coffee, music, fishing, petting animals).
+    pub pleasure: f32,
+    /// Meaningful contribution (hobbies, craft, completing Noticeboard favors).
+    pub purpose: f32,
+}
+
+impl Default for FlourishingDrives {
+    fn default() -> Self {
+        Self {
+            rest: 0.68,
+            community: 0.62,
+            pleasure: 0.64,
+            purpose: 0.60,
+        }
+    }
+}
+
+impl FlourishingDrives {
+    pub fn clamp(&mut self) {
+        self.rest = self.rest.clamp(0.0, 1.0);
+        self.community = self.community.clamp(0.0, 1.0);
+        self.pleasure = self.pleasure.clamp(0.0, 1.0);
+        self.purpose = self.purpose.clamp(0.0, 1.0);
+    }
+
+    pub fn wellbeing(&self) -> f32 {
+        (self.rest + self.community + self.pleasure + self.purpose) * 0.25
+    }
+}
+
+/// Shared cozy verbs available identically to the player and every NPC.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum CozyVerb {
+    Sit,
+    Coffee,
+    Fish,
+    Greet,
+    Gift,
+    PetAnimal,
+}
+
+/// Deterministic everyday hobbies that give citizens organic personal routines.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum CitizenHobby {
+    Sketching,
+    Gardening,
+    Chess,
+    AcousticGuitar,
+    Baking,
+    Birdwatching,
+}
+
+impl CitizenHobby {
+    pub const ALL: [CitizenHobby; 6] = [
+        Self::Sketching,
+        Self::Gardening,
+        Self::Chess,
+        Self::AcousticGuitar,
+        Self::Baking,
+        Self::Birdwatching,
+    ];
+
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Sketching => "sketching the Plaza",
+            Self::Gardening => "tending heirloom tomatoes",
+            Self::Chess => "playing fountain-side chess",
+            Self::AcousticGuitar => "practicing acoustic guitar",
+            Self::Baking => "baking sourdough loaves",
+            Self::Birdwatching => "watching songbirds by the river",
+        }
+    }
+}
+
+/// Deterministic hobby assignment from world seed and actor ID.
+pub fn hobby_of(seed: u64, actor_id: u64) -> CitizenHobby {
+    let h = (seed ^ actor_id.wrapping_mul(0x9E37_79B9_7F4A_7C15)).rotate_left(13);
+    CitizenHobby::ALL[(h as usize) % CitizenHobby::ALL.len()]
+}
+
+/// A remembered positive shared moment between two actors for dialogue callbacks.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct PersonalMemory {
+    pub with_actor: u64,
+    pub verb: CozyVerb,
+    pub note: String,
+    pub tick: u64,
+}
+
+/// Daily community favor posted on the central Plaza Noticeboard.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum FavorKind {
+    BringCoffee,
+    DeliverParcel,
+    WaterGarden,
+    ShareRumor,
+    TuneRadio,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct NoticeboardFavor {
+    pub id: u64,
+    pub requester_id: u64,
+    pub requester_name: String,
+    pub kind: FavorKind,
+    pub title: String,
+    pub reward_cash: i64,
+    pub completed_by: Option<u64>,
+}
+
+/// Single source of truth for flourishing drives, personal memories, and favors.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct FlourishingBoard {
+    pub drives: BTreeMap<u64, FlourishingDrives>,
+    pub memories: BTreeMap<u64, Vec<PersonalMemory>>,
+    pub favors: Vec<NoticeboardFavor>,
+    pub last_favor_day: u32,
+}
+
+impl FlourishingBoard {
+    pub fn drives_mut(&mut self, actor_id: u64) -> &mut FlourishingDrives {
+        self.drives.entry(actor_id).or_default()
+    }
+
+    pub fn drives_of(&self, actor_id: u64) -> FlourishingDrives {
+        self.drives.get(&actor_id).copied().unwrap_or_default()
+    }
+
+    /// Apply a cozy verb identically for player or NPC and optionally record a shared memory.
+    pub fn apply_cozy_verb(
+        &mut self,
+        actor_id: u64,
+        verb: CozyVerb,
+        partner_id: Option<u64>,
+        tick: u64,
+    ) -> FlourishingDrives {
+        let d = self.drives_mut(actor_id);
+        match verb {
+            CozyVerb::Sit => {
+                d.rest += 0.18;
+                d.pleasure += 0.08;
+            }
+            CozyVerb::Coffee => {
+                d.rest += 0.12;
+                d.pleasure += 0.16;
+                d.community += 0.10;
+            }
+            CozyVerb::Fish => {
+                d.rest += 0.10;
+                d.pleasure += 0.15;
+                d.purpose += 0.12;
+            }
+            CozyVerb::Greet => {
+                d.community += 0.14;
+                d.pleasure += 0.06;
+            }
+            CozyVerb::Gift => {
+                d.community += 0.22;
+                d.pleasure += 0.12;
+                d.purpose += 0.10;
+            }
+            CozyVerb::PetAnimal => {
+                d.pleasure += 0.18;
+                d.rest += 0.08;
+                d.community += 0.06;
+            }
+        }
+        d.clamp();
+        let snapshot = *d;
+
+        if let Some(other) = partner_id
+            && other != actor_id
+        {
+            let note = match verb {
+                CozyVerb::Coffee => "shared an espresso at the cafe patio",
+                CozyVerb::Gift => "exchanged a thoughtful gift in the Plaza",
+                CozyVerb::Greet => "stopped for a warm chat",
+                CozyVerb::Fish => "fished together down by the river pier",
+                CozyVerb::Sit => "sat together by the Plaza fountain",
+                CozyVerb::PetAnimal => "admired the town animals together",
+            };
+            self.record_memory(other, actor_id, verb, note, tick);
+            self.record_memory(actor_id, other, verb, note, tick);
+        }
+        snapshot
+    }
+
+    pub fn record_memory(&mut self, speaker_id: u64, with_actor: u64, verb: CozyVerb, note: &str, tick: u64) {
+        let list = self.memories.entry(speaker_id).or_default();
+        list.push(PersonalMemory {
+            with_actor,
+            verb,
+            note: note.to_string(),
+            tick,
+        });
+        if list.len() > 16 {
+            let trim = list.len() - 16;
+            list.drain(0..trim);
+        }
+    }
+
+    pub fn recent_memories_with(&self, speaker_id: u64, other_actor: u64) -> Vec<PersonalMemory> {
+        self.memories
+            .get(&speaker_id)
+            .map(|list| {
+                list.iter()
+                    .rev()
+                    .filter(|m| m.with_actor == other_actor)
+                    .take(3)
+                    .cloned()
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
+    /// Seed 3 daily Noticeboard favors from real town citizens if `day` has advanced or board is empty.
+    pub fn seed_daily_favors(&mut self, seed: u64, day: u32, citizens: &[(u64, String)]) {
+        if !self.favors.is_empty() && self.last_favor_day == day {
+            return;
+        }
+        self.last_favor_day = day;
+        self.favors.clear();
+        const TEMPLATES: [(FavorKind, &str, i64); 5] = [
+            (FavorKind::BringCoffee, "Bring a warm espresso to the Plaza bench", 28),
+            (FavorKind::WaterGarden, "Water the Community Garden tomato beds", 32),
+            (FavorKind::DeliverParcel, "Drop off fresh bakery bread at Town Hall", 35),
+            (FavorKind::TuneRadio, "Tune the Plaza Radio for Golden Hour", 24),
+            (FavorKind::ShareRumor, "Check in on a neighbor along Riverfront Promenade", 30),
+        ];
+        for slot in 0..3usize {
+            let h = seed
+                .wrapping_add((day as u64).wrapping_mul(31))
+                .wrapping_add((slot as u64).wrapping_mul(0x517C_C1B7));
+            let (kind, desc, reward) = TEMPLATES[(h as usize) % TEMPLATES.len()];
+            let (req_id, req_name) = if citizens.is_empty() {
+                (2 + slot as u64, format!("Neighbor #{}", slot + 1))
+            } else {
+                let idx = ((h >> 8) as usize) % citizens.len();
+                citizens[idx].clone()
+            };
+            self.favors.push(NoticeboardFavor {
+                id: ((day as u64) << 8) | (slot as u64 + 1),
+                requester_id: req_id,
+                requester_name: req_name.clone(),
+                kind,
+                title: format!("{req_name}: {desc}"),
+                reward_cash: reward,
+                completed_by: None,
+            });
+        }
+    }
+
+    /// Complete the first matching open favor for `helper_id` (player or NPC).
+    pub fn complete_favor(&mut self, favor_id: u64, helper_id: u64, tick: u64) -> Option<(i64, String)> {
+        let pos = self.favors.iter().position(|f| f.id == favor_id && f.completed_by.is_none())?;
+        self.favors[pos].completed_by = Some(helper_id);
+        let reward = self.favors[pos].reward_cash;
+        let req_id = self.favors[pos].requester_id;
+        let title = self.favors[pos].title.clone();
+        let d = self.drives_mut(helper_id);
+        d.purpose += 0.22;
+        d.community += 0.18;
+        d.pleasure += 0.10;
+        d.clamp();
+        self.record_memory(req_id, helper_id, CozyVerb::Gift, "helped with a Plaza Noticeboard favor", tick);
+        self.record_memory(helper_id, req_id, CozyVerb::Gift, "completed a Plaza Noticeboard favor", tick);
+        Some((reward, title))
+    }
+
+    pub fn next_open_favor(&self) -> Option<&NoticeboardFavor> {
+        self.favors.iter().find(|f| f.completed_by.is_none())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn cozy_verbs_and_favors_work_identically_for_player_and_npcs() {
+        let mut board = FlourishingBoard::default();
+        let p_before = board.drives_of(1);
+        let p_after = board.apply_cozy_verb(1, CozyVerb::Coffee, Some(7), 120);
+        assert!(p_after.pleasure > p_before.pleasure);
+        assert!(p_after.community > p_before.community);
+
+        let npc_after = board.apply_cozy_verb(7, CozyVerb::Sit, None, 130);
+        assert!(npc_after.rest > FlourishingDrives::default().rest);
+
+        let mems = board.recent_memories_with(7, 1);
+        assert_eq!(mems.len(), 1);
+        assert!(mems[0].note.contains("espresso"));
+
+        let citizens = vec![(7, "Elena".to_string()), (9, "Marco".to_string())];
+        board.seed_daily_favors(42, 1, &citizens);
+        assert_eq!(board.favors.len(), 3);
+        let fid = board.next_open_favor().unwrap().id;
+        let (reward, title) = board.complete_favor(fid, 1, 200).unwrap();
+        assert!(reward >= 24);
+        assert!(!title.is_empty());
+        assert!(board.drives_of(1).purpose > p_after.purpose);
+    }
+
+    #[test]
+    fn hobby_assignment_is_deterministic() {
+        let h1 = hobby_of(777, 12);
+        let h2 = hobby_of(777, 12);
+        assert_eq!(h1, h2);
+        assert!(!h1.label().is_empty());
+    }
+}

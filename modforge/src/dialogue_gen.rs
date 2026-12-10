@@ -470,6 +470,36 @@ pub fn generate_story_arc_from_world(
     }
 }
 
+/// Compose a warm, personal greeting callback from shared memories, active town
+/// rituals, and the speaker's hobby (`Utopia Systems 1`).
+pub fn compose_memory_greeting(
+    speaker_name: &str,
+    memories: &[crate::flourishing::PersonalMemory],
+    ritual: Option<crate::rituals::TownRitual>,
+    hobby: crate::flourishing::CitizenHobby,
+) -> String {
+    if let Some(last) = memories.first() {
+        let ritual_tail = ritual
+            .map(|r| format!(" By the way, {}.", crate::rituals::flavor_line(r)))
+            .unwrap_or_default();
+        return format!(
+            "Good to see you again! I still remember when we {}.{} ({speaker_name})",
+            last.note, ritual_tail
+        );
+    }
+    if let Some(r) = ritual {
+        return format!(
+            "Hey neighbor, {}! I'm out here {} today.",
+            crate::rituals::flavor_line(r),
+            hobby.label()
+        );
+    }
+    format!(
+        "Lovely day in Topside! I was just {} before heading back to the Plaza.",
+        hobby.label()
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

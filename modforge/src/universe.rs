@@ -207,6 +207,10 @@ pub struct UniverseSim {
     /// Factorio-style endless fog-of-war underground strata frontier (persists discoveries + Chaos mutations).
     #[serde(default)]
     pub underground_frontier: crate::sewer_network::UndergroundFrontier,
+    /// Utopia Systems 1: shared flourishing drives (Rest/Community/Pleasure/Purpose),
+    /// personal memories, and daily Plaza Noticeboard favors (full player/NPC parity).
+    #[serde(default)]
+    pub flourishing: crate::flourishing::FlourishingBoard,
     pub sports: SportsLeagueBoard,
     pub companions: CompanionRoster,
     pub forensics: ForensicsLab,
