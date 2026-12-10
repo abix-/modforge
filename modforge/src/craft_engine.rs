@@ -713,8 +713,8 @@ pub fn run_process(
             } else {
                 structural.purity = (structural.purity + params.tooling.purity_bonus()).clamp(0.1, 1.0);
                 let synergy = 0.08 * max_storm + 0.12 * structural.purity;
-                matter.conductivity = (matter.conductivity + synergy).clamp(0.0, 1.0);
-                structural.hardness = (structural.hardness + 0.08 * structural.purity).clamp(0.1, 1.0);
+                matter.conductivity = (matter.conductivity + (1.0 - matter.conductivity) * synergy.clamp(0.0, 0.85)).clamp(0.0, 1.0);
+                structural.hardness = (structural.hardness + (1.0 - structural.hardness) * (0.08 * structural.purity)).clamp(0.1, 1.0);
                 base_value *= 1.25 + 0.75 * structural.purity + 0.4 * max_storm;
                 if inputs.len() > 1 {
                     out_name = format!("{}-{} Alloy", inputs[0].name, inputs[1].name);
