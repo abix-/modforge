@@ -201,6 +201,7 @@ pub mod quality;
 pub mod read_once;
 pub mod radio_pirate;
 pub mod raid_breach;
+pub mod ram_index;
 pub mod reality;
 pub mod randy;
 pub mod relationship;
