@@ -211,6 +211,10 @@ pub struct UniverseSim {
     /// personal memories, and daily Plaza Noticeboard favors (full player/NPC parity).
     #[serde(default)]
     pub flourishing: crate::flourishing::FlourishingBoard,
+    /// Utopia Sim 2: real municipal electrical grid accounting (lamps, string lights,
+    /// window glows, bakery oven, cafe machine, Plaza radio, fountain pump).
+    #[serde(default)]
+    pub municipal_grid: crate::power::MunicipalGrid,
     pub sports: SportsLeagueBoard,
     pub companions: CompanionRoster,
     pub forensics: ForensicsLab,

@@ -23,9 +23,45 @@ pub struct EcoPopulation {
     pub hunger_pressure: f32,
 }
 
+/// Real agricultural & river outputs produced by living livestock and river fish (`Utopia Sim 2`).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct FarmSupply {
+    pub milk: u32,
+    pub eggs: u32,
+    pub wool: u32,
+    pub river_fish: u32,
+}
+
+impl Default for FarmSupply {
+    fn default() -> Self {
+        Self {
+            milk: 18,
+            eggs: 24,
+            wool: 10,
+            river_fish: 16,
+        }
+    }
+}
+
+/// Companion town dog or cat with real needs and owner/neighbor bonds (`Utopia Sim 2`).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct CompanionBond {
+    pub animal_id: u64,
+    pub name: String,
+    pub species: String,
+    pub owner_id: Option<u64>,
+    pub hunger: f32,
+    pub rest: f32,
+    pub affection: f32,
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct EcosystemWorld {
     pub populations: BTreeMap<String, EcoPopulation>,
+    pub farm_supply: FarmSupply,
+    pub companions: Vec<CompanionBond>,
 }
 
 impl EcosystemWorld {
@@ -126,6 +162,55 @@ impl EcosystemWorld {
         }
         raiding_predators
     }
+
+    /// Produce daily milk, eggs, wool, and river fish from living farm livestock and river schools (`Utopia Sim 2`).
+    pub fn produce_farm_day(&mut self) {
+        let dom_grazers: u32 = self
+            .populations
+            .values()
+            .filter(|p| p.niche == EcoNiche::Grazer)
+            .map(|p| p.domesticated)
+            .sum();
+        let livestock_units = dom_grazers.max(4);
+        self.farm_supply.milk = (self.farm_supply.milk + livestock_units * 2).min(120);
+        self.farm_supply.eggs = (self.farm_supply.eggs + livestock_units * 3).min(180);
+        self.farm_supply.wool = (self.farm_supply.wool + livestock_units).min(80);
+        let fish_pop = self
+            .populations
+            .get("River Fish")
+            .map_or(12, |p| p.count.min(40));
+        self.farm_supply.river_fish = (self.farm_supply.river_fish + (fish_pop / 4).max(1)).min(100);
+    }
+
+    /// Consume real farm milk & eggs when Bakery / Cafe / Market bakes pastries or serves lattes.
+    pub fn consume_bakery_ingredients(&mut self, milk: u32, eggs: u32) -> bool {
+        if self.farm_supply.milk < milk || self.farm_supply.eggs < eggs {
+            return false;
+        }
+        self.farm_supply.milk -= milk;
+        self.farm_supply.eggs -= eggs;
+        true
+    }
+
+    /// Register or pet a town companion dog/cat, boosting affection and restoring rest.
+    pub fn pet_companion(&mut self, animal_id: u64) -> bool {
+        let Some(c) = self.companions.iter_mut().find(|c| c.animal_id == animal_id) else {
+            return false;
+        };
+        c.affection = (c.affection + 0.14).min(1.0);
+        c.rest = (c.rest + 0.08).min(1.0);
+        true
+    }
+
+    /// Whether wild songbirds are actively singing outdoors (false when sheltering from storms or extinct).
+    pub fn songbirds_singing(&self, storm_danger: bool) -> bool {
+        if storm_danger {
+            return false;
+        }
+        self.populations
+            .get("Songbird")
+            .map_or(true, |p| p.count > 0)
+    }
 }
 
 #[cfg(test)]
@@ -151,5 +236,40 @@ mod tests {
             }
         }
         assert!(raided, "crashing prey via poaching drives starving predators into towns/bunkers");
+    }
+
+    #[test]
+    fn utopia_sim_livestock_companions_and_storm_birdsong_work() {
+        let mut eco = EcosystemWorld::default();
+        eco.populations.insert(
+            "Songbird".to_string(),
+            EcoPopulation {
+                species: "Songbird".to_string(),
+                niche: EcoNiche::Grazer,
+                count: 18,
+                carrying_capacity: 40,
+                domesticated: 0,
+                hunger_pressure: 0.1,
+            },
+        );
+        assert!(eco.songbirds_singing(false));
+        assert!(!eco.songbirds_singing(true));
+
+        let milk_before = eco.farm_supply.milk;
+        eco.produce_farm_day();
+        assert!(eco.farm_supply.milk > milk_before);
+        assert!(eco.consume_bakery_ingredients(2, 2));
+
+        eco.companions.push(CompanionBond {
+            animal_id: 2001,
+            name: "Biscuit".to_string(),
+            species: "Town Dog".to_string(),
+            owner_id: Some(2),
+            hunger: 0.8,
+            rest: 0.7,
+            affection: 0.6,
+        });
+        assert!(eco.pet_companion(2001));
+        assert!(eco.companions[0].affection > 0.7);
     }
 }

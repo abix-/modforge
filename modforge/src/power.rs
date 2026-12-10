@@ -6,6 +6,8 @@
 //! order, each powered only if the whole of its draw is left (Rust's
 //! electricity: a consumer short of its draw does not run). Engine-free.
 
+use std::collections::BTreeMap;
+
 use serde::{Deserialize, Serialize};
 
 /// One generator: what it gives running, and how long one fuel lasts it.
@@ -65,6 +67,67 @@ pub fn share(supply: f32, draws: &[f32]) -> Vec<bool> {
         .collect()
 }
 
+/// Real municipal power accounting for Topside (`Utopia Sim 2`):
+/// every Plaza streetlamp, string light, window glow, bakery oven, cafe machine,
+/// radio, and fountain pump draws real kW from the town substation grid.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct MunicipalGrid {
+    pub substation_output_kw: f32,
+    pub breaker_closed: bool,
+    pub loads: BTreeMap<String, f32>,
+}
+
+impl Default for MunicipalGrid {
+    fn default() -> Self {
+        let mut loads = BTreeMap::new();
+        loads.insert("bakery_oven".to_string(), 14.0);
+        loads.insert("cafe_machine".to_string(), 8.0);
+        loads.insert("fountain_pump".to_string(), 6.0);
+        loads.insert("plaza_radio".to_string(), 2.0);
+        loads.insert("plaza_string_lights".to_string(), 12.0);
+        loads.insert("streetlamps".to_string(), 18.0);
+        loads.insert("window_glow".to_string(), 24.0);
+        Self {
+            substation_output_kw: 120.0,
+            breaker_closed: true,
+            loads,
+        }
+    }
+}
+
+impl MunicipalGrid {
+    pub fn total_draw_kw(&self) -> f32 {
+        self.loads.values().copied().sum()
+    }
+
+    pub fn grid_powered(&self) -> bool {
+        self.breaker_closed && self.substation_output_kw > 0.0
+    }
+
+    pub fn trip_breaker(&mut self) {
+        self.breaker_closed = false;
+    }
+
+    pub fn restore_breaker(&mut self) {
+        self.breaker_closed = true;
+    }
+
+    /// True if `device` receives its full kW draw via `share()` on the active substation supply.
+    pub fn is_device_powered(&self, device: &str) -> bool {
+        if !self.grid_powered() {
+            return false;
+        }
+        let keys: Vec<&String> = self.loads.keys().collect();
+        let draws: Vec<f32> = self.loads.values().copied().collect();
+        let states = share(self.substation_output_kw, &draws);
+        keys.iter()
+            .zip(states)
+            .find(|(k, _)| k.as_str() == device)
+            .map_or(true, |(_, on)| on)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -78,5 +141,27 @@ mod tests {
         assert_eq!(burning.run(&def, 0, 30.0), (0, false));
         assert_eq!(share(10.0, &[4.0, 8.0, 5.0]), vec![true, false, true]);
         assert_eq!(share(0.0, &[1.0]), vec![false]);
+    }
+
+    #[test]
+    fn municipal_grid_accounts_loads_and_darkens_on_breaker_trip() {
+        let mut grid = MunicipalGrid::default();
+        assert!(grid.grid_powered());
+        assert!(grid.total_draw_kw() >= 80.0);
+        assert!(grid.is_device_powered("plaza_string_lights"));
+        assert!(grid.is_device_powered("streetlamps"));
+        assert!(grid.is_device_powered("cafe_machine"));
+
+        grid.trip_breaker();
+        assert!(!grid.grid_powered());
+        assert!(!grid.is_device_powered("plaza_string_lights"));
+        assert!(!grid.is_device_powered("streetlamps"));
+        assert!(!grid.is_device_powered("plaza_radio"));
+
+        grid.restore_breaker();
+        assert!(grid.is_device_powered("plaza_string_lights"));
+        grid.substation_output_kw = 20.0;
+        assert!(grid.is_device_powered("bakery_oven"));
+        assert!(!grid.is_device_powered("window_glow"));
     }
 }
