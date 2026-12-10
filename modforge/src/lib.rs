@@ -240,6 +240,7 @@ pub mod seh;
 pub mod server;
 pub mod settings;
 pub mod shutdown;
+pub mod sim_kernels;
 pub mod snapshots;
 pub mod statetree;
 pub mod stealth;
