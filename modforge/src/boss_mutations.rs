@@ -90,6 +90,147 @@ impl ProceduralBoss {
     }
 }
 
+/// Persistent emergent lineage for any living actor (`Deep Sim 5`).
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ActorLineage {
+    pub actor_id: u64,
+    pub name: String,
+    pub kills: u32,
+    pub storm_exposures: u32,
+    pub scars: Vec<String>,
+    pub legend_title: Option<String>,
+    pub mutated_boss: Option<ProceduralBoss>,
+}
+
+/// World registry of actor lineages and emergent boss evolutions (`Deep Sim 5`).
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct LineageBoard {
+    pub actors: std::collections::BTreeMap<u64, ActorLineage>,
+}
+
+impl LineageBoard {
+    pub fn entry_mut(&mut self, actor_id: u64, name: &str) -> &mut ActorLineage {
+        let e = self.actors.entry(actor_id).or_insert_with(|| ActorLineage {
+            actor_id,
+            name: name.to_string(),
+            ..Default::default()
+        });
+        if e.name.is_empty() {
+            e.name = name.to_string();
+        }
+        e
+    }
+
+    pub fn record_kill(&mut self, actor_id: u64, name: &str) -> u32 {
+        let e = self.entry_mut(actor_id, name);
+        e.kills = e.kills.saturating_add(1);
+        if e.kills >= 3 && e.legend_title.is_none() {
+            e.legend_title = Some(format!("{} the Veteran", e.name));
+        }
+        e.kills
+    }
+
+    pub fn record_scar(&mut self, actor_id: u64, name: &str, scar: impl Into<String>) {
+        let e = self.entry_mut(actor_id, name);
+        let s = scar.into();
+        if !e.scars.contains(&s) && e.scars.len() < 8 {
+            e.scars.push(s);
+        }
+    }
+
+    pub fn record_storm_exposure(&mut self, actor_id: u64, name: &str) -> u32 {
+        let e = self.entry_mut(actor_id, name);
+        e.storm_exposures = e.storm_exposures.saturating_add(1);
+        e.storm_exposures
+    }
+
+    pub fn try_evolve_boss(
+        &mut self,
+        seed: u64,
+        actor_id: u64,
+        name: &str,
+        distance_m: f32,
+        storm_shifts: u32,
+    ) -> Option<ProceduralBoss> {
+        let e = self.entry_mut(actor_id, name);
+        if e.mutated_boss.is_some() {
+            return e.mutated_boss.clone();
+        }
+        if e.kills >= 2 || e.storm_exposures >= 2 || e.scars.len() >= 2 {
+            let boss = ProceduralBoss::generate(seed ^ actor_id, name, distance_m, storm_shifts.max(1));
+            e.legend_title = Some(boss.name.clone());
+            e.mutated_boss = Some(boss.clone());
+            return Some(boss);
+        }
+        None
+    }
+}
+
+/// Independent Three-Way Conflict: Player Coalition vs Rival Syndicates vs Chaos/The Other (`Deep Sim 5`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum ConflictSide {
+    PlayerCoalition,
+    RivalSyndicates,
+    ChaosTheOther,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ChaosSkirmish {
+    pub day: u32,
+    pub attacker: ConflictSide,
+    pub defender: ConflictSide,
+    pub district: String,
+    pub intensity: f32,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ThreeWayConflict {
+    pub chaos_pressure: f32,
+    pub rival_strength: f32,
+    pub active_skirmishes: Vec<ChaosSkirmish>,
+}
+
+impl ThreeWayConflict {
+    pub fn step_day(&mut self, seed: u64, day: u32, storm_shifts: u32) -> Option<ChaosSkirmish> {
+        if storm_shifts == 0 {
+            self.chaos_pressure = 0.0;
+            return None;
+        }
+        self.chaos_pressure = (self.chaos_pressure + 0.12 * storm_shifts as f32).min(1.0);
+        if self.rival_strength <= 0.01 {
+            self.rival_strength = 0.65;
+        }
+        let h = seed
+            .wrapping_mul(0x9E37_79B9_7F4A_7C15)
+            ^ u64::from(day).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+        let defender = if h % 2 == 0 {
+            ConflictSide::RivalSyndicates
+        } else {
+            ConflictSide::PlayerCoalition
+        };
+        let districts = ["North Plaza", "Substation Yard", "Riverfront Pier", "Old Quarry", "West Ridge"];
+        let district = districts[(h as usize) % districts.len()].to_string();
+        let skirmish = ChaosSkirmish {
+            day,
+            attacker: ConflictSide::ChaosTheOther,
+            defender,
+            district,
+            intensity: (0.35 + self.chaos_pressure * 0.65).clamp(0.2, 1.0),
+        };
+        if defender == ConflictSide::RivalSyndicates {
+            self.rival_strength = (self.rival_strength - 0.08).max(0.15);
+        }
+        self.active_skirmishes.push(skirmish.clone());
+        if self.active_skirmishes.len() > 12 {
+            self.active_skirmishes.remove(0);
+        }
+        Some(skirmish)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -102,5 +243,21 @@ mod tests {
         assert!(b2.max_hp > b1.max_hp * 3.0);
         assert!(b2.affixes.len() >= 2);
         assert!(b2.guaranteed_loot_tier > b1.guaranteed_loot_tier);
+    }
+
+    #[test]
+    fn actor_lineage_evolves_boss_and_three_way_conflict_activates_post_storm() {
+        let mut lb = LineageBoard::default();
+        lb.record_kill(42, "Raider Vance");
+        lb.record_scar(42, "Raider Vance", "lightning burn");
+        assert!(lb.try_evolve_boss(7, 42, "Raider Vance", 180.0, 1).is_none());
+        lb.record_storm_exposure(42, "Raider Vance");
+        lb.record_storm_exposure(42, "Raider Vance");
+        assert!(lb.try_evolve_boss(7, 42, "Raider Vance", 180.0, 1).is_some());
+
+        let mut tw = ThreeWayConflict::default();
+        assert!(tw.step_day(7, 1, 0).is_none());
+        let sk = tw.step_day(7, 9, 1).expect("chaos skirmish post-storm");
+        assert_eq!(sk.attacker, ConflictSide::ChaosTheOther);
     }
 }

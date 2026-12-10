@@ -91,10 +91,11 @@ impl Default for MunicipalGrid {
         loads.insert("plaza_string_lights".to_string(), 12.0);
         loads.insert("smelter_foundry".to_string(), 22.0);
         loads.insert("streetlamps".to_string(), 18.0);
+        loads.insert("town_tram".to_string(), 20.0);
         loads.insert("water_pump".to_string(), 8.0);
         loads.insert("window_glow".to_string(), 24.0);
         Self {
-            substation_output_kw: 180.0,
+            substation_output_kw: 200.0,
             breaker_closed: true,
             loads,
         }

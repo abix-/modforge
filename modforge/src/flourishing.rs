@@ -126,7 +126,102 @@ pub struct NoticeboardFavor {
     pub completed_by: Option<u64>,
 }
 
-/// Single source of truth for flourishing drives, personal memories, and favors.
+/// Cozy home/porch decor item placeable by player or NPCs (`Utopia Life 3`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum HomeDecorKind {
+    PottedOlive,
+    ReadingLamp,
+    WovenRug,
+    PorchPlanter,
+    CafeBistroTable,
+}
+
+impl HomeDecorKind {
+    pub const ALL: [HomeDecorKind; 5] = [
+        Self::PottedOlive,
+        Self::ReadingLamp,
+        Self::WovenRug,
+        Self::PorchPlanter,
+        Self::CafeBistroTable,
+    ];
+
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::PottedOlive => "Potted Olive Tree",
+            Self::ReadingLamp => "Warm Porch Lantern",
+            Self::WovenRug => "Mediterranean Porch Bench",
+            Self::PorchPlanter => "Terracotta Olive Planter",
+            Self::CafeBistroTable => "Porch Bistro Table",
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct PlacedDecor {
+    pub id: u32,
+    pub kind: HomeDecorKind,
+    pub pos: [f32; 3],
+    pub owner_id: u64,
+}
+
+/// Community Plaza amenity upgrades funded with real materials (`Utopia Life 3`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+pub enum PlazaAmenityKind {
+    Benches,
+    Lanterns,
+    Planters,
+    FountainMosaic,
+}
+
+impl PlazaAmenityKind {
+    pub const ALL: [PlazaAmenityKind; 4] = [
+        Self::Benches,
+        Self::Lanterns,
+        Self::Planters,
+        Self::FountainMosaic,
+    ];
+
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Benches => "Plaza Limestone Benches",
+            Self::Lanterns => "Warm Plaza Lanterns",
+            Self::Planters => "Terracotta Olive Planters",
+            Self::FountainMosaic => "Plaza Bistro Tables",
+        }
+    }
+}
+
+/// Extended companion pet tricks & sunlit napping (`Utopia Life 3`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum PetTrick {
+    Sit,
+    Spin,
+    Fetch,
+    SunNap,
+}
+
+impl PetTrick {
+    pub const ALL: [PetTrick; 4] = [Self::Sit, Self::Spin, Self::Fetch, Self::SunNap];
+
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Sit => "Sit",
+            Self::Spin => "Spin",
+            Self::Fetch => "Fetch",
+            Self::SunNap => "Sunlit Nap",
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct AdoptedPet {
+    pub name: String,
+    pub owner_id: u64,
+    pub bond: f32,
+    pub tricks_learned: Vec<PetTrick>,
+}
+
+/// Single source of truth for flourishing drives, personal memories, favors, decor & pets.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct FlourishingBoard {
@@ -134,6 +229,9 @@ pub struct FlourishingBoard {
     pub memories: BTreeMap<u64, Vec<PersonalMemory>>,
     pub favors: Vec<NoticeboardFavor>,
     pub last_favor_day: u32,
+    pub home_decor: Vec<PlacedDecor>,
+    pub plaza_amenities: BTreeMap<PlazaAmenityKind, u32>,
+    pub adopted_pets: BTreeMap<String, AdoptedPet>,
 }
 
 impl FlourishingBoard {
@@ -289,6 +387,53 @@ impl FlourishingBoard {
     pub fn next_open_favor(&self) -> Option<&NoticeboardFavor> {
         self.favors.iter().find(|f| f.completed_by.is_none())
     }
+
+    pub fn place_home_decor(&mut self, owner_id: u64, kind: HomeDecorKind, pos: [f32; 3]) -> PlacedDecor {
+        let id = (self.home_decor.len() as u32) + 1;
+        let item = PlacedDecor { id, kind, pos, owner_id };
+        self.home_decor.push(item.clone());
+        let d = self.drives_mut(owner_id);
+        d.rest += 0.08;
+        d.pleasure += 0.10;
+        d.purpose += 0.06;
+        d.clamp();
+        item
+    }
+
+    pub fn contribute_plaza_upgrade(&mut self, actor_id: u64, kind: PlazaAmenityKind) -> u32 {
+        let tier = self.plaza_amenities.entry(kind).or_insert(0);
+        *tier = tier.saturating_add(1).min(5);
+        let new_tier = *tier;
+        let d = self.drives_mut(actor_id);
+        d.community += 0.16;
+        d.purpose += 0.14;
+        d.pleasure += 0.08;
+        d.clamp();
+        new_tier
+    }
+
+    pub fn perform_pet_trick(&mut self, actor_id: u64, pet_name: &str, trick: PetTrick) -> (f32, usize) {
+        let pet = self.adopted_pets.entry(pet_name.to_string()).or_insert_with(|| AdoptedPet {
+            name: pet_name.to_string(),
+            owner_id: actor_id,
+            bond: 0.25,
+            tricks_learned: Vec::new(),
+        });
+        pet.bond = (pet.bond + 0.15).min(1.0);
+        if !pet.tricks_learned.contains(&trick) {
+            pet.tricks_learned.push(trick);
+        }
+        let bond = pet.bond;
+        let learned = pet.tricks_learned.len();
+        let d = self.drives_mut(actor_id);
+        d.pleasure += 0.14;
+        d.community += 0.08;
+        if trick == PetTrick::SunNap {
+            d.rest += 0.10;
+        }
+        d.clamp();
+        (bond, learned)
+    }
 }
 
 #[cfg(test)]
@@ -326,5 +471,20 @@ mod tests {
         let h2 = hobby_of(777, 12);
         assert_eq!(h1, h2);
         assert!(!h1.label().is_empty());
+    }
+
+    #[test]
+    fn utopia_life_3_decor_plaza_upgrades_and_pet_tricks_work() {
+        let mut board = FlourishingBoard::default();
+        let placed = board.place_home_decor(1, HomeDecorKind::PottedOlive, [1.0, 0.0, 2.0]);
+        assert_eq!(placed.id, 1);
+        assert_eq!(board.home_decor.len(), 1);
+
+        let tier = board.contribute_plaza_upgrade(1, PlazaAmenityKind::Lanterns);
+        assert_eq!(tier, 1);
+
+        let (bond, learned) = board.perform_pet_trick(1, "Biscuit", PetTrick::Spin);
+        assert!(bond > 0.35);
+        assert_eq!(learned, 1);
     }
 }

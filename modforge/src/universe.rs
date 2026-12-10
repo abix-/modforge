@@ -218,6 +218,18 @@ pub struct UniverseSim {
     /// Deep Sim 1: conserved shop inventories, depleting/regenerating world pools, and civic treasuries.
     #[serde(default)]
     pub town_stock: crate::economy::ConservedTownStock,
+    /// Craft-N 1..4: unified physical synthesis, PartGraph assembly, RuleGraph devices, Patents & Org factories.
+    #[serde(default)]
+    pub craft_engine: crate::craft_engine::CraftEngine,
+    /// Deep Sim 5: persistent actor lineage, scars, and emergent boss mutations.
+    #[serde(default)]
+    pub lineage: crate::boss_mutations::LineageBoard,
+    /// Deep Sim 5: independent Three-Way Conflict (Player vs Rivals vs Chaos/The Other).
+    #[serde(default)]
+    pub three_way: crate::boss_mutations::ThreeWayConflict,
+    /// Utopia Transit 2: grid-powered Town Tram, Regional Train timetable, and Riverfront Rowboats.
+    #[serde(default)]
+    pub transit: crate::transit::TransitNetwork,
     pub sports: SportsLeagueBoard,
     pub companions: CompanionRoster,
     pub forensics: ForensicsLab,
