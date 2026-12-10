@@ -357,3 +357,44 @@ fn bincode2_zstd_snapshot_and_background_saver_roundtrip_atomically() {
 
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn town_goap_domain_plans_multi_step_blackout_recovery_with_zero_allocs() {
+    use modforge::ram_index::town_goap::*;
+
+    let actions = default_town_goap_actions();
+    let mut planner = ReusableGoapPlanner::with_capacity(512);
+
+    // Injured, broke, blackout, no scrap, wants F_GRID_ON | F_HEALTHY:
+    // Must chain: gather scrap -> repair utility -> earn cash -> clinic heal (or sanctuary).
+    let start = F_SHOP_OPEN;
+    let goal = F_GRID_ON | F_HEALTHY;
+    let (plan, cost) = planner
+        .plan(&actions, start, goal, 2, 3, 4_000)
+        .expect("TownGoapDomain must synthesize multi-step blackout recovery plan");
+    assert!(plan.len() >= 3, "expected multi-step plan (>=3 steps), got {plan:?}");
+    assert!(plan.contains(&ACT_HARDWARE_CRAFT_BUILD));
+    assert!(plan.contains(&ACT_REPAIR_UTILITY));
+    assert!(cost > 0);
+
+    // Zero heap allocations across 50 consecutive TownGoapDomain plans after warmup
+    let before = ALLOC_COUNT.load(Ordering::Relaxed);
+    let mut sum = 0u64;
+    for i in 0..50 {
+        let g = if i % 2 == 0 {
+            F_GRID_ON | F_HEALTHY
+        } else {
+            F_FED | F_PLEASURE
+        };
+        let (_, c) = planner.plan(&actions, start, g, 2, 3, 4_000).unwrap();
+        sum += c as u64;
+    }
+    let after = ALLOC_COUNT.load(Ordering::Relaxed);
+    black_box(sum);
+    assert_eq!(
+        after - before,
+        0,
+        "TownGoapDomain must allocate 0 times after warmup, got {}",
+        after - before
+    );
+}

@@ -895,3 +895,199 @@ impl BackgroundSaver {
         }
     }
 }
+
+// ===========================================================================
+// 6. Universal Town GOAP Domain (`Brain-N` multi-step citizen planner catalog)
+// ===========================================================================
+pub mod town_goap {
+    use super::GoapAction;
+
+    // World-state bitmask flags (64-bit)
+    pub const F_GRID_ON: u64 = 1 << 0;
+    pub const F_SHOP_OPEN: u64 = 1 << 1;
+    pub const F_HAS_CASH: u64 = 1 << 2;
+    pub const F_HAS_FOOD: u64 = 1 << 3;
+    pub const F_HAS_SCRAP: u64 = 1 << 4;
+    pub const F_HEALTHY: u64 = 1 << 5;
+    pub const F_FED: u64 = 1 << 6;
+    pub const F_RESTED: u64 = 1 << 7;
+    pub const F_HEAT_CLEAR: u64 = 1 << 8;
+    pub const F_PLEASURE: u64 = 1 << 9;
+    pub const F_BOUNTY_DONE: u64 = 1 << 10;
+    pub const F_RESEARCHED: u64 = 1 << 11;
+
+    // Canonical citizen verb IDs (aligned with Topside's ParityDesire enum)
+    pub const ACT_CLINIC_HEAL: u16 = 1;
+    pub const ACT_BANK_INVEST: u16 = 2;
+    pub const ACT_GO_FISHING: u16 = 3;
+    pub const ACT_TEND_FARM: u16 = 4;
+    pub const ACT_BAR_JUKEBOX: u16 = 5;
+    pub const ACT_SCHOOL_RESEARCH: u16 = 6;
+    pub const ACT_CHURCH_REFLECT: u16 = 7;
+    pub const ACT_HARDWARE_CRAFT_BUILD: u16 = 8;
+    pub const ACT_WASH_HEAT_LAUNDROMAT: u16 = 9;
+    pub const ACT_SABOTAGE_UTILITY: u16 = 10;
+    pub const ACT_REPAIR_UTILITY: u16 = 11;
+    pub const ACT_HUNT_BOUNTY: u16 = 12;
+    pub const ACT_PLAZA_CAFE_CHAT: u16 = 13;
+    pub const ACT_PLAZA_BENCH_READ: u16 = 14;
+    pub const ACT_GARDEN_WATERING: u16 = 15;
+    pub const ACT_PLAZA_WAVE_GREETING: u16 = 16;
+    pub const ACT_MORNING_MARKET_HAUL: u16 = 17;
+
+    /// Build the canonical multi-step town GOAP action catalog.
+    /// Every goal has both an optimal powered/shop path and an off-grid fallback path.
+    pub fn default_town_goap_actions() -> Vec<GoapAction> {
+        vec![
+            // Healing: clinic needs cash + live grid power
+            GoapAction {
+                id: ACT_CLINIC_HEAL,
+                req_set: F_HAS_CASH | F_GRID_ON,
+                req_clear: 0,
+                eff_set: F_HEALTHY,
+                eff_clear: F_HAS_CASH,
+                cost: 3,
+            },
+            // Off-grid self-care / rest at church/sanctuary if clinic is down
+            GoapAction {
+                id: ACT_CHURCH_REFLECT,
+                req_set: 0,
+                req_clear: 0,
+                eff_set: F_HEALTHY | F_PLEASURE,
+                eff_clear: 0,
+                cost: 8,
+            },
+            // Gathering scrap & parts (works even during blackout)
+            GoapAction {
+                id: ACT_HARDWARE_CRAFT_BUILD,
+                req_set: 0,
+                req_clear: F_HAS_SCRAP,
+                eff_set: F_HAS_SCRAP,
+                eff_clear: 0,
+                cost: 3,
+            },
+            // Restoring municipal grid requires scrap
+            GoapAction {
+                id: ACT_REPAIR_UTILITY,
+                req_set: F_HAS_SCRAP,
+                req_clear: F_GRID_ON,
+                eff_set: F_GRID_ON,
+                eff_clear: F_HAS_SCRAP,
+                cost: 3,
+            },
+            // Earning cash + producing food (conserved work loops, work even when shops close)
+            GoapAction {
+                id: ACT_MORNING_MARKET_HAUL,
+                req_set: 0,
+                req_clear: 0,
+                eff_set: F_HAS_CASH | F_HAS_FOOD,
+                eff_clear: 0,
+                cost: 4,
+            },
+            GoapAction {
+                id: ACT_TEND_FARM,
+                req_set: 0,
+                req_clear: 0,
+                eff_set: F_HAS_FOOD | F_FED,
+                eff_clear: 0,
+                cost: 5,
+            },
+            GoapAction {
+                id: ACT_GO_FISHING,
+                req_set: 0,
+                req_clear: 0,
+                eff_set: F_HAS_FOOD | F_FED | F_PLEASURE,
+                eff_clear: 0,
+                cost: 6,
+            },
+            // Cafe dining (fast + high pleasure when shop is open and citizen has cash)
+            GoapAction {
+                id: ACT_PLAZA_CAFE_CHAT,
+                req_set: F_HAS_CASH | F_SHOP_OPEN,
+                req_clear: 0,
+                eff_set: F_FED | F_PLEASURE,
+                eff_clear: F_HAS_CASH,
+                cost: 2,
+            },
+            // Free Plaza rest & third-place community verbs
+            GoapAction {
+                id: ACT_PLAZA_BENCH_READ,
+                req_set: 0,
+                req_clear: 0,
+                eff_set: F_RESTED | F_PLEASURE,
+                eff_clear: 0,
+                cost: 3,
+            },
+            GoapAction {
+                id: ACT_GARDEN_WATERING,
+                req_set: 0,
+                req_clear: 0,
+                eff_set: F_HAS_CASH | F_PLEASURE,
+                eff_clear: 0,
+                cost: 4,
+            },
+            GoapAction {
+                id: ACT_PLAZA_WAVE_GREETING,
+                req_set: 0,
+                req_clear: 0,
+                eff_set: F_PLEASURE,
+                eff_clear: 0,
+                cost: 2,
+            },
+            // Evening bar + jukebox (needs cash + grid)
+            GoapAction {
+                id: ACT_BAR_JUKEBOX,
+                req_set: F_HAS_CASH | F_GRID_ON,
+                req_clear: 0,
+                eff_set: F_PLEASURE | F_RESTED,
+                eff_clear: F_HAS_CASH,
+                cost: 2,
+            },
+            // Laundromat heat washing (needs cash)
+            GoapAction {
+                id: ACT_WASH_HEAT_LAUNDROMAT,
+                req_set: F_HAS_CASH,
+                req_clear: 0,
+                eff_set: F_HEAT_CLEAR,
+                eff_clear: F_HAS_CASH,
+                cost: 3,
+            },
+            // Bounty hunting (earns cash + clears bounty goal)
+            GoapAction {
+                id: ACT_HUNT_BOUNTY,
+                req_set: F_HEALTHY,
+                req_clear: 0,
+                eff_set: F_BOUNTY_DONE | F_HAS_CASH,
+                eff_clear: 0,
+                cost: 4,
+            },
+            // Research at school (needs grid power)
+            GoapAction {
+                id: ACT_SCHOOL_RESEARCH,
+                req_set: F_GRID_ON,
+                req_clear: 0,
+                eff_set: F_RESEARCHED,
+                eff_clear: 0,
+                cost: 3,
+            },
+            // Banking / investing (requires cash)
+            GoapAction {
+                id: ACT_BANK_INVEST,
+                req_set: F_HAS_CASH | F_SHOP_OPEN,
+                req_clear: 0,
+                eff_set: F_HAS_CASH | F_PLEASURE,
+                eff_clear: 0,
+                cost: 3,
+            },
+            // Sabotage (deliberate chaos actor goal)
+            GoapAction {
+                id: ACT_SABOTAGE_UTILITY,
+                req_set: F_GRID_ON,
+                req_clear: 0,
+                eff_set: 0,
+                eff_clear: F_GRID_ON,
+                cost: 5,
+            },
+        ]
+    }
+}
