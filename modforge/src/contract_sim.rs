@@ -43,10 +43,32 @@ pub struct Employment {
     pub active: bool,
 }
 
+/// Physical point-to-point delivery job (`Deep Sim 2`. No instant ATM payouts).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum DeliveryKind {
+    Parcel,
+    Pizza,
+    FarmCrate,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct PhysicalDelivery {
+    pub id: u64,
+    pub kind: DeliveryKind,
+    pub origin_anchor: String,
+    pub target_anchor: String,
+    pub recipient_name: String,
+    pub reward_cash: i64,
+    pub accepted_by: Option<u64>,
+    pub completed: bool,
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct LaborBoard {
     pub next_id: u64,
     pub jobs: Vec<Employment>,
+    pub deliveries: Vec<PhysicalDelivery>,
 }
 
 impl LaborBoard {
@@ -113,6 +135,46 @@ impl LaborBoard {
         }
         ent.active = true;
         true
+    }
+
+    /// Create or accept a real physical delivery contract (`Deep Sim 2`).
+    pub fn post_delivery(
+        &mut self,
+        kind: DeliveryKind,
+        origin_anchor: &str,
+        target_anchor: &str,
+        recipient_name: &str,
+        reward_cash: i64,
+        accepted_by: Option<u64>,
+    ) -> u64 {
+        self.next_id += 1;
+        let id = self.next_id;
+        self.deliveries.push(PhysicalDelivery {
+            id,
+            kind,
+            origin_anchor: origin_anchor.to_string(),
+            target_anchor: target_anchor.to_string(),
+            recipient_name: recipient_name.to_string(),
+            reward_cash,
+            accepted_by,
+            completed: false,
+        });
+        id
+    }
+
+    pub fn active_delivery_for(&self, actor_id: u64) -> Option<&PhysicalDelivery> {
+        self.deliveries
+            .iter()
+            .find(|d| d.accepted_by == Some(actor_id) && !d.completed)
+    }
+
+    pub fn complete_delivery(&mut self, delivery_id: u64, actor_id: u64) -> Option<i64> {
+        let d = self
+            .deliveries
+            .iter_mut()
+            .find(|d| d.id == delivery_id && d.accepted_by == Some(actor_id) && !d.completed)?;
+        d.completed = true;
+        Some(d.reward_cash)
     }
 }
 

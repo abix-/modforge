@@ -26,6 +26,11 @@ pub enum WorldImpulse {
     PoacherDemand { buyer_faction: String, substance: String, bounty: u32 },
     BankInsolvent { branch: String, district: String },
     MutinyTriggered { company: String, former_employer: String },
+    /// Deep Sim 7: 3D cross-system causality impulses (Weather x MatterProps x Power x Sound/Sight x Economy).
+    RainConductedArc { district: String, location: String },
+    PowerOutage { district: String },
+    AcousticAlert { source_pos: [f32; 3], radius_m: f32, kind: String },
+    SealedRoomOxygenLow { room: String, oxygen: f32 },
 }
 
 /// Bounded deterministic causal queue processed inside `UniverseSim::step_day`.

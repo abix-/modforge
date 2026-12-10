@@ -84,12 +84,17 @@ impl Default for MunicipalGrid {
         loads.insert("bakery_oven".to_string(), 14.0);
         loads.insert("cafe_machine".to_string(), 8.0);
         loads.insert("fountain_pump".to_string(), 6.0);
+        loads.insert("gas_pump".to_string(), 6.0);
+        loads.insert("laundromat".to_string(), 10.0);
+        loads.insert("pizza_oven".to_string(), 12.0);
         loads.insert("plaza_radio".to_string(), 2.0);
         loads.insert("plaza_string_lights".to_string(), 12.0);
+        loads.insert("smelter_foundry".to_string(), 22.0);
         loads.insert("streetlamps".to_string(), 18.0);
+        loads.insert("water_pump".to_string(), 8.0);
         loads.insert("window_glow".to_string(), 24.0);
         Self {
-            substation_output_kw: 120.0,
+            substation_output_kw: 180.0,
             breaker_closed: true,
             loads,
         }
@@ -111,6 +116,18 @@ impl MunicipalGrid {
 
     pub fn restore_breaker(&mut self) {
         self.breaker_closed = true;
+    }
+
+    /// Physical repair of a tripped/damaged breaker requiring real scrap parts (`Deep Sim 3`).
+    pub fn repair_with_parts(&mut self, scrap_used: u32) -> bool {
+        if scrap_used == 0 {
+            return false;
+        }
+        self.breaker_closed = true;
+        if self.substation_output_kw < 180.0 {
+            self.substation_output_kw = 180.0;
+        }
+        true
     }
 
     /// True if `device` receives its full kW draw via `share()` on the active substation supply.

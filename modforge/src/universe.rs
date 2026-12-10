@@ -215,6 +215,9 @@ pub struct UniverseSim {
     /// window glows, bakery oven, cafe machine, Plaza radio, fountain pump).
     #[serde(default)]
     pub municipal_grid: crate::power::MunicipalGrid,
+    /// Deep Sim 1: conserved shop inventories, depleting/regenerating world pools, and civic treasuries.
+    #[serde(default)]
+    pub town_stock: crate::economy::ConservedTownStock,
     pub sports: SportsLeagueBoard,
     pub companions: CompanionRoster,
     pub forensics: ForensicsLab,

@@ -897,4 +897,141 @@ mod tests {
         assert!(ok.succeeded && ok.stolen_credits == 400 && ok.evidence_filed);
         assert!(!fw.governments["town"].docket.is_empty(), "witnessed robbery files trial evidence");
     }
+
+    #[test]
+    fn conserved_town_stock_depletes_regenerates_and_never_mints_cash() {
+        let mut stock = ConservedTownStock::default();
+        assert!(stock.take_stock("gun_locker", 2));
+        assert_eq!(stock.stock_of("gun_locker"), 4);
+        assert!(!stock.take_stock("gun_locker", 99));
+        stock.add_stock("gun_locker", 3);
+        assert_eq!(stock.stock_of("gun_locker"), 7);
+
+        let got = stock.harvest_pool("river_fish", 5);
+        assert_eq!(got, 5);
+        let pool_after = stock.pool_of("river_fish");
+        stock.regen_pools_day();
+        assert!(stock.pool_of("river_fish") >= pool_after);
+
+        let paid = stock.transfer_from_treasury("post_office", 250);
+        assert_eq!(paid, 250);
+        let drained = stock.transfer_from_treasury("post_office", 99_999);
+        assert_eq!(drained, 550);
+        assert_eq!(stock.transfer_from_treasury("post_office", 10), 0);
+    }
+}
+
+/// Conserved town shop inventories, depleting/regenerating resource pools, and
+/// civic treasuries (`Deep Sim 1`. Zero magic-item/free-money ATMs).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ConservedTownStock {
+    pub shop_stock: BTreeMap<String, u32>,
+    pub node_pools: BTreeMap<String, (u32, u32)>,
+    pub shop_treasury: BTreeMap<String, i64>,
+}
+
+impl Default for ConservedTownStock {
+    fn default() -> Self {
+        let mut shop_stock = BTreeMap::new();
+        for (k, v) in [
+            ("gun_locker", 6u32),
+            ("med_cabinet", 10),
+            ("lumber_rack", 18),
+            ("gas_pump_liters", 160),
+            ("flea_market", 12),
+            ("bakery_bread", 8),
+            ("pizza_pies", 6),
+            ("butcher_cuts", 8),
+            ("foundry_ingots", 6),
+        ] {
+            shop_stock.insert(k.to_string(), v);
+        }
+        let mut node_pools = BTreeMap::new();
+        for (k, cur, max) in [
+            ("garden_beds", 10u32, 12u32),
+            ("river_fish", 16, 20),
+            ("salvage_yard", 14, 16),
+            ("car_wrecks", 6, 8),
+            ("town_well_liters", 240, 300),
+            ("fire_engine_liters", 180, 200),
+        ] {
+            node_pools.insert(k.to_string(), (cur, max));
+        }
+        let mut shop_treasury = BTreeMap::new();
+        for (k, v) in [
+            ("town_civic", 4000i64),
+            ("tavern", 600),
+            ("market", 900),
+            ("post_office", 800),
+            ("hardware", 1200),
+        ] {
+            shop_treasury.insert(k.to_string(), v);
+        }
+        Self {
+            shop_stock,
+            node_pools,
+            shop_treasury,
+        }
+    }
+}
+
+impl ConservedTownStock {
+    pub fn stock_of(&self, shop: &str) -> u32 {
+        self.shop_stock.get(shop).copied().unwrap_or(0)
+    }
+
+    pub fn take_stock(&mut self, shop: &str, qty: u32) -> bool {
+        let Some(cur) = self.shop_stock.get_mut(shop) else {
+            return false;
+        };
+        if *cur < qty {
+            return false;
+        }
+        *cur -= qty;
+        true
+    }
+
+    pub fn add_stock(&mut self, shop: &str, qty: u32) {
+        *self.shop_stock.entry(shop.to_string()).or_default() += qty;
+    }
+
+    pub fn pool_of(&self, pool: &str) -> u32 {
+        self.node_pools.get(pool).map_or(0, |(c, _)| *c)
+    }
+
+    pub fn harvest_pool(&mut self, pool: &str, qty: u32) -> u32 {
+        let Some((cur, _)) = self.node_pools.get_mut(pool) else {
+            return 0;
+        };
+        let taken = (*cur).min(qty);
+        *cur -= taken;
+        taken
+    }
+
+    pub fn regen_pools_day(&mut self) {
+        for (cur, max) in self.node_pools.values_mut() {
+            let step = (*max / 4).max(1);
+            *cur = (*cur + step).min(*max);
+        }
+    }
+
+    /// Conserved treasury payout: never mints cash above what the treasury actually holds.
+    pub fn transfer_from_treasury(&mut self, treasury: &str, amount: i64) -> i64 {
+        if amount <= 0 {
+            return 0;
+        }
+        let Some(bal) = self.shop_treasury.get_mut(treasury) else {
+            return 0;
+        };
+        let paid = (*bal).max(0).min(amount);
+        *bal -= paid;
+        paid
+    }
+
+    pub fn deposit_treasury(&mut self, treasury: &str, amount: i64) {
+        if amount > 0 {
+            *self.shop_treasury.entry(treasury.to_string()).or_default() += amount;
+        }
+    }
 }
