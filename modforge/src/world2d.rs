@@ -437,7 +437,11 @@ impl World2d {
                 for x in 0..CHUNK {
                     let t = (first.0 + x, first.1 + y);
                     let g = &mut chunk.ground[index(t)];
-                    if town.is_street(t) {
+                    if town.is_plaza(t) {
+                        *g = Ground::Plaza;
+                    } else if town.is_bike_lane(t) {
+                        *g = Ground::BikeLane;
+                    } else if town.is_street(t) {
                         *g = Ground::Road;
                     } else if town.is_sidewalk(t) {
                         *g = Ground::Sidewalk;

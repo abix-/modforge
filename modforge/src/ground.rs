@@ -76,6 +76,10 @@ pub enum Ground {
     Road,
     /// A concrete sidewalk flanking town roads for pedestrian traffic.
     Sidewalk,
+    /// A car-free warm European cobblestone central plaza (`Plaza Town 1`).
+    Plaza,
+    /// A dedicated terracotta/brick bicycle lane radiating into the Plaza (`Plaza Town 2`).
+    BikeLane,
     Water,
     Cliff,
     /// Past the world's edge: nothing is there and nobody goes.

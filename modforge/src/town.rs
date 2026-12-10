@@ -100,6 +100,7 @@ pub struct RolledHouse {
 /// Which part of the town a lot or street is in.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Part {
+    Plaza,
     MainStreet,
     Residential,
     CulDeSac,
@@ -145,6 +146,12 @@ pub struct Town {
     pub turnarounds: Vec<(Vec2, f32)>,
     pub lots: Vec<Lot>,
     street_tiles: BTreeSet<Cell>,
+    plaza_center: Vec2,
+    plaza_half: f32,
+    plaza_tiles: BTreeSet<Cell>,
+    bike_lanes: Vec<Street>,
+    bike_lane_tiles: BTreeSet<Cell>,
+    plaza_portals: Vec<(Vec2, Vec2)>,
     house: HouseDef,
     seed: u64,
     /// The house lots over a bunker, the first the home one.
@@ -168,144 +175,117 @@ impl Town {
     /// the town's middle, is at `home`. The same every time for a seed.
     pub fn around(def: &TownDef, home: Vec2, seed: u64, bunkers: u32) -> Self {
         let roll = |k: u64| tile_hash(seed, (0, 0), TOWN_SALT + k);
-        let s = def.street;
+        let s = def.street.max(6.0);
         let (w, d) = (def.lot.x, def.lot.y);
-        let k = def.cul_de_sac_lots;
-        // Frontage slots a cul-de-sac takes off its street's outer side:
-        // its own street and the depth of a lot either side.
-        let slots = ((s + 2.0 * d) / w).ceil() as u32;
-        let (lo, hi) = def.cul_de_sacs;
-        let mut culs = lo + (roll(0) % u64::from(hi.saturating_sub(lo) + 1)) as u32;
-        // Lots on each side of each residential street: four sides, less
-        // the outer slots cul-de-sacs take, plus their houses.
-        let per = |c: u32| {
-            let wanted = i64::from(def.houses) - i64::from(c) * (2 * i64::from(k) + 1) + i64::from(c * slots);
-            (wanted.max(4) as u32).div_ceil(4)
-        };
-        while culs > 0 && per(culs) < slots * culs.div_ceil(2) {
-            culs -= 1;
-        }
-        let n = per(culs);
-        let span = n as f32 * w;
+        let rot_q = |q: u32, p: Vec2| (0..q % 4).fold(p, |acc, _| Vec2::new(-acc.y, acc.x));
+
         let mut lots = Vec::new();
         let mut streets = Vec::new();
-        let mut turnarounds = Vec::new();
-        let block = def.main_lot.y + d;
-        let yr = s + block;
-        let ends = span / 2.0 + s / 2.0;
-        // Main street, running out past the cross streets through the edge
-        // of town.
-        let edge_run = def.edge_lots as f32 * def.edge_lot.x;
-        streets.push(Street {
-            part: Part::MainStreet,
-            from: Vec2::new(-ends - s / 2.0 - edge_run, 0.0),
-            to: Vec2::new(ends + s / 2.0 + edge_run, 0.0),
-            width: s,
-        });
-        let m = def.main_lots.min((span / def.main_lot.x) as u32);
-        for side in [1.0f32, -1.0] {
-            for i in 0..m {
-                let x = -(m as f32 * def.main_lot.x) / 2.0 + def.main_lot.x * (i as f32 + 0.5);
+        let turnarounds = Vec::new();
+        let mut bike_lanes = Vec::new();
+        let mut plaza_portals = Vec::new();
+
+        // Ring 1. Car-Free Central Cobblestone Plaza (`Part::Plaza`, 40m x 40m
+        // square with ~36m open core inside storefront patios) framed by 8 tight
+        // shoulder-to-shoulder inward-facing storefronts and 4 offset pinwheel portals.
+        let plaza_half = 20.0_f32;
+        let plaza_lot = Vec2::new(24.0, 22.0);
+        let ring_r = 138.0_f32;
+        let portal_end = 44.0_f32;
+
+        for q in 0..4u32 {
+            // Pinwheel corner portal (car-free cobblestone corridor from 20..44m)
+            plaza_portals.push((rot_q(q, Vec2::new(-16.0, plaza_half)), rot_q(q, Vec2::new(0.0, -1.0))));
+
+            // 2 shoulder-to-shoulder inward-facing Plaza storefronts per edge (8 total)
+            for cx in [0.0_f32, 24.0_f32] {
                 lots.push(Lot {
-                    part: Part::MainStreet,
-                    at: Vec2::new(x, side * (s / 2.0 + def.main_lot.y / 2.0)),
-                    size: def.main_lot,
-                    front: Vec2::new(0.0, -side),
+                    part: Part::Plaza,
+                    at: rot_q(q, Vec2::new(cx, plaza_half + plaza_lot.y * 0.5)),
+                    size: plaza_lot,
+                    front: rot_q(q, Vec2::new(0.0, -1.0)),
                     house: false,
                 });
             }
-            // The edge of town, at both ends.
-            for end in [1.0f32, -1.0] {
-                for i in 0..def.edge_lots {
-                    let x = end * (ends + s / 2.0 + def.edge_lot.x * (i as f32 + 0.5));
-                    lots.push(Lot {
-                        part: Part::Edge,
-                        at: Vec2::new(x, side * (s / 2.0 + def.edge_lot.y / 2.0)),
-                        size: def.edge_lot,
-                        front: Vec2::new(0.0, -side),
-                        house: false,
-                    });
-                }
-            }
-        }
-        // The residential streets, and the cross streets closing the blocks.
-        for side in [1.0f32, -1.0] {
+
+            // Ring 2 converging radial avenue (cars stop at 44m; cobbles + bike lane enter Plaza)
             streets.push(Street {
-                part: Part::Residential,
-                from: Vec2::new(-ends - s / 2.0, side * yr),
-                to: Vec2::new(ends + s / 2.0, side * yr),
+                part: Part::MainStreet,
+                from: rot_q(q, Vec2::new(-16.0, portal_end)),
+                to: rot_q(q, Vec2::new(-16.0, ring_r)),
                 width: s,
             });
-        }
-        for end in [1.0f32, -1.0] {
+            // Continuous 2.0m terracotta bike lane running right into the Plaza entrance
+            bike_lanes.push(Street {
+                part: Part::Plaza,
+                from: rot_q(q, Vec2::new(-10.8, plaza_half)),
+                to: rot_q(q, Vec2::new(-10.8, ring_r - 4.0)),
+                width: 2.0,
+            });
+
+            // Leafy Ring 2 residential collector street across the quadrant + connecting bike lane
             streets.push(Street {
                 part: Part::Residential,
-                from: Vec2::new(end * ends, -yr),
-                to: Vec2::new(end * ends, yr),
+                from: rot_q(q, Vec2::new(-16.0, 82.0)),
+                to: rot_q(q, Vec2::new(ring_r, 82.0)),
                 width: s,
             });
-        }
-        // Cul-de-sacs, half on each residential street's outer side, each
-        // in its own share of the street at a rolled slot.
-        let mut taken: Vec<(f32, u32)> = Vec::new();
-        for (j, side) in [1.0f32, -1.0].into_iter().enumerate() {
-            let here = if j == 0 { culs.div_ceil(2) } else { culs / 2 };
-            for c in 0..here {
-                let share = n / here;
-                let room = share.saturating_sub(slots);
-                let first = c * share + (roll(1 + u64::from(c) * 2 + j as u64) % u64::from(room + 1)) as u32;
-                taken.push((side, first));
-                let x0 = -span / 2.0 + (first as f32 + slots as f32 / 2.0) * w;
-                let base = side * (yr + s / 2.0);
-                let top = base + side * k as f32 * w;
-                streets.push(Street {
-                    part: Part::CulDeSac,
-                    from: Vec2::new(x0, side * yr),
-                    to: Vec2::new(x0, top),
-                    width: s,
-                });
-                turnarounds.push((Vec2::new(x0, top), s));
-                for across in [1.0f32, -1.0] {
-                    for i in 0..k {
-                        lots.push(Lot {
-                            part: Part::CulDeSac,
-                            at: Vec2::new(x0 + across * (s / 2.0 + d / 2.0), base + side * w * (i as f32 + 0.5)),
-                            size: Vec2::new(w, d),
-                            front: Vec2::new(-across, 0.0),
-                            house: true,
-                        });
-                    }
-                }
+            bike_lanes.push(Street {
+                part: Part::Residential,
+                from: rot_q(q, Vec2::new(-10.8, 76.8)),
+                to: rot_q(q, Vec2::new(ring_r - 6.0, 76.8)),
+                width: 2.0,
+            });
+
+            // Inner quadrant civic/commercial overflow lot (4 total across the 4 quadrants)
+            lots.push(Lot {
+                part: Part::MainStreet,
+                at: rot_q(q, Vec2::new(2.0, 61.0)),
+                size: Vec2::new(20.0, 26.0),
+                front: rot_q(q, Vec2::new(0.0, 1.0)),
+                house: false,
+            });
+
+            // Cozy Ring 2 residential lots flanking the collector street (13 per quadrant = 52 total)
+            for cx in [22.0_f32, 42.0, 62.0, 82.0, 102.0, 122.0] {
                 lots.push(Lot {
-                    part: Part::CulDeSac,
-                    at: Vec2::new(x0, top + side * (s + d / 2.0)),
+                    part: Part::Residential,
+                    at: rot_q(q, Vec2::new(cx, 61.0)),
                     size: Vec2::new(w, d),
-                    front: Vec2::new(0.0, -side),
+                    front: rot_q(q, Vec2::new(0.0, 1.0)),
                     house: true,
                 });
             }
-        }
-        // The houses along the residential streets, both sides, but where
-        // a cul-de-sac takes the outer side.
-        for side in [1.0f32, -1.0] {
-            for outer in [false, true] {
-                let y = side * (yr + if outer { 1.0 } else { -1.0 } * (s / 2.0 + d / 2.0));
-                for i in 0..n {
-                    if outer && taken.iter().any(|(sd, first)| *sd == side && (*first..*first + slots).contains(&i)) {
-                        continue;
-                    }
-                    lots.push(Lot {
-                        part: Part::Residential,
-                        at: Vec2::new(-span / 2.0 + w * (i as f32 + 0.5), y),
-                        size: Vec2::new(w, d),
-                        front: Vec2::new(0.0, if outer { -side } else { side }),
-                        house: true,
-                    });
-                }
+            for cx in [2.0_f32, 22.0, 42.0, 62.0, 82.0, 102.0, 122.0] {
+                lots.push(Lot {
+                    part: Part::Residential,
+                    at: rot_q(q, Vec2::new(cx, 103.0)),
+                    size: Vec2::new(w, d),
+                    front: rot_q(q, Vec2::new(0.0, -1.0)),
+                    house: true,
+                });
+            }
+
+            // Ring 3 Outer Car Ring Road segment + 4 spacious Edge lots outside it (16 total)
+            streets.push(Street {
+                part: Part::Edge,
+                from: rot_q(q, Vec2::new(-ring_r, ring_r)),
+                to: rot_q(q, Vec2::new(ring_r, ring_r)),
+                width: s,
+            });
+            let edge_y = ring_r + s * 0.5 + def.edge_lot.y * 0.5;
+            for cx in [-60.0_f32, -20.0, 20.0, 60.0] {
+                lots.push(Lot {
+                    part: Part::Edge,
+                    at: rot_q(q, Vec2::new(cx, edge_y)),
+                    size: def.edge_lot,
+                    front: rot_q(q, Vec2::new(0.0, -1.0)),
+                    house: false,
+                });
             }
         }
-        // More house lots than houses: the rolled few left over stand
-        // empty (a cul-de-sac's are always built).
+
+        // More house lots than houses: leave the rolled spare lots open as green pocket parks.
         let mut spare: Vec<(u64, usize)> = lots
             .iter()
             .enumerate()
@@ -317,6 +297,7 @@ impl Town {
         for (_, i) in spare.into_iter().take(built.saturating_sub(def.houses as usize)) {
             lots[i].house = false;
         }
+
         // Turned a rolled quarter, then placed around home.
         let turns = roll(99) % 4;
         let turn = |p: Vec2| (0..turns).fold(p, |p, _| Vec2::new(-p.y, p.x));
@@ -328,13 +309,18 @@ impl Town {
             st.from = turn(st.from);
             st.to = turn(st.to);
         }
-        for t in &mut turnarounds {
-            t.0 = turn(t.0);
+        for bl in &mut bike_lanes {
+            bl.from = turn(bl.from);
+            bl.to = turn(bl.to);
         }
-        // The bunkers (topside-town "The bunkers"): `bunkers` of the
-        // houses stand over one, the first the house nearest the middle.
-        // A bunker is never turned, so only a house facing +y (its plan
-        // unturned) stands over one; with none, any house.
+        for (pos, dir) in &mut plaza_portals {
+            *pos = turn(*pos);
+            *dir = turn(*dir);
+        }
+        let mut plaza_center = turn(Vec2::ZERO);
+
+        // The bunkers: `bunkers` of the houses stand over one, the first the house
+        // nearest the town's middle facing +Y (unturned plan).
         let facing: Vec<usize> = {
             let up: Vec<usize> = (0..lots.len()).filter(|&i| lots[i].house && lots[i].front == Vec2::Y).collect();
             if up.is_empty() { (0..lots.len()).filter(|&i| lots[i].house).collect() } else { up }
@@ -359,14 +345,26 @@ impl Town {
             st.from += shift;
             st.to += shift;
         }
-        for t in &mut turnarounds {
-            t.0 += shift;
+        for bl in &mut bike_lanes {
+            bl.from += shift;
+            bl.to += shift;
         }
+        for (pos, _) in &mut plaza_portals {
+            *pos += shift;
+        }
+        plaza_center += shift;
+
         let mut town = Self {
             streets,
             turnarounds,
             lots,
             street_tiles: BTreeSet::new(),
+            plaza_center,
+            plaza_half,
+            plaza_tiles: BTreeSet::new(),
+            bike_lanes,
+            bike_lane_tiles: BTreeSet::new(),
+            plaza_portals,
             house: def.house.clone(),
             seed,
             over,
@@ -381,13 +379,43 @@ impl Town {
             lot: def.lot,
         };
         town.street_tiles = town.lay_streets();
-        // Each place on the next free lot of its part: main street's from
-        // the middle out, the edge's from main street out.
+        town.plaza_tiles = town.lay_plaza();
+        town.bike_lane_tiles = town.lay_bike_lanes();
+
+        // Assign places: core social/civic storefronts hug the 8 Part::Plaza lots,
+        // remaining central places sit on the 4 inner avenue MainStreet lots, and
+        // edge/auto-service venues (gas station, mechanic's garage, farms, utilities)
+        // sit cleanly on Ring 3 Outer Ring Road Edge lots.
         let mut free: Vec<usize> = (0..town.lots.len()).filter(|&i| !town.lots[i].house).collect();
-        free.sort_by(|&a, &b| town.lots[a].at.x.abs().total_cmp(&town.lots[b].at.x.abs()).then(a.cmp(&b)));
-        for plan in &def.places {
-            let part = if plan.edge { Part::Edge } else { Part::MainStreet };
-            if let Some(k) = free.iter().position(|&i| town.lots[i].part == part) {
+        let plaza_priority = [
+            "cafe",
+            "diner",
+            "bar",
+            "grocery store",
+            "town hall",
+            "church",
+            "clinic",
+            "hardware store",
+        ];
+        let mut ordered_places: Vec<&PlanDef> = def.places.iter().collect();
+        ordered_places.sort_by_key(|p| {
+            plaza_priority
+                .iter()
+                .position(|&name| name == p.name)
+                .unwrap_or(100)
+        });
+        for plan in ordered_places {
+            let is_ring3 = plan.edge
+                || plan.name == "gas station"
+                || plan.name == "mechanic's garage";
+            let picked = if is_ring3 {
+                free.iter().position(|&i| town.lots[i].part == Part::Edge)
+            } else {
+                free.iter()
+                    .position(|&i| town.lots[i].part == Part::Plaza)
+                    .or_else(|| free.iter().position(|&i| town.lots[i].part == Part::MainStreet))
+            };
+            if let Some(k) = picked {
                 town.places.push((free.remove(k), plan.clone()));
             }
         }
@@ -413,7 +441,7 @@ impl Town {
     /// The houses and the bunkers under them stay.
     pub fn shuffled(mut self, times: u32) -> Self {
         for time in 0..times {
-            for part in [Part::MainStreet, Part::Edge] {
+            for part in [Part::Plaza, Part::MainStreet, Part::Edge] {
                 let mut lots: Vec<usize> = self.places.iter().map(|(lot, _)| *lot).filter(|&i| self.lots[i].part == part).collect();
                 // Fisher-Yates, each pick rolled from the seed and the time.
                 for k in (1..lots.len()).rev() {
@@ -480,6 +508,7 @@ impl Town {
                     max_z: lot.at.y + hz,
                 };
                 let district = match lot.part {
+                    Part::Plaza => "central_plaza".to_string(),
                     Part::MainStreet => "main_street".to_string(),
                     Part::CulDeSac => format!("culdesac_t{}", self.neighborhood_bias(i) + 1),
                     Part::Edge => "town_edge".to_string(),
@@ -581,15 +610,103 @@ impl Town {
         out
     }
 
+    /// Every tile inside the car-free central cobblestone Plaza and its 4
+    /// car-free pedestrian corner portals (`Plaza Town 1`).
+    fn lay_plaza(&self) -> BTreeSet<Cell> {
+        let mut out = BTreeSet::new();
+        let half = self.plaza_half;
+        let (lo, hi) = (cell_of(self.plaza_center - half), cell_of(self.plaza_center + half));
+        for y in lo.1..=hi.1 {
+            for x in lo.0..=hi.0 {
+                let p = centre((x, y)) - self.plaza_center;
+                if p.x.abs() <= half && p.y.abs() <= half {
+                    out.insert((x, y));
+                }
+            }
+        }
+        // Car-free cobblestone portals connecting Plaza corners (20..44m) to converging avenues
+        for &(portal_pos, inward_dir) in &self.plaza_portals {
+            let outward = -inward_dir.normalize_or_zero();
+            let from = portal_pos;
+            let to = portal_pos + outward * 24.0;
+            let half_w = 4.0;
+            let (plo, phi) = (cell_of(from.min(to) - half_w), cell_of(from.max(to) + half_w));
+            for y in plo.1..=phi.1 {
+                for x in plo.0..=phi.0 {
+                    let p = centre((x, y));
+                    let along = to - from;
+                    let t = ((p - from).dot(along) / along.length_squared().max(f32::EPSILON)).clamp(0.0, 1.0);
+                    if (from + along * t).distance(p) <= half_w {
+                        out.insert((x, y));
+                    }
+                }
+            }
+        }
+        out
+    }
+
+    /// Every tile belonging to a dedicated terracotta bicycle lane (`Plaza Town 2`).
+    fn lay_bike_lanes(&self) -> BTreeSet<Cell> {
+        let mut out = BTreeSet::new();
+        for bl in &self.bike_lanes {
+            let half = bl.width * 0.5;
+            let (lo, hi) = (cell_of(bl.from.min(bl.to) - half), cell_of(bl.from.max(bl.to) + half));
+            for y in lo.1..=hi.1 {
+                for x in lo.0..=hi.0 {
+                    if self.street_tiles.contains(&(x, y)) || self.plaza_tiles.contains(&(x, y)) {
+                        continue;
+                    }
+                    let p = centre((x, y));
+                    let along = bl.to - bl.from;
+                    let t = ((p - bl.from).dot(along) / along.length_squared().max(f32::EPSILON)).clamp(0.0, 1.0);
+                    if (bl.from + along * t).distance(p) <= half {
+                        out.insert((x, y));
+                    }
+                }
+            }
+        }
+        out
+    }
+
+    /// World center of the car-free cobblestone Plaza (`Plaza Town 1`).
+    pub fn plaza_center(&self) -> Vec2 {
+        self.plaza_center
+    }
+
+    /// Half-width of the square central Plaza (`20.0 m` -> `40 m x 40 m`).
+    pub fn plaza_half(&self) -> f32 {
+        self.plaza_half
+    }
+
+    /// The 4 converging Plaza corner entrances `(world_pos, inward_unit_dir)`.
+    pub fn plaza_portals(&self) -> &[(Vec2, Vec2)] {
+        &self.plaza_portals
+    }
+
+    /// Dedicated terracotta bike lane corridors radiating into the Plaza.
+    pub fn bike_lanes(&self) -> &[Street] {
+        &self.bike_lanes
+    }
+
+    /// Whether tile `t` is paved cobblestone inside the car-free central Plaza.
+    pub fn is_plaza(&self, t: Cell) -> bool {
+        self.plaza_tiles.contains(&t)
+    }
+
+    /// Whether tile `t` is part of a dedicated terracotta bicycle lane.
+    pub fn is_bike_lane(&self, t: Cell) -> bool {
+        self.bike_lane_tiles.contains(&t)
+    }
+
     /// Whether a street lies on tile `t`.
     pub fn is_street(&self, t: Cell) -> bool {
         self.street_tiles.contains(&t)
     }
 
     /// Town Streets 1: Whether tile `t` is a concrete sidewalk immediately flanking
-    /// a town street or turnaround (skipping street asphalt itself).
+    /// a town street or turnaround (skipping street asphalt, Plaza, and bike lanes).
     pub fn is_sidewalk(&self, t: Cell) -> bool {
-        if self.is_street(t) {
+        if self.is_street(t) || self.is_plaza(t) || self.is_bike_lane(t) {
             return false;
         }
         for dy in -2i32..=2 {
@@ -951,11 +1068,11 @@ impl Town {
 
     /// Town Neighborhoods 1: Classify any world coordinate into its logical town district.
     pub fn zone_of(&self, p: Vec2) -> TownZone {
-        if p.distance(Vec2::new(-26.0, 16.0)) <= 22.0 {
+        if p.distance(self.plaza_center) <= self.plaza_half + 12.0 {
             TownZone::ParkSquare
-        } else if p.y.abs() <= 24.0 && p.x.abs() <= 75.0 {
+        } else if p.distance(self.plaza_center) <= 68.0 {
             TownZone::Downtown
-        } else if p.x.abs() > 85.0 && p.y > 20.0 {
+        } else if p.distance(self.plaza_center) >= 134.0 {
             TownZone::Industrial
         } else if self.covers(p) {
             TownZone::Suburbs
@@ -1038,5 +1155,74 @@ mod town_zone_tests {
         assert_eq!(grid.water_outage_ticks, 1);
         grid.repair_water();
         assert!(grid.water_online);
+    }
+
+    #[test]
+    fn plaza_town_has_zero_lot_or_street_overlaps_across_all_four_rotations() {
+        let def = TownDef {
+            houses: 50,
+            lot: Vec2::new(20.0, 30.0),
+            street: 8.0,
+            main_lots: 8,
+            main_lot: Vec2::new(24.0, 22.0),
+            cul_de_sacs: (2, 4),
+            cul_de_sac_lots: 3,
+            edge_lots: 4,
+            edge_lot: Vec2::new(40.0, 60.0),
+            house: crate::house::HouseDef {
+                walls: vec![[0.8, 0.8, 0.8]],
+                floors: vec![[0.5, 0.4, 0.3]],
+                furniture: vec![[0.4, 0.3, 0.2]],
+                extras: 0,
+                back_windows: 500,
+                height: 2.8,
+            },
+            residents: ("wanderer".into(), (1, 3)),
+            places: Vec::new(),
+            tiers: 6,
+            usual_tiers: Vec::new(),
+            pieces: Vec::new(),
+            briefs: Vec::new(),
+            boarded: None,
+            tier_every: 50.0,
+        };
+        let mut seen_rotations = std::collections::BTreeSet::new();
+        for seed in 1u64..=32 {
+            let town = Town::around(&def, Vec2::ZERO, seed, 5);
+            let plaza_lots: Vec<&Lot> = town.lots.iter().filter(|l| l.part == Part::Plaza).collect();
+            assert_eq!(plaza_lots.len(), 8, "seed {seed}: expected 8 inward-facing Plaza lots");
+            assert_eq!(town.plaza_portals().len(), 4, "seed {seed}: expected 4 pinwheel portals");
+            assert!(town.bike_lanes().len() >= 8, "seed {seed}: expected continuous bike lanes");
+            assert_eq!(town.over.len(), 5, "seed {seed}: expected 5 bunker houses on every rotation");
+
+            let dir = town.plaza_portals()[0].1;
+            let q = if dir.y < -0.5 { 0 } else if dir.x > 0.5 { 1 } else if dir.y > 0.5 { 2 } else { 3 };
+            seen_rotations.insert(q);
+
+            for l in &plaza_lots {
+                let to_center = (town.plaza_center() - l.at).normalize();
+                assert!(l.front.dot(to_center) > 0.5, "seed {seed}: Plaza lot at {:?} must face inward", l.at);
+            }
+
+            let lot_aabb = |l: &Lot| {
+                let fx = l.front.x.abs() >= l.front.y.abs();
+                let (hx, hy) = if fx { (l.size.y * 0.5 - 0.25, l.size.x * 0.5 - 0.25) } else { (l.size.x * 0.5 - 0.25, l.size.y * 0.5 - 0.25) };
+                (l.at.x - hx, l.at.x + hx, l.at.y - hy, l.at.y + hy)
+            };
+            for i in 0..town.lots.len() {
+                let a = lot_aabb(&town.lots[i]);
+                for j in (i + 1)..town.lots.len() {
+                    let b = lot_aabb(&town.lots[j]);
+                    let overlap = a.0 < b.1 && a.1 > b.0 && a.2 < b.3 && a.3 > b.2;
+                    assert!(!overlap, "seed {seed}: lots {i} and {j} overlap: {:?} vs {:?}", town.lots[i], town.lots[j]);
+                }
+                assert!(
+                    !town.is_street(cell_of(town.lots[i].at)),
+                    "seed {seed}: lot {i} center {:?} sits on street asphalt",
+                    town.lots[i].at
+                );
+            }
+        }
+        assert_eq!(seen_rotations.len(), 4, "must test all 4 90-degree town rotations");
     }
 }
