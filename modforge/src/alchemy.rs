@@ -128,6 +128,41 @@ impl ChemLab {
             (1.0 + tox * 0.45).min(1.45)
         }
     }
+
+    /// Delegate chemical compounding directly through `craft_engine::run_process` (`Craft-N 1b`).
+    pub fn compound_via_craft_engine(
+        &mut self,
+        name: impl Into<String>,
+        kind: FormulaKind,
+        temperature_c: f32,
+        maker_id: u32,
+        day: u32,
+    ) -> Option<crate::craft_engine::ProcessOutcome> {
+        let formula_name = name.into();
+        let input = crate::craft_engine::MaterialSample::sample_from_origin(
+            (day as u64).wrapping_mul(37).wrapping_add(maker_id as u64 + 1),
+            &formula_name,
+            "Chem Lab",
+            day,
+            0,
+        );
+        let params = crate::craft_engine::ProcessParams {
+            kind: crate::craft_engine::ProcessKind::FermentDistill,
+            temperature_c,
+            duration_mins: 15.0,
+            tooling: crate::craft_engine::ToolingTier::BenchJigs,
+            ventilated: true,
+        };
+        let outcome = crate::craft_engine::run_process(&[input], params, maker_id, day)?;
+        let potency = (0.35 + outcome.sample.structural.purity * 0.65).clamp(0.05, 1.0);
+        let toxicity = if kind == FormulaKind::Antidote || kind == FormulaKind::RadBlocker {
+            0.0
+        } else {
+            (outcome.sample.matter.toxicity.max(0.15)).clamp(0.0, 1.0)
+        };
+        self.register_formula(formula_name, kind, potency, toxicity);
+        Some(outcome)
+    }
 }
 
 #[cfg(test)]

@@ -173,6 +173,58 @@ pub fn craft(
     Some(made)
 }
 
+/// Execute a `RecipeDef` while routing its physical transformation through
+/// `craft_engine::run_process` (`Craft-N 1b`), preserving exact `ItemStack` output.
+pub fn craft_via_craft_engine(
+    recipe: &RecipeDef,
+    inventory: &mut Inventory,
+    items: &ItemRegistry,
+    layers: &item::LayerRegistry,
+    quality_odds: &[u64],
+    now: f32,
+    salt: u64,
+    maker_id: u32,
+    day: u32,
+) -> Option<(ItemStack, crate::craft_engine::ProcessOutcome)> {
+    let inputs: Vec<crate::craft_engine::MaterialSample> = recipe
+        .inputs
+        .iter()
+        .enumerate()
+        .map(|(i, (name, _))| {
+            crate::craft_engine::MaterialSample::sample_from_origin(
+                salt.wrapping_add(i as u64 + 1),
+                name,
+                "Recipe Stock",
+                day,
+                0,
+            )
+        })
+        .collect();
+    if inputs.is_empty() {
+        return None;
+    }
+    let (kind, temperature_c) = match recipe.station {
+        StationKind::Furnace => (crate::craft_engine::ProcessKind::HeatSmelt, 1100.0),
+        StationKind::Stove => (crate::craft_engine::ProcessKind::HeatSmelt, 210.0),
+        StationKind::ChemistryTable => (crate::craft_engine::ProcessKind::FermentDistill, 120.0),
+        _ => (crate::craft_engine::ProcessKind::ShapeMachine, 80.0),
+    };
+    let params = crate::craft_engine::ProcessParams {
+        kind,
+        temperature_c,
+        duration_mins: recipe.craft_time.max(5.0),
+        tooling: if recipe.tier >= 3 {
+            crate::craft_engine::ToolingTier::GridLatheKiln
+        } else {
+            crate::craft_engine::ToolingTier::BenchJigs
+        },
+        ventilated: true,
+    };
+    let stack = craft(recipe, inventory, items, layers, quality_odds, now, salt)?;
+    let outcome = crate::craft_engine::run_process(&inputs, params, maker_id, day)?;
+    Some((stack, outcome))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -68,6 +68,44 @@ impl FeastBuffs {
     pub fn total_stamina_bonus(&self) -> f32 {
         self.active.iter().map(|m| m.stamina_bonus).sum()
     }
+    /// Cook a meal through the unified `craft_engine::run_process` thermal cooking kernel (`Craft-N 1b`).
+    pub fn cook_meal_via_craft_engine(
+        name: impl Into<String>,
+        slot: FoodSlot,
+        chef_tier: u32,
+        rot_immune: bool,
+        temperature_c: f32,
+        maker_id: u32,
+        day: u32,
+    ) -> Option<(PreservedMeal, crate::craft_engine::ProcessOutcome)> {
+        let name_str = name.into();
+        let input = crate::craft_engine::MaterialSample::wheat_dough("Kitchen Pantry", 0.85, (day as u64) * 13 + 7);
+        let params = crate::craft_engine::ProcessParams {
+            kind: crate::craft_engine::ProcessKind::HeatSmelt,
+            temperature_c,
+            duration_mins: 18.0,
+            tooling: if chef_tier >= 4 {
+                crate::craft_engine::ToolingTier::GridLatheKiln
+            } else {
+                crate::craft_engine::ToolingTier::HandTools
+            },
+            ventilated: true,
+        };
+        let outcome = crate::craft_engine::run_process(&[input], params, maker_id, day)?;
+        let mut meal = Self::cook_meal(name_str, slot, chef_tier, rot_immune);
+        let q_mult = match outcome.quality {
+            crate::craft_engine::ProcessQuality::Masterwork => 1.25,
+            crate::craft_engine::ProcessQuality::Artisan => 1.12,
+            crate::craft_engine::ProcessQuality::Standard => 1.0,
+            crate::craft_engine::ProcessQuality::Crude => 0.85,
+            crate::craft_engine::ProcessQuality::Undercooked
+            | crate::craft_engine::ProcessQuality::CharredCarbon
+            | crate::craft_engine::ProcessQuality::Degraded => 0.65,
+        };
+        meal.hp_bonus *= q_mult;
+        meal.stamina_bonus *= q_mult;
+        Some((meal, outcome))
+    }
 }
 
 #[cfg(test)]

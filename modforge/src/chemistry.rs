@@ -231,6 +231,117 @@ impl MatterProps {
     }
 }
 
+/// Real room-to-room physical medium exchange (`Phys-N`): couples open/shattered windows
+/// and open doors with interior heat, smoke, oxygen, rain wetness, and electrical shorts.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct RoomAirflowResult {
+    pub room_temp_c: f32,
+    pub room_oxygen: f32,
+    pub room_smoke: f32,
+    pub room_wetness: f32,
+    pub breaker_shorted: bool,
+}
+
+pub fn step_room_airflow(
+    room_temp_c: f32,
+    room_oxygen: f32,
+    room_smoke: f32,
+    room_wetness: f32,
+    ambient_temp_c: f32,
+    rain_intensity: f32,
+    active_fire_heat: f32,
+    open_apertures: u32,
+    powered: bool,
+    dt_secs: f32,
+) -> RoomAirflowResult {
+    let dt = dt_secs.clamp(0.0, 2.0);
+    let vent = (open_apertures as f32 * 0.35).clamp(0.0, 1.5);
+    let mut temp = room_temp_c;
+    let mut o2 = room_oxygen;
+    let mut smoke = room_smoke;
+    let mut wet = room_wetness;
+
+    if active_fire_heat > 0.05 {
+        temp = (temp + active_fire_heat * 14.0 * dt).min(600.0);
+        smoke = (smoke + active_fire_heat * 0.22 * dt).clamp(0.0, 1.0);
+        let o2_burn = active_fire_heat * 0.14 * dt;
+        o2 = (o2 - o2_burn).clamp(0.05, 1.0);
+    }
+
+    let exchange = (0.04 + vent * 0.30) * dt;
+    temp += (ambient_temp_c - temp) * exchange.min(1.0);
+    if open_apertures > 0 {
+        smoke = (smoke - (0.28 * vent) * dt).clamp(0.0, 1.0);
+        o2 = (o2 + (0.25 * vent) * dt).clamp(0.05, 1.0);
+    } else {
+        smoke = (smoke - 0.015 * dt).clamp(0.0, 1.0);
+    }
+
+    if rain_intensity > 0.1 && open_apertures > 0 {
+        wet = (wet + rain_intensity * (0.14 * open_apertures as f32).min(0.6) * dt).clamp(0.0, 1.0);
+    } else {
+        wet = (wet - 0.03 * dt).clamp(0.0, 1.0);
+    }
+
+    let mut room_wiring = MatterProps {
+        conductivity: 0.75,
+        wetness: wet,
+        ..Default::default()
+    };
+    let breaker_shorted = if powered && wet >= 0.45 {
+        room_wiring
+            .apply(Stimulus::Electricity(45.0), false)
+            .iter()
+            .any(|r| matches!(r, Reaction::ArcSurge { intensity } if *intensity >= 30.0))
+    } else {
+        false
+    };
+
+    RoomAirflowResult {
+        room_temp_c: temp,
+        room_oxygen: o2,
+        room_smoke: smoke,
+        room_wetness: wet,
+        breaker_shorted,
+    }
+}
+
+/// Shared spatial acoustic occlusion model (`Audio-N`) used identically by player sound
+/// attenuation and NPC hearing radius checks.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AcousticBarrier {
+    OpenAir,
+    OpenOrBrokenWindow,
+    ClosedGlassWindow,
+    ClosedDoor,
+    BoardedWindow,
+    SolidWall,
+}
+
+impl AcousticBarrier {
+    /// Linear transmission factor (`1.0` = unobstructed, `0.28` = muffled through solid wall).
+    pub fn transmission(self) -> f32 {
+        match self {
+            Self::OpenAir => 1.0,
+            Self::OpenOrBrokenWindow => 0.92,
+            Self::ClosedGlassWindow => 0.58,
+            Self::ClosedDoor => 0.50,
+            Self::BoardedWindow => 0.40,
+            Self::SolidWall => 0.28,
+        }
+    }
+}
+
+/// Compute effective audible radius and perceived volume through ordered barriers.
+pub fn attenuate_sound(base_radius_m: f32, barriers: &[AcousticBarrier]) -> (f32, f32) {
+    let mut gain = 1.0_f32;
+    for b in barriers {
+        gain *= b.transmission();
+    }
+    let gain = gain.clamp(0.05, 1.0);
+    (base_radius_m * gain, gain)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -259,5 +370,37 @@ mod tests {
         let evs = target.apply(Stimulus::Electricity(40.0), false);
         assert!(evs.iter().any(|e| matches!(e, Reaction::ArcSurge { intensity } if *intensity > 30.0)));
         assert!(evs.contains(&Reaction::SignalBlinded));
+    }
+
+    #[test]
+    fn room_airflow_vents_smoke_through_open_window_and_admits_rain() {
+        let sealed = step_room_airflow(22.0, 0.9, 0.2, 0.0, 18.0, 0.0, 1.0, 0, true, 1.0);
+        assert!(sealed.room_smoke > 0.35);
+        assert!(sealed.room_oxygen < 0.8);
+
+        let vented = step_room_airflow(sealed.room_temp_c, sealed.room_oxygen, sealed.room_smoke, 0.0, 18.0, 0.0, 0.0, 2, true, 1.5);
+        assert!(vented.room_smoke < sealed.room_smoke);
+        assert!(vented.room_oxygen > sealed.room_oxygen);
+
+        let mut wet = 0.0;
+        let mut shorted = false;
+        for _ in 0..8 {
+            let r = step_room_airflow(20.0, 1.0, 0.0, wet, 15.0, 0.9, 0.0, 2, true, 1.0);
+            wet = r.room_wetness;
+            if r.breaker_shorted {
+                shorted = true;
+            }
+        }
+        assert!(wet > 0.45);
+        assert!(shorted, "rain through open window should trigger real MatterProps arc-short");
+    }
+
+    #[test]
+    fn acoustic_medium_occludes_closed_walls_and_opens_through_shattered_windows() {
+        let (r_wall, g_wall) = attenuate_sound(30.0, &[AcousticBarrier::SolidWall]);
+        let (r_glass, g_glass) = attenuate_sound(30.0, &[AcousticBarrier::ClosedGlassWindow]);
+        let (r_broken, g_broken) = attenuate_sound(30.0, &[AcousticBarrier::OpenOrBrokenWindow]);
+        assert!(r_broken > r_glass && r_glass > r_wall);
+        assert!(g_broken > g_glass && g_glass > g_wall);
     }
 }

@@ -84,6 +84,48 @@ impl AlloyFoundry {
             foundry_tier: self.foundry_tier,
         })
     }
+    /// Smelt `a` + `b` through the unified `craft_engine::run_process` metallurgical kernel (`Craft-N 1b`).
+    pub fn smelt_alloy_via_craft_engine(
+        &mut self,
+        a: MetalStock,
+        b: MetalStock,
+        batch_size: u32,
+        temperature_c: f32,
+        maker_id: u32,
+        day: u32,
+    ) -> Option<(ForgedAlloy, crate::craft_engine::ProcessOutcome)> {
+        if batch_size == 0 {
+            return None;
+        }
+        let sample_for = |m: MetalStock, idx: u64| match m {
+            MetalStock::Copper => crate::craft_engine::MaterialSample::copper_ore("Foundry Stock", 0.85, idx),
+            MetalStock::HighQualityMetal | MetalStock::XenoAlloy => {
+                crate::craft_engine::MaterialSample::titanium_ingot("Foundry Stock", 1.5, idx)
+            }
+            MetalStock::StormCrystal => crate::craft_engine::MaterialSample::fulgurite_crystal("Foundry Stock", 0.8, idx),
+            MetalStock::Iron => crate::craft_engine::MaterialSample::sample_from_origin(idx, "Iron Ore", "Foundry Stock", day, 0),
+        };
+        let inputs = [
+            sample_for(a, (day as u64) * 17 + 1),
+            sample_for(b, (day as u64) * 17 + 2),
+        ];
+        let params = crate::craft_engine::ProcessParams {
+            kind: crate::craft_engine::ProcessKind::MixAlloy,
+            temperature_c,
+            duration_mins: 25.0,
+            tooling: if self.foundry_tier >= 3 {
+                crate::craft_engine::ToolingTier::GridLatheKiln
+            } else {
+                crate::craft_engine::ToolingTier::BenchJigs
+            },
+            ventilated: true,
+        };
+        let outcome = crate::craft_engine::run_process(&inputs, params, maker_id, day)?;
+        let mut alloy = self.smelt_alloy(a, b, batch_size)?;
+        alloy.hardness = (alloy.hardness * (0.75 + outcome.sample.structural.hardness * 0.5)).max(0.2);
+        alloy.conductivity = (alloy.conductivity * (0.75 + outcome.sample.matter.conductivity * 0.5)).max(0.1);
+        Some((alloy, outcome))
+    }
 }
 
 #[cfg(test)]

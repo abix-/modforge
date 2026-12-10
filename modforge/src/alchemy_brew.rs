@@ -167,6 +167,51 @@ fn classify_brew(c: &ChemVector) -> BrewKind {
     best.0
 }
 
+/// Synthesize a brew by delegating directly through the unified `craft_engine::run_process`
+/// kernel (`Craft-N 1b`) so purity, thermal distillation, and chemical blending share one physical path.
+pub fn synthesize_brew_via_craft_engine(
+    ingredients: &[(&str, ChemVector)],
+    mastery: &mut AlchemyMastery,
+    catalyst_tier: u32,
+    temperature_c: f32,
+    maker_id: u32,
+    day: u32,
+) -> Option<(SynthesizedBrew, crate::craft_engine::ProcessOutcome)> {
+    if ingredients.is_empty() {
+        return None;
+    }
+    let samples: Vec<crate::craft_engine::MaterialSample> = ingredients
+        .iter()
+        .enumerate()
+        .map(|(i, (name, chem))| {
+            let mut s = crate::craft_engine::MaterialSample::sample_from_origin(
+                (day as u64).wrapping_mul(31).wrapping_add(i as u64 + 1),
+                name,
+                "Lab Stock",
+                day,
+                0,
+            );
+            s.chem = *chem;
+            s
+        })
+        .collect();
+    let params = crate::craft_engine::ProcessParams {
+        kind: crate::craft_engine::ProcessKind::FermentDistill,
+        temperature_c,
+        duration_mins: 15.0,
+        tooling: if catalyst_tier >= 4 {
+            crate::craft_engine::ToolingTier::GridLatheKiln
+        } else {
+            crate::craft_engine::ToolingTier::BenchJigs
+        },
+        ventilated: true,
+    };
+    let outcome = crate::craft_engine::run_process(&samples, params, maker_id, day)?;
+    let mut brew = synthesize_brew(ingredients, mastery, catalyst_tier)?;
+    brew.purity = ((brew.purity + outcome.sample.structural.purity) * 0.5).clamp(0.1, 0.999);
+    Some((brew, outcome))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

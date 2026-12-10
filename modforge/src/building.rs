@@ -58,48 +58,138 @@ pub enum Kind {
     /// Atlas's gate: a wide doorway on an edge for groups and carts,
     /// holding up the slab over it.
     Gate,
+    /// Atlas's half-wall: waist-to-chest structural edge piece for split-level floors and parapets.
+    HalfWall,
+    /// Atlas's sloped wall left: triangular gable infill under a sloped roof.
+    SlopedWallLeft,
+    /// Atlas's sloped wall right: mirrored triangular gable infill under a sloped roof.
+    SlopedWallRight,
+    /// Atlas's triangle foundation: corner/bay foundation cell.
+    TriangleFoundation,
+    /// Atlas's triangle ceiling: corner/bay upper slab.
+    TriangleCeiling,
+    /// Atlas's hatchframe: ceiling with a climbable trapdoor opening.
+    Hatchframe,
+    /// Atlas's sloped roof: pitched roof tile capping a level.
+    SlopedRoof,
+    /// Atlas's ladder: vertical climbable edge piece for hatchframes and towers.
+    Ladder,
+}
+
+/// Atlas piece family for quick in-family variant cycling (`[T]`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PieceFamily {
+    Foundation,
+    Wall,
+    Floor,
+    Roof,
+    Climb,
 }
 
 impl Kind {
-    /// Every kind, in the order the building plan offers them.
-    pub const ALL: [Kind; 12] = [
+    /// Every kind, in the order the building plan offers them (Atlas 20-piece modular kit).
+    pub const ALL: [Kind; 20] = [
         Kind::Foundation,
+        Kind::TriangleFoundation,
         Kind::Wall,
+        Kind::HalfWall,
         Kind::Doorway,
         Kind::Gate,
         Kind::Window,
         Kind::Railing,
+        Kind::SlopedWallLeft,
+        Kind::SlopedWallRight,
         Kind::Pillar,
         Kind::Floor,
         Kind::Ceiling,
+        Kind::TriangleCeiling,
+        Kind::Hatchframe,
         Kind::Stairs,
         Kind::Ramp,
+        Kind::Ladder,
         Kind::Roof,
+        Kind::SlopedRoof,
     ];
+
+    /// Atlas family grouping for `[T]` variant cycling.
+    pub fn family(self) -> PieceFamily {
+        match self {
+            Kind::Foundation | Kind::TriangleFoundation => PieceFamily::Foundation,
+            Kind::Wall
+            | Kind::HalfWall
+            | Kind::Doorway
+            | Kind::Window
+            | Kind::Gate
+            | Kind::Railing
+            | Kind::SlopedWallLeft
+            | Kind::SlopedWallRight
+            | Kind::Pillar => PieceFamily::Wall,
+            Kind::Floor | Kind::Ceiling | Kind::TriangleCeiling | Kind::Hatchframe => PieceFamily::Floor,
+            Kind::Roof | Kind::SlopedRoof => PieceFamily::Roof,
+            Kind::Stairs | Kind::Ramp | Kind::Ladder => PieceFamily::Climb,
+        }
+    }
+
+    /// Cycle to the next Atlas variant within the same piece family (`[T]`).
+    pub fn next_in_family(self) -> Kind {
+        let fam = self.family();
+        let members: Vec<Kind> = Self::ALL.iter().copied().filter(|k| k.family() == fam).collect();
+        let idx = members.iter().position(|k| *k == self).unwrap_or(0);
+        members[(idx + 1) % members.len()]
+    }
 
     /// Whether it stands on a cell's edge (a wall) or fills the cell.
     pub fn on_edge(self) -> bool {
-        matches!(self, Kind::Wall | Kind::Doorway | Kind::Gate | Kind::Window | Kind::Railing)
+        matches!(
+            self,
+            Kind::Wall
+                | Kind::HalfWall
+                | Kind::Doorway
+                | Kind::Gate
+                | Kind::Window
+                | Kind::Railing
+                | Kind::SlopedWallLeft
+                | Kind::SlopedWallRight
+                | Kind::Ladder
+        )
     }
 
     /// Whether it holds up the slab over it from the level below.
     pub fn holds_up(self) -> bool {
-        matches!(self, Kind::Wall | Kind::Doorway | Kind::Gate | Kind::Window | Kind::Pillar)
+        matches!(
+            self,
+            Kind::Wall
+                | Kind::HalfWall
+                | Kind::Doorway
+                | Kind::Gate
+                | Kind::Window
+                | Kind::SlopedWallLeft
+                | Kind::SlopedWallRight
+                | Kind::Pillar
+        )
     }
 
     pub fn name(self) -> &'static str {
         match self {
             Kind::Foundation => "foundation",
+            Kind::TriangleFoundation => "triangle foundation",
             Kind::Floor => "floor",
             Kind::Ceiling => "ceiling",
+            Kind::TriangleCeiling => "triangle ceiling",
+            Kind::Hatchframe => "hatchframe",
             Kind::Stairs => "stairs",
             Kind::Ramp => "ramp",
+            Kind::Ladder => "ladder",
             Kind::Roof => "roof",
+            Kind::SlopedRoof => "sloped roof",
             Kind::Wall => "wall",
+            Kind::HalfWall => "half wall",
             Kind::Doorway => "doorway",
             Kind::Gate => "gate",
             Kind::Window => "window",
             Kind::Railing => "railing",
+            Kind::SlopedWallLeft => "sloped wall left",
+            Kind::SlopedWallRight => "sloped wall right",
             Kind::Pillar => "pillar",
         }
     }
@@ -159,6 +249,32 @@ impl Grade {
     /// The upkeep each piece at this grade takes, a share of its cost.
     pub fn upkeep(self) -> u32 {
         (self.cost() / 10).max(1)
+    }
+
+    /// Physical material properties of this grade (fire flammability and conductivity).
+    pub fn matter_props(self) -> crate::chemistry::MatterProps {
+        match self {
+            Grade::Twig => crate::chemistry::MatterProps {
+                flammability: 0.90,
+                conductivity: 0.05,
+                ..Default::default()
+            },
+            Grade::Wood => crate::chemistry::MatterProps {
+                flammability: 0.65,
+                conductivity: 0.08,
+                ..Default::default()
+            },
+            Grade::Stone => crate::chemistry::MatterProps {
+                flammability: 0.0,
+                conductivity: 0.12,
+                ..Default::default()
+            },
+            Grade::Metal | Grade::Armored => crate::chemistry::MatterProps {
+                flammability: 0.0,
+                conductivity: 0.85,
+                ..Default::default()
+            },
+        }
     }
 }
 
@@ -299,9 +415,17 @@ impl Build {
     fn held_by(&self, slot: Slot, kind: Kind, strength: &BTreeMap<Slot, f32>) -> f32 {
         let of = |s: Slot| strength.get(&s).copied().unwrap_or(0.0);
         match kind {
-            Kind::Foundation => 1.0,
-            // A wall stands on the slab of either cell it lies between.
-            Kind::Wall | Kind::Doorway | Kind::Gate | Kind::Window | Kind::Railing => {
+            Kind::Foundation | Kind::TriangleFoundation => 1.0,
+            // A wall or ladder stands on the slab of either cell it lies between.
+            Kind::Wall
+            | Kind::HalfWall
+            | Kind::Doorway
+            | Kind::Gate
+            | Kind::Window
+            | Kind::Railing
+            | Kind::SlopedWallLeft
+            | Kind::SlopedWallRight
+            | Kind::Ladder => {
                 slot.cells().into_iter().map(|(x, z)| of(Slot::cell(x, z, slot.level))).fold(0.0, f32::max)
             }
             // A pillar stands on the ground, or on the pillar under it.
@@ -312,7 +436,9 @@ impl Build {
             }
             // Stairs and ramps stand on the slab of their own cell.
             Kind::Stairs | Kind::Ramp => of(Slot::cell(slot.x, slot.z, slot.level)).max(self.slab_held(slot, strength)),
-            Kind::Floor | Kind::Ceiling | Kind::Roof => self.slab_held(slot, strength),
+            Kind::Floor | Kind::Ceiling | Kind::TriangleCeiling | Kind::Hatchframe | Kind::Roof | Kind::SlopedRoof => {
+                self.slab_held(slot, strength)
+            }
         }
     }
 
@@ -363,7 +489,7 @@ impl Build {
         if !self.may_build(group, slot) {
             return Err(Refused::NotYours);
         }
-        if kind == Kind::Foundation && slot.level != 0 {
+        if matches!(kind, Kind::Foundation | Kind::TriangleFoundation) && slot.level != 0 {
             return Err(Refused::NoFoundationHere);
         }
         let grade = Grade::Twig;
@@ -407,6 +533,148 @@ impl Build {
             self.pieces.remove(&slot);
         }
         Some(left)
+    }
+
+    /// Repair a damaged piece up to its grade's maximum health. Returns true if any HP was restored.
+    pub fn repair(&mut self, slot: Slot, amount: f32) -> bool {
+        let Some(piece) = self.pieces.get_mut(&slot) else {
+            return false;
+        };
+        let max_hp = piece.grade.health();
+        if piece.health >= max_hp - 0.01 {
+            return false;
+        }
+        piece.health = (piece.health + amount.max(0.0)).min(max_hp);
+        true
+    }
+
+    /// Apply direct environmental or breach damage (fire, explosions, melee) to a piece.
+    /// Returns true if the piece was destroyed.
+    pub fn damage_at(&mut self, slot: Slot, amount: f32, soft_side: bool) -> bool {
+        let Some(piece) = self.pieces.get_mut(&slot) else {
+            return false;
+        };
+        let mult = if soft_side && piece.kind.on_edge() { SOFT_SIDE } else { 1.0 };
+        piece.health -= amount.max(0.0) * mult;
+        if piece.health <= 0.0 {
+            self.pieces.remove(&slot);
+            true
+        } else {
+            false
+        }
+    }
+
+    /// Stamp a town `StructureDef` onto the unified Atlas 3 m modular piece grid (`Arch-Real 3`).
+    /// Converts rooms, floors, perimeter walls, doorways, windows, and roof slabs into real Atlas
+    /// `Piece`s at `grade` so town buildings and player/NPC buildings share ONE structural base.
+    pub fn stamp_structure_def(
+        &mut self,
+        def: &crate::structure::StructureDef,
+        origin_cell: (i32, i32),
+        grade: Grade,
+        owner: &str,
+    ) -> usize {
+        let mut placed = 0usize;
+        let cell_span = |len: f32| ((len / CELL).round() as i32).max(1);
+        for room in &def.rooms {
+            let lvl = (room.origin.y / LEVEL).round().max(0.0) as i32;
+            let cx0 = origin_cell.0 + (room.origin.x / CELL).floor() as i32;
+            let cz0 = origin_cell.1 + (room.origin.z / CELL).floor() as i32;
+            let nx = cell_span(room.interior.x);
+            let nz = cell_span(room.interior.z);
+            let hp = grade.health();
+            let soft = (cx0, cz0);
+
+            let slab_kind = if lvl == 0 { Kind::Foundation } else { Kind::Floor };
+            for dx in 0..nx {
+                for dz in 0..nz {
+                    let s = Slot::cell(cx0 + dx, cz0 + dz, lvl);
+                    self.pieces.entry(s).or_insert_with(|| {
+                        placed += 1;
+                        Piece { kind: slab_kind, grade, health: hp, soft }
+                    });
+                }
+            }
+
+            let has_door = |side: crate::structure::Side| room.openings.iter().any(|o| o.side == side && o.door);
+            let has_win = |side: crate::structure::Side| room.openings.iter().any(|o| o.side == side && !o.door);
+
+            for dx in 0..nx {
+                let mid = dx == nx / 2;
+                let s_n = Slot::edge(cx0 + dx, cz0 + nz - 1, lvl, Side::North);
+                let k_n = if mid && has_door(crate::structure::Side::North) {
+                    Kind::Doorway
+                } else if mid && has_win(crate::structure::Side::North) {
+                    Kind::Window
+                } else {
+                    Kind::Wall
+                };
+                self.pieces.entry(s_n).or_insert_with(|| {
+                    placed += 1;
+                    Piece { kind: k_n, grade, health: hp, soft }
+                });
+
+                let s_s = Slot::edge(cx0 + dx, cz0, lvl, Side::South);
+                let k_s = if mid && has_door(crate::structure::Side::South) {
+                    Kind::Doorway
+                } else if mid && has_win(crate::structure::Side::South) {
+                    Kind::Window
+                } else {
+                    Kind::Wall
+                };
+                self.pieces.entry(s_s).or_insert_with(|| {
+                    placed += 1;
+                    Piece { kind: k_s, grade, health: hp, soft }
+                });
+            }
+            for dz in 0..nz {
+                let mid = dz == nz / 2;
+                let s_e = Slot::edge(cx0 + nx - 1, cz0 + dz, lvl, Side::East);
+                let k_e = if mid && has_door(crate::structure::Side::East) {
+                    Kind::Doorway
+                } else if mid && has_win(crate::structure::Side::East) {
+                    Kind::Window
+                } else {
+                    Kind::Wall
+                };
+                self.pieces.entry(s_e).or_insert_with(|| {
+                    placed += 1;
+                    Piece { kind: k_e, grade, health: hp, soft }
+                });
+
+                let s_w = Slot::edge(cx0, cz0 + dz, lvl, Side::West);
+                let k_w = if mid && has_door(crate::structure::Side::West) {
+                    Kind::Doorway
+                } else if mid && has_win(crate::structure::Side::West) {
+                    Kind::Window
+                } else {
+                    Kind::Wall
+                };
+                self.pieces.entry(s_w).or_insert_with(|| {
+                    placed += 1;
+                    Piece { kind: k_w, grade, health: hp, soft }
+                });
+            }
+
+            if room.ceiling {
+                for dx in 0..nx {
+                    for dz in 0..nz {
+                        let s = Slot::cell(cx0 + dx, cz0 + dz, lvl + 1);
+                        self.pieces.entry(s).or_insert_with(|| {
+                            placed += 1;
+                            Piece { kind: Kind::Roof, grade, health: hp, soft }
+                        });
+                    }
+                }
+            }
+        }
+        if !owner.is_empty() && !self.cupboards.iter().any(|c| c.at == Slot::cell(origin_cell.0, origin_cell.1, 0)) {
+            self.cupboards.push(Cupboard {
+                owner: owner.to_string(),
+                at: Slot::cell(origin_cell.0, origin_cell.1, 0),
+            });
+        }
+        placed
     }
 
     /// What a cupboard's upkeep is, per grade: every piece in its reach.
@@ -488,5 +756,63 @@ mod tests {
         b.upgrade("us", wall);
         assert_eq!(b.hit(wall, 10.0, (0, 1)), Some(240.0));
         assert_eq!(b.hit(wall, 10.0, (0, 0)), Some(220.0));
+    }
+
+    #[test]
+    fn atlas_piece_families_matter_props_and_repair_work() {
+        assert_eq!(Kind::Wall.next_in_family(), Kind::HalfWall);
+        assert_eq!(Kind::Foundation.next_in_family(), Kind::TriangleFoundation);
+        assert_eq!(Kind::Roof.next_in_family(), Kind::SlopedRoof);
+        assert_eq!(Kind::Stairs.next_in_family(), Kind::Ramp);
+        assert_eq!(Kind::Ramp.next_in_family(), Kind::Ladder);
+        assert!(Grade::Wood.matter_props().flammability > 0.5);
+        assert_eq!(Grade::Stone.matter_props().flammability, 0.0);
+        assert!(Grade::Metal.matter_props().conductivity > 0.7);
+
+        let mut b = Build::default();
+        assert_eq!(b.place("us", Kind::TriangleFoundation, Slot::cell(0, 0, 0), (0, 0)), Ok(()));
+        let hw = Slot::edge(0, 0, 0, Side::North);
+        assert_eq!(b.place("us", Kind::HalfWall, hw, (0, 0)), Ok(()));
+        b.upgrade("us", hw);
+        assert!(!b.damage_at(hw, 50.0, false));
+        assert_eq!(b.pieces[&hw].health, 200.0);
+        assert!(b.repair(hw, 30.0));
+        assert_eq!(b.pieces[&hw].health, 230.0);
+        assert!(b.damage_at(hw, 300.0, false));
+        assert!(!b.pieces.contains_key(&hw));
+    }
+
+    #[test]
+    fn stamp_structure_def_converts_town_building_into_atlas_pieces() {
+        use crate::structure::{Opening, RoomDef, Side as StructSide, StructureDef};
+        let def = StructureDef {
+            name: "cottage".into(),
+            rooms: vec![RoomDef {
+                origin: glam::Vec3::ZERO,
+                interior: glam::Vec3::new(6.0, 3.0, 6.0),
+                wall_thickness: 0.2,
+                openings: vec![
+                    Opening { side: StructSide::South, offset: 0.0, width: 1.2, sill: 0.0, door: true },
+                    Opening { side: StructSide::North, offset: 0.0, width: 1.0, sill: 1.0, door: false },
+                ],
+                floor: true,
+                ceiling: true,
+            }],
+            stairs: vec![],
+            hatches: vec![],
+            furniture: vec![],
+            lights: vec![],
+            parts: vec![],
+            wall_color: [0.8, 0.8, 0.8],
+            floor_color: [0.5, 0.4, 0.3],
+        };
+        let mut b = Build::default();
+        let count = b.stamp_structure_def(&def, (0, 0), Grade::Wood, "town");
+        assert!(count >= 12);
+        assert!(b.pieces.values().any(|p| p.kind == Kind::Foundation));
+        assert!(b.pieces.values().any(|p| p.kind == Kind::Doorway));
+        assert!(b.pieces.values().any(|p| p.kind == Kind::Window));
+        assert!(b.pieces.values().any(|p| p.kind == Kind::Roof));
+        assert!(b.collapse().is_empty(), "stamped Atlas building must be structurally sound");
     }
 }

@@ -1765,6 +1765,212 @@ pub fn shell_slots(room: &RoomDef, modules: &[f32]) -> Vec<ShellSlot> {
     out
 }
 
+/// Outcome of applying physical damage (bullet, melee, blast) to a simulated window.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub enum WindowHitOutcome {
+    /// Window was already open or shattered with no boards, so the hit passed through unobstructed.
+    PassedThrough,
+    /// Intact glass absorbed damage without shattering yet.
+    Cracked,
+    /// Intact glass shattered completely, opening the aperture.
+    ShatteredGlass,
+    /// Wooden barricade plank absorbed damage without breaking yet.
+    BoardDamaged,
+    /// One wooden barricade plank broke off.
+    BoardBroken,
+}
+
+/// Pure simulation state for a real cut-out building window (no facades).
+/// Shared across player and NPC interactions, sightlines, combat, and weather exposure.
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct WindowState {
+    pub open: bool,
+    pub broken: bool,
+    pub boards: u8,
+    pub glass_hp: f32,
+    pub board_hp: f32,
+    pub locked: bool,
+}
+
+impl Default for WindowState {
+    fn default() -> Self {
+        Self::intact()
+    }
+}
+
+impl WindowState {
+    pub const DEFAULT_GLASS_HP: f32 = 20.0;
+    pub const DEFAULT_BOARD_HP: f32 = 35.0;
+    pub const MAX_BOARDS: u8 = 3;
+
+    pub fn intact() -> Self {
+        Self {
+            open: false,
+            broken: false,
+            boards: 0,
+            glass_hp: Self::DEFAULT_GLASS_HP,
+            board_hp: 0.0,
+            locked: false,
+        }
+    }
+
+    pub fn boarded(boards: u8) -> Self {
+        let clamped = boards.clamp(1, Self::MAX_BOARDS);
+        Self {
+            open: false,
+            broken: false,
+            boards: clamped,
+            glass_hp: Self::DEFAULT_GLASS_HP,
+            board_hp: Self::DEFAULT_BOARD_HP,
+            locked: false,
+        }
+    }
+
+    /// Toggle the window sash open or closed if unboarded, unbroken, and unlocked.
+    pub fn toggle_open(&mut self) -> Result<bool, &'static str> {
+        if self.boards > 0 {
+            return Err("window is boarded up");
+        }
+        if self.broken {
+            return Err("window glass is shattered");
+        }
+        if self.locked {
+            return Err("window latch is locked");
+        }
+        self.open = !self.open;
+        Ok(self.open)
+    }
+
+    /// Apply physical damage from bullets, melee strikes, or blasts.
+    pub fn apply_damage(&mut self, dmg: f32) -> WindowHitOutcome {
+        let dmg = dmg.max(0.0);
+        if self.boards > 0 {
+            self.board_hp -= dmg;
+            if self.board_hp <= 0.0 {
+                self.boards = self.boards.saturating_sub(1);
+                self.board_hp = if self.boards > 0 { Self::DEFAULT_BOARD_HP } else { 0.0 };
+                WindowHitOutcome::BoardBroken
+            } else {
+                WindowHitOutcome::BoardDamaged
+            }
+        } else if !self.broken && !self.open {
+            self.glass_hp -= dmg;
+            if self.glass_hp <= 0.0 {
+                self.broken = true;
+                self.glass_hp = 0.0;
+                WindowHitOutcome::ShatteredGlass
+            } else {
+                WindowHitOutcome::Cracked
+            }
+        } else {
+            WindowHitOutcome::PassedThrough
+        }
+    }
+
+    /// Nail a wooden barricade plank across the window (up to 3 planks).
+    pub fn add_board(&mut self) -> bool {
+        if self.boards >= Self::MAX_BOARDS {
+            return false;
+        }
+        self.boards += 1;
+        self.open = false;
+        if self.board_hp <= 0.0 {
+            self.board_hp = Self::DEFAULT_BOARD_HP;
+        }
+        true
+    }
+
+    /// Replace shattered glass when no boards are nailed across the frame.
+    pub fn repair_glass(&mut self) -> bool {
+        if !self.broken || self.boards > 0 {
+            return false;
+        }
+        self.broken = false;
+        self.open = false;
+        self.glass_hp = Self::DEFAULT_GLASS_HP;
+        true
+    }
+
+    /// Whether the window physically blocks movement and projectiles.
+    pub fn blocks_movement(&self) -> bool {
+        self.boards > 0 || (!self.open && !self.broken)
+    }
+
+    /// Intact, open, or shattered glass lets sight pass; 2+ planks block sightlines.
+    pub fn blocks_sight(&self) -> bool {
+        self.boards >= 2
+    }
+
+    /// Rain, wind, cold, and smoke pass freely when open or shattered with no boards.
+    pub fn lets_weather_through(&self) -> bool {
+        (self.open || self.broken) && self.boards == 0
+    }
+
+    /// Actors can climb or vault through when open or shattered with no boards.
+    pub fn can_climb_through(&self) -> bool {
+        (self.open || self.broken) && self.boards == 0
+    }
+}
+
+/// Per-building utility circuit (power breaker, lights, water pressure, and room air state).
+/// Drives real interior ceiling lights, switches, breaker boxes, sinks, showers, and appliances.
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct BuildingCircuit {
+    pub breaker_on: bool,
+    pub grid_powered: bool,
+    pub local_generator_kw: f32,
+    pub lights_on: bool,
+    pub water_pressure: f32,
+    pub room_temp_c: f32,
+    pub room_oxygen: f32,
+    pub room_smoke: f32,
+    pub room_wetness: f32,
+}
+
+impl Default for BuildingCircuit {
+    fn default() -> Self {
+        Self::new_residential()
+    }
+}
+
+impl BuildingCircuit {
+    pub fn new_residential() -> Self {
+        Self {
+            breaker_on: true,
+            grid_powered: true,
+            local_generator_kw: 0.0,
+            lights_on: true,
+            water_pressure: 1.0,
+            room_temp_c: 20.5,
+            room_oxygen: 1.0,
+            room_smoke: 0.0,
+            room_wetness: 0.0,
+        }
+    }
+
+    pub fn has_power(&self) -> bool {
+        self.breaker_on && (self.grid_powered || self.local_generator_kw > 0.1)
+    }
+
+    pub fn has_water(&self) -> bool {
+        self.water_pressure > 0.15
+    }
+
+    pub fn toggle_breaker(&mut self) -> bool {
+        self.breaker_on = !self.breaker_on;
+        self.breaker_on
+    }
+
+    pub fn toggle_lights(&mut self) -> bool {
+        self.lights_on = !self.lights_on;
+        self.lights_on
+    }
+
+    pub fn ceiling_lights_lit(&self) -> bool {
+        self.lights_on && self.has_power()
+    }
+}
+
 #[cfg(test)]
 mod shell_tests {
     use super::*;
@@ -2640,5 +2846,90 @@ mod tests {
         assert_eq!(monument.loot_spots.len(), 2);
         assert_eq!(monument.npc_spots.len(), 1);
         assert!(monument.gates.is_empty());
+    }
+
+    #[test]
+    fn window_state_supports_open_shatter_boarding_sight_and_repair() {
+        let mut w = WindowState::intact();
+        assert!(w.blocks_movement());
+        assert!(!w.blocks_sight());
+        assert!(!w.can_climb_through());
+        assert!(!w.lets_weather_through());
+
+        // Open and close sash cleanly.
+        assert_eq!(w.toggle_open(), Ok(true));
+        assert!(!w.blocks_movement());
+        assert!(w.can_climb_through());
+        assert!(w.lets_weather_through());
+        assert_eq!(w.apply_damage(15.0), WindowHitOutcome::PassedThrough);
+        assert_eq!(w.toggle_open(), Ok(false));
+
+        // Crack then shatter closed glass.
+        assert_eq!(w.apply_damage(10.0), WindowHitOutcome::Cracked);
+        assert!(!w.broken);
+        assert_eq!(w.apply_damage(15.0), WindowHitOutcome::ShatteredGlass);
+        assert!(w.broken);
+        assert!(!w.blocks_movement());
+        assert!(w.can_climb_through());
+        assert!(w.toggle_open().is_err());
+        assert_eq!(w.apply_damage(20.0), WindowHitOutcome::PassedThrough);
+
+        // Repair shattered glass.
+        assert!(w.repair_glass());
+        assert!(!w.broken);
+        assert!(w.blocks_movement());
+
+        // Board up window: 1 plank blocks movement but still lets sight peek through; 2+ blocks sight.
+        assert!(w.add_board());
+        assert_eq!(w.boards, 1);
+        assert!(w.blocks_movement());
+        assert!(!w.blocks_sight());
+        assert!(w.toggle_open().is_err());
+        assert!(w.add_board());
+        assert_eq!(w.boards, 2);
+        assert!(w.blocks_sight());
+        assert!(w.add_board());
+        assert!(!w.add_board()); // max 3
+
+        // Damage breaks boards off one by one before touching glass.
+        assert_eq!(w.apply_damage(20.0), WindowHitOutcome::BoardDamaged);
+        assert_eq!(w.apply_damage(20.0), WindowHitOutcome::BoardBroken);
+        assert_eq!(w.boards, 2);
+        assert_eq!(w.apply_damage(40.0), WindowHitOutcome::BoardBroken);
+        assert_eq!(w.boards, 1);
+        assert!(!w.blocks_sight());
+        assert_eq!(w.apply_damage(40.0), WindowHitOutcome::BoardBroken);
+        assert_eq!(w.boards, 0);
+        assert!(!w.broken);
+    }
+
+    #[test]
+    fn building_circuit_gates_lights_and_appliances_on_breaker_and_water() {
+        let mut c = BuildingCircuit::new_residential();
+        assert!(c.has_power());
+        assert!(c.has_water());
+        assert!(c.ceiling_lights_lit());
+
+        assert!(!c.toggle_lights());
+        assert!(!c.ceiling_lights_lit());
+        assert!(c.toggle_lights());
+        assert!(c.ceiling_lights_lit());
+
+        // Tripping the building's breaker kills lights even while town grid is live.
+        assert!(!c.toggle_breaker());
+        assert!(!c.has_power());
+        assert!(!c.ceiling_lights_lit());
+        assert!(c.toggle_breaker());
+
+        // Town blackout kills grid power unless a local generator is running.
+        c.grid_powered = false;
+        assert!(!c.has_power());
+        c.local_generator_kw = 2.5;
+        assert!(c.has_power());
+        assert!(c.ceiling_lights_lit());
+
+        // Water pump outage drops pressure below usable threshold.
+        c.water_pressure = 0.0;
+        assert!(!c.has_water());
     }
 }

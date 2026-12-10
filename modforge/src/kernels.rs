@@ -1,8 +1,240 @@
-//! Unified N-th Degree Simulation Kernels (`Phys-N`, `Econ-N`, `Law-N`, `Social-N`, `Bio-N`).
+//! The 7 Universal `modforge` Kernels (`Kernel-Consolidation 1-7`, `docs/nth-degree-parity-spec.md`).
 //!
-//! 100% engine-agnostic pure Rust built on the benchmarked `modforge::ram_index` winners
-//! (`FxHashMap`, `foldhash`, `petgraph::DiGraph`). Every single public verb accepts `ActorId`
-//! symmetrically with zero `is_player` privilege checks (`Parity-N`).
+//! Provides ONE canonical, engine-agnostic, zero-Bevy facade over the 7 mathematical
+//! primitives that every Topside domain composes on:
+//! 1. Conserved Matter & Pool Kernel (`ConservedPool`, `MaterialSample`, `MatterProps`, `craft_engine`)
+//! 2. Flow & Structural Graph Kernel (`FlowNetwork`, `Build`, `WindowState`, `BuildingCircuit`, `PartGraph`, `MunicipalGrid`)
+//! 3. Reactive Rule & Causal Kernel (`RuleGraph`, `CausalBus`, `step_room_airflow`, `AcousticBarrier`)
+//! 4. Conserved Ledger, Contract & Org Kernel (`TransferLedger`, `NpcFinanceLedger`, `OrganizationLedger`, `LaborBoard`, `ConservedTownStock`)
+//! 5. Epistemic Belief, Law & Influence Kernel (`KnowledgeLedger`, `ForensicsLab`, `ElectionBoard`, `SocialGraph`)
+//! 6. Mastery, Lineage & Biology Kernel (`LineageBoard`, `SpeciesBiology`, `EcosystemWorld`, `ThreeWayConflict`)
+//! 7. Universal GOAP / Utility Agency Kernel (`TownGoapDomain`, `ReusableGoapPlanner`, `WorldStateIndex`)
+
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
+
+use serde::{Deserialize, Serialize};
+
+// --- Kernel 1: Conserved Matter & Pool Kernel ---
+pub use crate::chemistry::{MatterProps, Reaction, Stimulus};
+pub use crate::drug_economy::ChemVector;
+pub use crate::craft_engine::{
+    CraftEngine, CraftedDevice, MaterialSample, PartGraph, PartNode, PartSocket, ProcessKind,
+    ProcessParams, ToolingTier, run_process, run_process_with_bus,
+};
+
+/// Generic conserved physical resource pool (never creates matter from thin air).
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct ConservedPool {
+    pub stocks: BTreeMap<String, f32>,
+    pub caps: BTreeMap<String, f32>,
+}
+
+impl ConservedPool {
+    pub fn seed(&mut self, resource: impl Into<String>, initial: f32, cap: f32) {
+        let key = resource.into();
+        let cap = cap.max(0.0);
+        self.caps.insert(key.clone(), cap);
+        self.stocks.insert(key, initial.clamp(0.0, cap));
+    }
+
+    pub fn balance(&self, resource: &str) -> f32 {
+        self.stocks.get(resource).copied().unwrap_or(0.0)
+    }
+
+    pub fn deposit(&mut self, resource: &str, amount: f32) -> f32 {
+        let cap = self.caps.get(resource).copied().unwrap_or(f32::INFINITY);
+        let cur = self.stocks.entry(resource.to_string()).or_insert(0.0);
+        let before = *cur;
+        *cur = (*cur + amount.max(0.0)).min(cap);
+        *cur - before
+    }
+
+    pub fn withdraw(&mut self, resource: &str, amount: f32) -> f32 {
+        let Some(cur) = self.stocks.get_mut(resource) else {
+            return 0.0;
+        };
+        let take = amount.max(0.0).min(*cur);
+        *cur -= take;
+        take
+    }
+
+    pub fn regenerate_daily(&mut self, rate_fraction: f32) {
+        let frac = rate_fraction.clamp(0.0, 1.0);
+        for (k, v) in &mut self.stocks {
+            if let Some(&cap) = self.caps.get(k) {
+                *v = (*v + cap * frac).min(cap);
+            }
+        }
+    }
+}
+
+// --- Kernel 2: Flow & Structural Graph Kernel ---
+pub use crate::building::{Build, Grade, Kind, Piece, PieceFamily, Slot};
+pub use crate::power::MunicipalGrid;
+pub use crate::structure::{BuildingCircuit, WindowHitOutcome, WindowState};
+
+/// Generic directed flow network for electricity, water pressure, fuel pipes, and logistics.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct FlowNetwork {
+    pub supply: BTreeMap<String, f32>,
+    pub demand: BTreeMap<String, f32>,
+    pub edges: BTreeMap<String, Vec<String>>,
+    pub closed_switches: BTreeSet<String>,
+}
+
+impl FlowNetwork {
+    pub fn set_supply(&mut self, node: impl Into<String>, amount: f32) {
+        self.supply.insert(node.into(), amount.max(0.0));
+    }
+
+    pub fn set_demand(&mut self, node: impl Into<String>, amount: f32) {
+        self.demand.insert(node.into(), amount.max(0.0));
+    }
+
+    pub fn connect(&mut self, from: impl Into<String>, to: impl Into<String>) {
+        self.edges.entry(from.into()).or_default().push(to.into());
+    }
+
+    pub fn set_switch(&mut self, node: &str, open: bool) {
+        if open {
+            self.closed_switches.insert(node.to_string());
+        } else {
+            self.closed_switches.remove(node);
+        }
+    }
+
+    /// Propagate flow from all supply roots through active switches; returns powered/pressurized nodes.
+    pub fn powered_nodes(&self) -> BTreeSet<String> {
+        let mut reachable = BTreeSet::new();
+        let mut queue = VecDeque::new();
+        for (node, &sup) in &self.supply {
+            if sup > 0.0 && !self.closed_switches.contains(node) {
+                reachable.insert(node.clone());
+                queue.push_back(node.clone());
+            }
+        }
+        while let Some(cur) = queue.pop_front() {
+            if let Some(nexts) = self.edges.get(&cur) {
+                for nxt in nexts {
+                    if !self.closed_switches.contains(nxt) && reachable.insert(nxt.clone()) {
+                        queue.push_back(nxt.clone());
+                    }
+                }
+            }
+        }
+        reachable
+    }
+}
+
+// --- Kernel 3: Reactive Rule & Causal Kernel ---
+pub use crate::causal_bus::{CausalBus, WorldImpulse};
+pub use crate::chemistry::{AcousticBarrier, RoomAirflowResult, attenuate_sound, step_room_airflow};
+pub use crate::rules::{Effect, RuleGraph, Scope, Trigger};
+
+// --- Kernel 4: Conserved Ledger, Contract & Org Kernel ---
+pub use crate::contract_sim::{DeliveryKind, LaborBoard};
+pub use crate::economy::ConservedTownStock;
+pub use crate::npc_finances::NpcFinanceLedger;
+pub use crate::organizations::OrganizationLedger;
+
+/// Zero-sum conserved currency ledger across arbitrary account IDs (never overdraws or mints).
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct TransferLedger {
+    pub balances: BTreeMap<String, i64>,
+}
+
+impl TransferLedger {
+    pub fn seed(&mut self, account: impl Into<String>, amount: i64) {
+        self.balances.insert(account.into(), amount.max(0));
+    }
+
+    pub fn balance(&self, account: &str) -> i64 {
+        self.balances.get(account).copied().unwrap_or(0)
+    }
+
+    pub fn total_supply(&self) -> i64 {
+        self.balances.values().sum()
+    }
+
+    pub fn transfer(&mut self, from: &str, to: &str, amount: i64) -> bool {
+        if amount <= 0 {
+            return false;
+        }
+        let avail = self.balance(from);
+        if avail < amount {
+            return false;
+        }
+        *self.balances.entry(from.to_string()).or_insert(0) -= amount;
+        *self.balances.entry(to.to_string()).or_insert(0) += amount;
+        true
+    }
+}
+
+// --- Kernel 5: Epistemic Belief, Law & Influence Kernel ---
+pub use crate::court_drama::SocialGraph;
+pub use crate::election_sim::ElectionBoard;
+pub use crate::forensics::ForensicsLab;
+pub use crate::gen_world::{KnowledgeLedger, RumorBoard};
+
+// --- Kernel 6: Mastery, Lineage & Biology Kernel ---
+pub use crate::boss_mutations::{ActorLineage, LineageBoard, ThreeWayConflict};
+pub use crate::drug_economy::SpeciesBiology;
+pub use crate::ecosystem::EcosystemWorld;
+
+// --- Kernel 7: Universal GOAP / Utility Agency Kernel ---
+pub use crate::ram_index::{ActorKey, ReusableGoapPlanner, WorldIndex, town_goap};
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn seven_universal_kernels_enforce_conservation_and_flow() {
+        // K1: ConservedPool never yields more than deposited.
+        let mut pool = ConservedPool::default();
+        pool.seed("copper_ore", 10.0, 20.0);
+        assert_eq!(pool.withdraw("copper_ore", 7.0), 7.0);
+        assert_eq!(pool.withdraw("copper_ore", 10.0), 3.0);
+        assert_eq!(pool.balance("copper_ore"), 0.0);
+        pool.regenerate_daily(0.25);
+        assert!((pool.balance("copper_ore") - 5.0).abs() < 1e-4);
+
+        // K2: FlowNetwork cuts downstream nodes when a building breaker trips.
+        let mut grid = FlowNetwork::default();
+        grid.set_supply("substation", 200.0);
+        grid.connect("substation", "house_breaker");
+        grid.connect("house_breaker", "ceiling_light");
+        assert!(grid.powered_nodes().contains("ceiling_light"));
+        grid.set_switch("house_breaker", true);
+        assert!(!grid.powered_nodes().contains("ceiling_light"));
+
+        // K4: TransferLedger is strictly zero-sum and refuses overdrafts.
+        let mut ledger = TransferLedger::default();
+        ledger.seed("actor_1", 42);
+        ledger.seed("bakery", 100);
+        assert!(!ledger.transfer("actor_1", "bakery", 50));
+        assert!(ledger.transfer("actor_1", "bakery", 12));
+        assert_eq!(ledger.balance("actor_1"), 30);
+        assert_eq!(ledger.balance("bakery"), 112);
+        assert_eq!(ledger.total_supply(), 142);
+    }
+}
+
+// --- Folded N-th Degree Simulation & Advanced Kernel Primitives (Kernel-Dedupe 1) ---
+pub use self::sim::{
+    ActorId, BioResponse, CaseFile, ClueKind, ConservedMarketEngine, CropBatch, DvrRecording,
+    EpistemicLawEngine, EpistemicSocialEngine, FoodWebState, KnownFact, Organization, PhysEvent,
+    PhysEventKind, PhysVerb, RoomAtmos, RoomAtmosNetwork, ScopedLaw, ShedClue, SpeciesKind,
+    evaluate_biochemistry,
+};
+pub use self::advanced::{
+    AcousticSignal, Blueprint, CultureEngine, FactionKind, FactionMetaState, FestivalResult,
+    MetaSymmetryEngine, PatentAndFactoryEngine, PatentRecord, ProducedUnit, RadioMood, SlangTerm,
+    StructuralGraph, StructuralPiece, SurfaceMaterial, TransitEngine, TransitVehicle, VehicleMode,
+    compute_occluded_sound, select_radio_mood,
+};
+
+pub mod sim {
 
 use std::collections::HashMap;
 
@@ -990,4 +1222,737 @@ impl FoodWebState {
             units,
         }
     }
+}
+
+}
+
+pub mod advanced {
+
+use std::collections::{HashMap, VecDeque};
+
+use foldhash::fast::RandomState as FoldRandomState;
+use petgraph::graph::{DiGraph, NodeIndex};
+use rustc_hash::FxHashMap;
+use serde::{Deserialize, Serialize};
+
+use super::sim::ActorId;
+
+// ===========================================================================
+// 1. Transit-N: Multi-Modal Conserved Transit, Cargo Hauling & Convoy Raids
+// ===========================================================================
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum VehicleMode {
+    Bike,
+    CargoBike,
+    Car,
+    GridTram,
+    RegionalTrain,
+    Rowboat,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct TransitVehicle {
+    pub id: u64,
+    pub mode: VehicleMode,
+    pub owner: Option<ActorId>,
+    pub driver: Option<ActorId>,
+    pub fuel_liters: f32,
+    pub fuel_per_km: f32,
+    pub requires_grid_power: bool,
+    pub cargo_capacity: u32,
+    pub cargo: HashMap<String, u32, FoldRandomState>,
+    pub odometer_km: f32,
+    pub stalled: bool,
+    pub scrapped: bool,
+}
+
+impl TransitVehicle {
+    pub fn new(id: u64, mode: VehicleMode, owner: Option<ActorId>) -> Self {
+        let (fuel_liters, fuel_per_km, requires_grid_power, cargo_capacity) = match mode {
+            VehicleMode::Bike => (0.0, 0.0, false, 4),
+            VehicleMode::CargoBike => (0.0, 0.0, false, 20),
+            VehicleMode::Car => (40.0, 0.08, false, 35),
+            VehicleMode::GridTram => (0.0, 0.0, true, 60),
+            VehicleMode::RegionalTrain => (200.0, 0.5, false, 400),
+            VehicleMode::Rowboat => (0.0, 0.0, false, 24),
+        };
+        Self {
+            id,
+            mode,
+            owner,
+            driver: None,
+            fuel_liters,
+            fuel_per_km,
+            requires_grid_power,
+            cargo_capacity,
+            cargo: HashMap::with_hasher(FoldRandomState::default()),
+            odometer_km: 0.0,
+            stalled: false,
+            scrapped: false,
+        }
+    }
+
+    pub fn cargo_used(&self) -> u32 {
+        self.cargo.values().sum()
+    }
+}
+
+#[derive(Default)]
+pub struct TransitEngine {
+    pub vehicles: FxHashMap<u64, TransitVehicle>,
+    next_id: u64,
+}
+
+impl TransitEngine {
+    pub fn spawn_vehicle(&mut self, mode: VehicleMode, owner: Option<ActorId>) -> u64 {
+        self.next_id += 1;
+        let id = self.next_id;
+        self.vehicles.insert(id, TransitVehicle::new(id, mode, owner));
+        id
+    }
+
+    pub fn board_vehicle(&mut self, actor: ActorId, vehicle_id: u64) -> bool {
+        if let Some(v) = self.vehicles.get_mut(&vehicle_id)
+            && !v.scrapped
+        {
+            v.driver = Some(actor);
+            return true;
+        }
+        false
+    }
+
+    pub fn load_cargo(
+        &mut self,
+        _actor: ActorId,
+        vehicle_id: u64,
+        item: &str,
+        qty: u32,
+    ) -> Result<(), String> {
+        let v = self
+            .vehicles
+            .get_mut(&vehicle_id)
+            .ok_or_else(|| "unknown vehicle".to_string())?;
+        if v.scrapped {
+            return Err("vehicle is scrapped".to_string());
+        }
+        if v.cargo_used() + qty > v.cargo_capacity {
+            return Err("cargo capacity exceeded".to_string());
+        }
+        *v.cargo.entry(item.to_string()).or_insert(0) += qty;
+        Ok(())
+    }
+
+    /// Move vehicle by `km`, consuming real fuel or requiring live municipal grid power.
+    pub fn drive_distance(
+        &mut self,
+        vehicle_id: u64,
+        km: f32,
+        grid_powered: bool,
+    ) -> Result<f32, String> {
+        let v = self
+            .vehicles
+            .get_mut(&vehicle_id)
+            .ok_or_else(|| "unknown vehicle".to_string())?;
+        if v.scrapped {
+            return Err("vehicle is scrapped".to_string());
+        }
+        if v.requires_grid_power && !grid_powered {
+            v.stalled = true;
+            return Err("grid power offline: tram stalled".to_string());
+        }
+        let dist = km.max(0.0);
+        if v.fuel_per_km > 0.0 {
+            let need = dist * v.fuel_per_km;
+            if v.fuel_liters < need {
+                let traveled = v.fuel_liters / v.fuel_per_km;
+                v.odometer_km += traveled;
+                v.fuel_liters = 0.0;
+                v.stalled = true;
+                return Err("out of fuel: vehicle stalled".to_string());
+            }
+            v.fuel_liters -= need;
+        }
+        v.stalled = false;
+        v.odometer_km += dist;
+        Ok(dist)
+    }
+
+    /// Any actor (player or NPC raider) can intercept a convoy and seize its physical cargo.
+    pub fn intercept_convoy(
+        &mut self,
+        _raider: ActorId,
+        vehicle_id: u64,
+    ) -> Result<HashMap<String, u32, FoldRandomState>, String> {
+        let v = self
+            .vehicles
+            .get_mut(&vehicle_id)
+            .ok_or_else(|| "unknown vehicle".to_string())?;
+        if v.scrapped {
+            return Err("vehicle already scrapped".to_string());
+        }
+        let seized = std::mem::replace(&mut v.cargo, HashMap::with_hasher(FoldRandomState::default()));
+        v.stalled = true;
+        Ok(seized)
+    }
+
+    /// Chop-shop dismantle: destroys vehicle and returns conserved scrap parts.
+    pub fn chop_vehicle(&mut self, _actor: ActorId, vehicle_id: u64) -> Result<u32, String> {
+        let v = self
+            .vehicles
+            .get_mut(&vehicle_id)
+            .ok_or_else(|| "unknown vehicle".to_string())?;
+        if v.scrapped {
+            return Err("already scrapped".to_string());
+        }
+        v.scrapped = true;
+        v.driver = None;
+        let scrap = match v.mode {
+            VehicleMode::Bike => 4,
+            VehicleMode::CargoBike | VehicleMode::Rowboat => 8,
+            VehicleMode::Car => 24,
+            VehicleMode::GridTram => 45,
+            VehicleMode::RegionalTrain => 120,
+        };
+        Ok(scrap)
+    }
+}
+
+// ===========================================================================
+// 2. Arch-N: Load-Bearing Structural Graph, Breaching, Collapse & Conduits
+// ===========================================================================
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct StructuralPiece {
+    pub label: String,
+    pub floor_level: u8,
+    pub is_foundation: bool,
+    pub hp: f32,
+    pub max_hp: f32,
+    pub has_conduit: bool,
+    pub has_vent: bool,
+    pub intact: bool,
+}
+
+impl StructuralPiece {
+    pub fn new(
+        label: impl Into<String>,
+        floor_level: u8,
+        is_foundation: bool,
+        max_hp: f32,
+        has_conduit: bool,
+        has_vent: bool,
+    ) -> Self {
+        Self {
+            label: label.into(),
+            floor_level,
+            is_foundation,
+            hp: max_hp,
+            max_hp,
+            has_conduit,
+            has_vent,
+            intact: true,
+        }
+    }
+}
+
+/// Directed support & utility graph for multi-story buildings and bunkers.
+/// Edge `a -> b` means piece `a` physically supports piece `b` (and shares conduit/vent adjacency).
+#[derive(Default)]
+pub struct StructuralGraph {
+    graph: DiGraph<StructuralPiece, ()>,
+}
+
+impl StructuralGraph {
+    pub fn add_piece(&mut self, piece: StructuralPiece) -> NodeIndex {
+        self.graph.add_node(piece)
+    }
+
+    pub fn add_support(&mut self, support: NodeIndex, supported: NodeIndex) {
+        self.graph.update_edge(support, supported, ());
+    }
+
+    pub fn piece(&self, idx: NodeIndex) -> Option<&StructuralPiece> {
+        self.graph.node_weight(idx)
+    }
+
+    /// Apply breach damage from any `ActorId`. Destroying a load-bearing piece cascades
+    /// collapse to every upper piece that loses all paths to an intact foundation.
+    pub fn apply_breach_damage(
+        &mut self,
+        _actor: ActorId,
+        target: NodeIndex,
+        damage: f32,
+    ) -> Vec<NodeIndex> {
+        let mut collapsed = Vec::new();
+        if let Some(p) = self.graph.node_weight_mut(target) {
+            if !p.intact {
+                return collapsed;
+            }
+            p.hp = (p.hp - damage.max(0.0)).max(0.0);
+            if p.hp <= 0.0 {
+                p.intact = false;
+                collapsed.push(target);
+            } else {
+                return collapsed;
+            }
+        } else {
+            return collapsed;
+        }
+
+        // BFS from all intact foundations to find every piece still structurally supported
+        let n = self.graph.node_count();
+        let mut supported = vec![false; n];
+        let mut queue = VecDeque::new();
+        for i in 0..n {
+            let idx = NodeIndex::new(i);
+            let p = &self.graph[idx];
+            if p.intact && p.is_foundation {
+                supported[i] = true;
+                queue.push_back(idx);
+            }
+        }
+        while let Some(u) = queue.pop_front() {
+            for nb in self.graph.neighbors(u) {
+                let j = nb.index();
+                if !supported[j] && self.graph[nb].intact {
+                    supported[j] = true;
+                    queue.push_back(nb);
+                }
+            }
+        }
+
+        for i in 0..n {
+            let idx = NodeIndex::new(i);
+            if self.graph[idx].intact && !supported[i] {
+                self.graph[idx].intact = false;
+                self.graph[idx].hp = 0.0;
+                collapsed.push(idx);
+            }
+        }
+        collapsed
+    }
+
+    pub fn repair_piece(&mut self, _actor: ActorId, target: NodeIndex, scrap_used: u32) -> bool {
+        if scrap_used == 0 {
+            return false;
+        }
+        if let Some(p) = self.graph.node_weight_mut(target) {
+            p.intact = true;
+            p.hp = (p.hp + scrap_used as f32 * 50.0).min(p.max_hp);
+            return true;
+        }
+        false
+    }
+
+    /// Check whether an intact conduit or ventilation path exists between `start` and `goal`.
+    pub fn has_utility_path(&self, start: NodeIndex, goal: NodeIndex, conduit_not_vent: bool) -> bool {
+        let n = self.graph.node_count();
+        if start.index() >= n || goal.index() >= n {
+            return false;
+        }
+        let check = |p: &StructuralPiece| {
+            p.intact && if conduit_not_vent { p.has_conduit } else { p.has_vent }
+        };
+        if !check(&self.graph[start]) || !check(&self.graph[goal]) {
+            return false;
+        }
+        let mut visited = vec![false; n];
+        let mut queue = VecDeque::new();
+        visited[start.index()] = true;
+        queue.push_back(start);
+        while let Some(u) = queue.pop_front() {
+            if u == goal {
+                return true;
+            }
+            for nb in self.graph.neighbors_undirected(u) {
+                let j = nb.index();
+                if !visited[j] && check(&self.graph[nb]) {
+                    visited[j] = true;
+                    queue.push_back(nb);
+                }
+            }
+        }
+        false
+    }
+}
+
+// ===========================================================================
+// 3. Audio-N: MatterProps Foley, Acoustic Occlusion & Live World-State Radio
+// ===========================================================================
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum SurfaceMaterial {
+    Cobblestone,
+    WoodFloor,
+    MetalGrate,
+    Glass,
+    GrassDirt,
+    WaterPuddle,
+}
+
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+pub struct AcousticSignal {
+    pub raw_db: f32,
+    pub attenuated_db: f32,
+    pub audible: bool,
+    pub material: SurfaceMaterial,
+}
+
+/// Shared Player & NPC acoustic propagation model: distance falloff + wall/door occlusion.
+pub fn compute_occluded_sound(
+    material: SurfaceMaterial,
+    base_db: f32,
+    distance_m: f32,
+    closed_doors: u32,
+    solid_walls: u32,
+    hearing_threshold_db: f32,
+) -> AcousticSignal {
+    let mat_boost = match material {
+        SurfaceMaterial::Glass => 12.0,
+        SurfaceMaterial::MetalGrate => 6.0,
+        SurfaceMaterial::Cobblestone => 2.0,
+        SurfaceMaterial::WoodFloor => 0.0,
+        SurfaceMaterial::WaterPuddle => -1.0,
+        SurfaceMaterial::GrassDirt => -6.0,
+    };
+    let raw_db = (base_db + mat_boost).max(0.0);
+    let dist_loss = 20.0 * distance_m.max(1.0).log10();
+    let occlusion_loss = (closed_doors as f32 * 10.0) + (solid_walls as f32 * 18.0);
+    let attenuated_db = (raw_db - dist_loss - occlusion_loss).max(0.0);
+    AcousticSignal {
+        raw_db,
+        attenuated_db,
+        audible: attenuated_db >= hearing_threshold_db,
+        material,
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum RadioMood {
+    GoldenPlaza,
+    QuietMorning,
+    StormWarning,
+    HighTension,
+    BlackoutStatic,
+}
+
+/// Deterministic `WorldContext -> LB1..LB7` music mood selector.
+pub fn select_radio_mood(
+    hour: u8,
+    storm_intensity: f32,
+    combat_tension: f32,
+    grid_down: bool,
+) -> RadioMood {
+    if grid_down {
+        RadioMood::BlackoutStatic
+    } else if combat_tension >= 0.65 {
+        RadioMood::HighTension
+    } else if storm_intensity >= 0.45 {
+        RadioMood::StormWarning
+    } else if (6..=11).contains(&hour) {
+        RadioMood::QuietMorning
+    } else {
+        RadioMood::GoldenPlaza
+    }
+}
+
+// ===========================================================================
+// 4. Culture-N: Generative Dialects, Festivals & Deterministic Replay Hash
+// ===========================================================================
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct SlangTerm {
+    pub term: String,
+    pub meaning: String,
+    pub origin_zone: String,
+    pub speakers: Vec<ActorId>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct FestivalResult {
+    pub name: String,
+    pub participants: usize,
+    pub community_gain: f32,
+    pub pleasure_gain: f32,
+}
+
+#[derive(Default)]
+pub struct CultureEngine {
+    pub slang: Vec<SlangTerm>,
+    pub actor_community: FxHashMap<ActorId, f32>,
+    pub actor_pleasure: FxHashMap<ActorId, f32>,
+}
+
+impl CultureEngine {
+    pub fn coin_slang(
+        &mut self,
+        origin_actor: ActorId,
+        term: impl Into<String>,
+        meaning: impl Into<String>,
+        zone: impl Into<String>,
+    ) -> usize {
+        self.slang.push(SlangTerm {
+            term: term.into(),
+            meaning: meaning.into(),
+            origin_zone: zone.into(),
+            speakers: vec![origin_actor],
+        });
+        self.slang.len() - 1
+    }
+
+    pub fn spread_slang(&mut self, speaker: ActorId, listener: ActorId, term_idx: usize) -> bool {
+        if let Some(entry) = self.slang.get_mut(term_idx)
+            && entry.speakers.contains(&speaker)
+        {
+            if !entry.speakers.contains(&listener) {
+                entry.speakers.push(listener);
+            }
+            return true;
+        }
+        false
+    }
+
+    pub fn trigger_festival(&mut self, name: impl Into<String>, attendees: &[ActorId]) -> FestivalResult {
+        let community_gain = 0.15;
+        let pleasure_gain = 0.18;
+        for &aid in attendees {
+            let c = self.actor_community.entry(aid).or_insert(0.5);
+            *c = (*c + community_gain).min(1.0);
+            let p = self.actor_pleasure.entry(aid).or_insert(0.5);
+            *p = (*p + pleasure_gain).min(1.0);
+        }
+        FestivalResult {
+            name: name.into(),
+            participants: attendees.len(),
+            community_gain,
+            pleasure_gain,
+        }
+    }
+
+    /// Deterministic FNV-1a state hash for engine-agnostic multiplayer/replay verification.
+    pub fn deterministic_state_hash(&self) -> u64 {
+        let mut h = 0xcbf2_9ce4_8422_2325u64;
+        for s in &self.slang {
+            for &b in s.term.as_bytes() {
+                h ^= u64::from(b);
+                h = h.wrapping_mul(0x0000_0100_0000_01b3);
+            }
+            h ^= s.speakers.len() as u64;
+            h = h.wrapping_mul(0x0000_0100_0000_01b3);
+        }
+        h
+    }
+}
+
+// ===========================================================================
+// 5. Craft-N 4: Prototype -> Blueprint -> Patent -> Org Factory -> Piracy Audit
+// ===========================================================================
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Blueprint {
+    pub id: u64,
+    pub name: String,
+    pub inventor: ActorId,
+    pub required_scrap: u32,
+    pub quality_score: f32,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct PatentRecord {
+    pub blueprint_id: u64,
+    pub holder: ActorId,
+    pub royalty_per_unit: i64,
+    pub total_royalties_earned: i64,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct ProducedUnit {
+    pub blueprint_id: u64,
+    pub maker_org: u64,
+    pub batch_sig: String,
+    pub licensed: bool,
+    pub quality_score: f32,
+}
+
+#[derive(Default)]
+pub struct PatentAndFactoryEngine {
+    pub blueprints: FxHashMap<u64, Blueprint>,
+    pub patents: FxHashMap<u64, PatentRecord>,
+    pub org_scrap_stock: FxHashMap<u64, u32>,
+    pub brand_reputation: FxHashMap<u64, f32>,
+    next_bp_id: u64,
+    next_batch_seq: u64,
+}
+
+impl PatentAndFactoryEngine {
+    pub fn register_blueprint(
+        &mut self,
+        inventor: ActorId,
+        name: impl Into<String>,
+        required_scrap: u32,
+        quality_score: f32,
+    ) -> u64 {
+        self.next_bp_id += 1;
+        let id = self.next_bp_id;
+        self.blueprints.insert(
+            id,
+            Blueprint {
+                id,
+                name: name.into(),
+                inventor,
+                required_scrap: required_scrap.max(1),
+                quality_score: quality_score.clamp(0.1, 1.0),
+            },
+        );
+        id
+    }
+
+    pub fn file_patent(&mut self, holder: ActorId, blueprint_id: u64, royalty_per_unit: i64) -> bool {
+        if !self.blueprints.contains_key(&blueprint_id) || self.patents.contains_key(&blueprint_id) {
+            return false;
+        }
+        self.patents.insert(
+            blueprint_id,
+            PatentRecord {
+                blueprint_id,
+                holder,
+                royalty_per_unit: royalty_per_unit.max(0),
+                total_royalties_earned: 0,
+            },
+        );
+        true
+    }
+
+    /// Org mass-production consuming real delivered scrap, paying royalties, and stamping
+    /// every unit with Maker's Mark & traceable forensics `batch_sig`.
+    pub fn produce_factory_batch(
+        &mut self,
+        org_id: u64,
+        blueprint_id: u64,
+        qty: u32,
+        licensed: bool,
+    ) -> Result<Vec<ProducedUnit>, String> {
+        let bp = self
+            .blueprints
+            .get(&blueprint_id)
+            .ok_or_else(|| "unknown blueprint".to_string())?
+            .clone();
+        let need_scrap = bp.required_scrap.saturating_mul(qty);
+        let stock = self.org_scrap_stock.entry(org_id).or_insert(0);
+        if *stock < need_scrap {
+            return Err(format!("insufficient org scrap: need {need_scrap}, have {}", *stock));
+        }
+        *stock -= need_scrap;
+        self.next_batch_seq += 1;
+        let batch_sig = format!("ORG{org_id}-BP{blueprint_id}-B{:04}", self.next_batch_seq);
+
+        if licensed
+            && let Some(pat) = self.patents.get_mut(&blueprint_id)
+        {
+            pat.total_royalties_earned += pat.royalty_per_unit * qty as i64;
+        }
+        let rep = self.brand_reputation.entry(org_id).or_insert(0.5);
+        *rep = (*rep + bp.quality_score * 0.05).min(1.0);
+
+        Ok((0..qty)
+            .map(|_| ProducedUnit {
+                blueprint_id,
+                maker_org: org_id,
+                batch_sig: batch_sig.clone(),
+                licensed,
+                quality_score: bp.quality_score,
+            })
+            .collect())
+    }
+
+    /// Forensics piracy check: returns `Some(patent_holder)` if `unit` infringes an active patent.
+    pub fn audit_piracy_forensics(&self, unit: &ProducedUnit) -> Option<ActorId> {
+        if unit.licensed {
+            return None;
+        }
+        self.patents.get(&unit.blueprint_id).map(|p| p.holder)
+    }
+}
+
+// ===========================================================================
+// 6. Meta-N: Symmetric Faction Succession, Wall Breach & Scarred Lineages
+// ===========================================================================
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum FactionKind {
+    PlayerHuman,
+    RivalHumanBunker,
+    AlienBroadcast,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct FactionMetaState {
+    pub id: u64,
+    pub kind: FactionKind,
+    pub active_lead: Option<ActorId>,
+    pub living_members: Vec<ActorId>,
+    pub show_awareness: f32,
+    pub perimeter_wall_breached: bool,
+    pub alien_deterrence_level: u32,
+    pub extinct: bool,
+}
+
+#[derive(Default)]
+pub struct MetaSymmetryEngine {
+    pub factions: FxHashMap<u64, FactionMetaState>,
+    pub actor_scars: FxHashMap<ActorId, Vec<String>>,
+}
+
+impl MetaSymmetryEngine {
+    pub fn register_faction(&mut self, id: u64, kind: FactionKind, members: Vec<ActorId>) {
+        let active_lead = members.first().copied();
+        let extinct = members.is_empty();
+        self.factions.insert(
+            id,
+            FactionMetaState {
+                id,
+                kind,
+                active_lead,
+                living_members: members,
+                show_awareness: 0.0,
+                perimeter_wall_breached: false,
+                alien_deterrence_level: 0,
+                extinct,
+            },
+        );
+    }
+
+    /// Permadeath & succession applied identically to player, rival bunkers, and alien factions.
+    pub fn record_death_and_succeed(&mut self, faction_id: u64, dead_actor: ActorId) -> Option<ActorId> {
+        let f = self.factions.get_mut(&faction_id)?;
+        f.living_members.retain(|&m| m != dead_actor);
+        if f.active_lead == Some(dead_actor) {
+            f.active_lead = f.living_members.first().copied();
+        }
+        if f.living_members.is_empty() {
+            f.extinct = true;
+            f.active_lead = None;
+        }
+        f.active_lead
+    }
+
+    /// Any human faction (player OR rival bunker) can uncover the show and breach the literal perimeter wall.
+    pub fn breach_perimeter_wall(&mut self, faction_id: u64) -> bool {
+        let Some(f) = self.factions.get_mut(&faction_id) else {
+            return false;
+        };
+        if f.extinct {
+            return false;
+        }
+        f.show_awareness = 1.0;
+        f.perimeter_wall_breached = true;
+        // Escalate alien deterrence across all alien factions symmetrically
+        for other in self.factions.values_mut() {
+            if other.kind == FactionKind::AlienBroadcast && !other.extinct {
+                other.alien_deterrence_level += 1;
+            }
+        }
+        true
+    }
+
+    pub fn evolve_scarred_lineage(&mut self, actor: ActorId, scar: impl Into<String>) {
+        self.actor_scars.entry(actor).or_default().push(scar.into());
+    }
+}
+
 }

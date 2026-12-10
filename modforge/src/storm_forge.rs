@@ -93,6 +93,29 @@ impl StormForge {
             conduit_tier: self.conduit_tier,
         })
     }
+
+    /// Infuse an item through `craft_engine::run_process` (`ProcessKind::Imbue`, `Craft-N 1b`).
+    pub fn infuse_via_craft_engine(
+        &mut self,
+        base_item: &str,
+        seed: u64,
+        storm_shift: u32,
+        maker_id: u32,
+        day: u32,
+    ) -> Option<(StormInfusion, crate::craft_engine::ProcessOutcome)> {
+        let input = crate::craft_engine::MaterialSample::fulgurite_crystal("Storm Conduit", 0.85, seed);
+        let params = crate::craft_engine::ProcessParams {
+            kind: crate::craft_engine::ProcessKind::ExposeImbue,
+            temperature_c: 420.0,
+            duration_mins: 15.0,
+            tooling: crate::craft_engine::ToolingTier::GridLatheKiln,
+            ventilated: true,
+        };
+        let mut inf = self.infuse(base_item, seed, storm_shift)?;
+        let outcome = crate::craft_engine::run_process(&[input], params, maker_id, day)?;
+        inf.bonus_damage_pct *= (0.9 + outcome.sample.structural.purity * 0.25).clamp(0.8, 1.3);
+        Some((inf, outcome))
+    }
 }
 
 #[cfg(test)]
