@@ -1055,6 +1055,18 @@ impl BackgroundSaver {
         let handle = thread::Builder::new()
             .name("modforge-bg-saver".to_string())
             .spawn(move || -> Result<usize, String> {
+                #[cfg(windows)]
+                {
+                    // Run background zstd compression and disk fsync below normal priority
+                    // so autosaves never starve main sim, render, or audio threads (`Perf-39`).
+                    // SAFETY: GetCurrentThread returns a valid pseudo-handle for this thread.
+                    unsafe {
+                        windows_sys::Win32::System::Threading::SetThreadPriority(
+                            windows_sys::Win32::System::Threading::GetCurrentThread(),
+                            -1,
+                        );
+                    }
+                }
                 let mut completed = 0usize;
                 while let Ok(job) = rx.recv() {
                     if worker_health.is_stopped() {
