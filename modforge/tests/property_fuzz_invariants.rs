@@ -918,7 +918,8 @@ proptest! {
         let line2 = compose_line(&intents[intent_idx], tones[tone_idx], &ctx, seed);
         prop_assert_eq!(&line1, &line2);
         prop_assert!(!line1.trim().is_empty());
-        prop_assert!(!line1.contains('{') && !line1.contains('}'));
+        let has_brace = line1.contains('{') || line1.contains('}');
+        prop_assert!(!has_brace, "composed dialogue line leaked raw template braces");
     }
 
     #[test]
@@ -1080,7 +1081,7 @@ proptest! {
         let rec = &prison.inmates["inmate"];
         prop_assert!(rec.days_remaining >= 1);
         prop_assert!(rec.bail_amount >= 0);
-        prop_assert_eq!(rec.status, InmateStatus::Detained);
+        prop_assert_eq!(&rec.status, &InmateStatus::Detained);
 
         let _ = prison.hold_trial("inmate", lawyer, evidence);
         let _ = prison.attempt_escape("inmate", 0.5, false);
