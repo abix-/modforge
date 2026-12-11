@@ -45,6 +45,9 @@ pub enum FinanceChoice {
     BoughtHome,
 }
 
+/// Full pleasure value on the canonical `0.0..=PLEASURE_FULL` scale (`Cohesion-2`).
+pub const PLEASURE_FULL: f32 = 100.0;
+
 /// Complete personal finance state for one living NPC (human or alien).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct NpcFinanceAccount {
@@ -70,6 +73,24 @@ pub struct NpcFinanceAccount {
     /// When true, `step_day` skips autonomous NPC wage/bill/loan ticks (used for the player).
     #[serde(default)]
     pub player_controlled: bool,
+}
+
+impl NpcFinanceAccount {
+    /// Read pleasure as a normalized `0.0..=1.0` fraction.
+    pub fn pleasure_fraction(&self) -> f32 {
+        (self.pleasure / PLEASURE_FULL).clamp(0.0, 1.0)
+    }
+
+    /// Read pleasure as a `0.0..=100.0` percentage.
+    pub fn pleasure_pct(&self) -> f32 {
+        self.pleasure.clamp(0.0, PLEASURE_FULL)
+    }
+
+    /// Add `delta_frac` (in `0.0..=1.0` fraction units) on the canonical `0.0..=100.0` scale, returning the new percentage.
+    pub fn add_pleasure_fraction(&mut self, delta_frac: f32) -> f32 {
+        self.pleasure = (self.pleasure + delta_frac * PLEASURE_FULL).clamp(0.0, PLEASURE_FULL);
+        self.pleasure
+    }
 }
 
 fn default_law_abiding() -> f32 {
@@ -139,6 +160,69 @@ impl NpcFinanceLedger {
                 player_controlled: false,
             },
         );
+    }
+
+    /// Read an actor's current cash balance (`Cohesion-2`).
+    pub fn cash_of(&self, actor_id: u64) -> i64 {
+        self.accounts.get(&actor_id).map_or(0, |a| a.cash)
+    }
+
+    /// Atomically debit `amount` from `actor_id` if funds suffice (`Cohesion-2`).
+    pub fn try_debit(&mut self, actor_id: u64, amount: i64) -> bool {
+        if amount < 0 {
+            return false;
+        }
+        let Some(acc) = self.accounts.get_mut(&actor_id) else {
+            return false;
+        };
+        if acc.cash < amount {
+            return false;
+        }
+        acc.cash -= amount;
+        true
+    }
+
+    /// Credit `amount` to `actor_id` if enrolled (`Cohesion-2`).
+    pub fn credit(&mut self, actor_id: u64, amount: i64) -> bool {
+        if amount <= 0 {
+            return false;
+        }
+        let Some(acc) = self.accounts.get_mut(&actor_id) else {
+            return false;
+        };
+        acc.cash += amount;
+        true
+    }
+
+    /// Zero-sum conserved cash transfer between two enrolled actors (`Cohesion-2`).
+    pub fn transfer(&mut self, from_actor: u64, to_actor: u64, amount: i64) -> bool {
+        if amount < 0 || from_actor == to_actor {
+            return false;
+        }
+        if !self.accounts.contains_key(&to_actor) {
+            return false;
+        }
+        if !self.try_debit(from_actor, amount) {
+            return false;
+        }
+        if let Some(to) = self.accounts.get_mut(&to_actor) {
+            to.cash += amount;
+        }
+        true
+    }
+
+    /// Read an actor's pleasure as a normalized `0.0..=1.0` fraction (default `0.5`).
+    pub fn pleasure_fraction_of(&self, actor_id: u64) -> f32 {
+        self.accounts
+            .get(&actor_id)
+            .map_or(0.5, NpcFinanceAccount::pleasure_fraction)
+    }
+
+    /// Add `delta_frac` (in `0.0..=1.0` fraction units) to an actor's pleasure, returning the new percentage.
+    pub fn add_pleasure_fraction(&mut self, actor_id: u64, delta_frac: f32) -> f32 {
+        self.accounts
+            .get_mut(&actor_id)
+            .map_or(50.0, |a| a.add_pleasure_fraction(delta_frac))
     }
 
     /// Voluntarily take a loan from the NPC's bank branch.
@@ -271,7 +355,9 @@ impl NpcFinanceLedger {
                 }
             }
 
-            let acc = self.accounts.get_mut(&id).unwrap();
+            let Some(acc) = self.accounts.get_mut(&id) else {
+                continue;
+            };
             if acc.cash >= total_bills {
                 acc.cash -= total_bills;
                 // Pay down loan when flush with cash.
@@ -691,5 +777,23 @@ mod tests {
         assert!(saw_repo, "delinquent slacker should have possessions repossessed");
         assert!(saw_foreclosure, "unpaid debt after losing possessions should foreclose home");
         assert!(props.deeds[&deed].for_sale, "foreclosed home should be listed for sale");
+    }
+
+    #[test]
+    fn canonical_pleasure_scale_and_zero_sum_transfer_conserve_state() {
+        let mut fin = NpcFinanceLedger::default();
+        fin.enroll(1, "Bank", None, 100, 50, 0.8, Vec::new());
+        fin.enroll(2, "Bank", None, 40, 50, 0.8, Vec::new());
+
+        assert!((fin.pleasure_fraction_of(1) - 0.70).abs() < 1e-5);
+        let pct = fin.add_pleasure_fraction(1, 0.15);
+        assert!((pct - 85.0).abs() < 1e-5, "must stay on 0..100 scale, not crush to 1.0");
+        assert!((fin.pleasure_fraction_of(1) - 0.85).abs() < 1e-5);
+
+        assert!(fin.transfer(1, 2, 30));
+        assert_eq!(fin.cash_of(1), 70);
+        assert_eq!(fin.cash_of(2), 70);
+        assert!(!fin.transfer(1, 2, 500));
+        assert_eq!(fin.cash_of(1) + fin.cash_of(2), 140);
     }
 }

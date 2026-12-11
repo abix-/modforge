@@ -67,14 +67,37 @@ pub fn share(supply: f32, draws: &[f32]) -> Vec<bool> {
         .collect()
 }
 
-/// Real municipal power accounting for Topside (`Utopia Sim 2`):
+/// Data-driven municipal grid load definition loaded from `content/municipal_grid.yaml` (`DataDriven-1`).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct MunicipalGridDef {
+    pub substation_output_kw: f32,
+    pub loads: BTreeMap<String, f32>,
+}
+
+/// Municipal utility channels owned by `MunicipalGrid` (`Auth-2`: single source of truth).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum UtilityKind {
+    Power,
+    Water,
+    Cell,
+}
+
+fn default_true() -> bool {
+    true
+}
+
+/// Real municipal power & utility accounting for Topside (`Utopia Sim 2`, `Auth-2`):
 /// every Plaza streetlamp, string light, window glow, bakery oven, cafe machine,
-/// radio, and fountain pump draws real kW from the town substation grid.
+/// radio, fountain pump, water main, and cell tower reads from this ONE authority.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct MunicipalGrid {
     pub substation_output_kw: f32,
     pub breaker_closed: bool,
+    #[serde(default = "default_true")]
+    pub water_online: bool,
+    #[serde(default = "default_true")]
+    pub cell_online: bool,
     pub loads: BTreeMap<String, f32>,
 }
 
@@ -97,12 +120,49 @@ impl Default for MunicipalGrid {
         Self {
             substation_output_kw: 200.0,
             breaker_closed: true,
+            water_online: true,
+            cell_online: true,
             loads,
         }
     }
 }
 
 impl MunicipalGrid {
+    /// Construct a `MunicipalGrid` from YAML-loaded `MunicipalGridDef` (`DataDriven-1`).
+    pub fn from_def(def: &MunicipalGridDef) -> Self {
+        Self {
+            substation_output_kw: def.substation_output_kw,
+            breaker_closed: true,
+            water_online: true,
+            cell_online: true,
+            loads: def.loads.clone(),
+        }
+    }
+
+    /// Canonical read for whether a municipal utility channel is currently online (`Auth-2`).
+    pub fn is_utility_online(&self, kind: UtilityKind) -> bool {
+        match kind {
+            UtilityKind::Power => self.grid_powered(),
+            UtilityKind::Water => self.water_online,
+            UtilityKind::Cell => self.cell_online,
+        }
+    }
+
+    /// Canonical write for sabotaging or restoring any municipal utility channel (`Auth-2`).
+    pub fn set_utility_online(&mut self, kind: UtilityKind, online: bool) {
+        match kind {
+            UtilityKind::Power => {
+                if online {
+                    self.restore_breaker();
+                } else {
+                    self.trip_breaker();
+                }
+            }
+            UtilityKind::Water => self.water_online = online,
+            UtilityKind::Cell => self.cell_online = online,
+        }
+    }
+
     pub fn total_draw_kw(&self) -> f32 {
         self.loads.values().copied().sum()
     }
@@ -131,18 +191,37 @@ impl MunicipalGrid {
         true
     }
 
-    /// True if `device` receives its full kW draw via `share()` on the active substation supply.
+    /// True if `device` receives its full kW draw via conserved supply order (0 heap allocs).
     pub fn is_device_powered(&self, device: &str) -> bool {
         if !self.grid_powered() {
             return false;
         }
-        let keys: Vec<&String> = self.loads.keys().collect();
-        let draws: Vec<f32> = self.loads.values().copied().collect();
-        let states = share(self.substation_output_kw, &draws);
-        keys.iter()
-            .zip(states)
-            .find(|(k, _)| k.as_str() == device)
-            .map_or(true, |(_, on)| on)
+        let mut left = self.substation_output_kw;
+        for (k, &draw) in &self.loads {
+            let ok = if draw <= left {
+                left -= draw;
+                true
+            } else {
+                false
+            };
+            if k.as_str() == device {
+                return ok;
+            }
+        }
+        true
+    }
+
+    /// Project this municipal grid onto the unified `kernels::FlowNetwork` graph primitive (`Cohesion-1`).
+    pub fn to_flow_network(&self) -> crate::kernels::FlowNetwork {
+        let mut net = crate::kernels::FlowNetwork::default();
+        net.set_supply("substation", self.substation_output_kw);
+        net.connect("substation", "main_breaker");
+        net.set_switch("main_breaker", !self.breaker_closed);
+        for (device, &kw) in &self.loads {
+            net.set_demand(device.clone(), kw);
+            net.connect("main_breaker", device.clone());
+        }
+        net
     }
 }
 
@@ -181,5 +260,28 @@ mod tests {
         grid.substation_output_kw = 20.0;
         assert!(grid.is_device_powered("bakery_oven"));
         assert!(!grid.is_device_powered("window_glow"));
+    }
+
+    #[test]
+    fn municipal_grid_is_single_authority_for_power_water_and_cell() {
+        let mut grid = MunicipalGrid::default();
+        assert!(grid.is_utility_online(UtilityKind::Power));
+        assert!(grid.is_utility_online(UtilityKind::Water));
+        assert!(grid.is_utility_online(UtilityKind::Cell));
+
+        grid.set_utility_online(UtilityKind::Power, false);
+        assert!(!grid.is_utility_online(UtilityKind::Power));
+        assert!(!grid.is_device_powered("bakery_oven"));
+        grid.set_utility_online(UtilityKind::Water, false);
+        grid.set_utility_online(UtilityKind::Cell, false);
+        assert!(!grid.is_utility_online(UtilityKind::Water));
+        assert!(!grid.is_utility_online(UtilityKind::Cell));
+
+        grid.set_utility_online(UtilityKind::Power, true);
+        grid.set_utility_online(UtilityKind::Water, true);
+        grid.set_utility_online(UtilityKind::Cell, true);
+        assert!(grid.is_device_powered("bakery_oven"));
+        assert!(grid.is_utility_online(UtilityKind::Water));
+        assert!(grid.is_utility_online(UtilityKind::Cell));
     }
 }

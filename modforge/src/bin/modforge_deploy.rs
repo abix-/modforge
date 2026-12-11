@@ -223,7 +223,7 @@ fn find_steam_root() -> Result<PathBuf> {
 }
 
 fn parse_library_paths(vdf: &str) -> Vec<PathBuf> {
-    let re = Regex::new(r#""path"\s*"([^"]+)""#).unwrap();
+    let re = Regex::new(r#""path"\s*"([^"]+)""#).expect("valid static vdf path regex");
     re.captures_iter(vdf)
         .map(|c| PathBuf::from(c[1].replace("\\\\", "\\")))
         .collect()
@@ -409,7 +409,10 @@ fn run_install(args: CommonArgs) -> Result<()> {
             dst.display()
         )
     })?;
-    println!("    wrote {}", dst.file_name().unwrap().to_string_lossy());
+    println!(
+        "    wrote {}",
+        dst.file_name().map(|n| n.to_string_lossy()).unwrap_or_default()
+    );
 
     if let Some(example) = &cfg.example_settings
         && example.is_file()

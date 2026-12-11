@@ -674,7 +674,7 @@ impl Validator for VtableAtRva {
         if bytes.len() != 8 {
             return Err(anyhow!("VtableAtRva: short read at 0x{v:x}"));
         }
-        let vtbl = u64::from_le_bytes(bytes.try_into().unwrap());
+        let vtbl = u64::from_le_bytes(bytes.try_into().expect("8-byte vtable read"));
         let expected = ctx.image_base.wrapping_add(self.0);
         if vtbl != expected {
             return Err(anyhow!(
@@ -704,7 +704,7 @@ impl Validator for FieldInRange {
         if bytes.len() != 4 {
             return Err(anyhow!("FieldInRange: short read"));
         }
-        let val = i32::from_le_bytes(bytes.try_into().unwrap()) as i64;
+        let val = i32::from_le_bytes(bytes.try_into().expect("4-byte i32 read")) as i64;
         if val < self.lo || val > self.hi {
             return Err(anyhow!(
                 "FieldInRange: field@+0x{:x}={val} outside [{},{}]",
@@ -739,12 +739,12 @@ impl Validator for NestedPtrReadable {
         if p_bytes.len() != 8 {
             return Err(anyhow!("NestedPtrReadable: short read on outer"));
         }
-        let inner = u64::from_le_bytes(p_bytes.try_into().unwrap());
+        let inner = u64::from_le_bytes(p_bytes.try_into().expect("8-byte pointer read"));
         if inner == 0 {
             return Err(anyhow!("NestedPtrReadable: inner pointer is null"));
         }
         let probe = (ctx.read_bytes)(inner, 8);
-        if probe.is_none() || probe.unwrap().len() != 8 {
+        if probe.is_none_or(|p| p.len() != 8) {
             return Err(anyhow!("NestedPtrReadable: inner 0x{inner:x} not readable"));
         }
         Ok(())
@@ -1036,7 +1036,7 @@ fn read_i32_at(addr: u64) -> Result<i32> {
         return Err(anyhow!("addr 0x{addr:x} not readable"));
     }
     let bytes = unsafe { std::slice::from_raw_parts(addr as *const u8, 4) };
-    Ok(i32::from_le_bytes(bytes.try_into().unwrap()))
+    Ok(i32::from_le_bytes(bytes.try_into().expect("4-byte slice")))
 }
 
 fn read_imm_at(addr: u64, size: u8) -> Result<u64> {
@@ -1071,7 +1071,7 @@ fn decode_histogram(
                 break;
             }
             let bytes = unsafe { std::slice::from_raw_parts(p as *const u8, 4) };
-            let v = i32::from_le_bytes(bytes.try_into().unwrap()) as i64;
+            let v = i32::from_le_bytes(bytes.try_into().expect("4-byte slice")) as i64;
             let pass = match predicate {
                 HistPredicate::InRange { lo, hi } => v >= lo && v <= hi,
                 HistPredicate::PositiveAlignedTo { stride } => {

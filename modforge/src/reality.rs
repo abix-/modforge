@@ -42,28 +42,25 @@ pub struct RealityDef {
 /// Every reality the storm can hand over, in the order registered.
 #[derive(Default)]
 pub struct RealityRegistry {
-    defs: Vec<RealityDef>,
+    store: crate::ram_index::DefStore<RealityDef>,
 }
 
 impl RealityRegistry {
     pub fn register(&mut self, def: RealityDef) -> Result<(), String> {
-        if self.defs.iter().any(|d| d.name == def.name) {
-            return Err(format!("reality '{}' registered twice", def.name));
-        }
-        self.defs.push(def);
-        Ok(())
+        let name = def.name.clone();
+        self.store.insert("reality", name, def).map(|_| ())
     }
 
     pub fn def(&self, name: &str) -> Option<&RealityDef> {
-        self.defs.iter().find(|d| d.name == name)
+        self.store.get(name)
     }
 
     pub fn len(&self) -> usize {
-        self.defs.len()
+        self.store.len()
     }
 
     pub fn is_empty(&self) -> bool {
-        self.defs.is_empty()
+        self.store.is_empty()
     }
 
     /// The reality after `storms` storms, from the world's first seed:
@@ -72,9 +69,9 @@ impl RealityRegistry {
     /// being left.
     pub fn pick(&self, seed: u64, storms: u32, leaving: &str) -> Option<&RealityDef> {
         if storms == 0 {
-            return self.defs.first();
+            return self.store.all().first();
         }
-        let others: Vec<&RealityDef> = self.defs.iter().filter(|d| d.name != leaving).collect();
+        let others: Vec<&RealityDef> = self.store.iter().filter(|d| d.name != leaving).collect();
         if others.is_empty() {
             return self.def(leaving);
         }

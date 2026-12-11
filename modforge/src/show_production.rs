@@ -31,7 +31,7 @@ pub struct ShowProduction {
 impl ShowProduction {
     /// Dramatically edit a raw deed into a sensationalized "LAST TIME ON TOPSIDE" recap.
     pub fn edit_recap(&mut self, actor: &str, raw_deed: &str) -> String {
-        let line = format!("EXCLUSIVE DRAMA: {actor} shocked the galaxy — \"{raw_deed}\"!");
+        let line = format!("EXCLUSIVE DRAMA: {actor} shocked the galaxy - \"{raw_deed}\"!");
         self.edited_recaps.push(line.clone());
         if self.edited_recaps.len() > 16 {
             self.edited_recaps.remove(0);

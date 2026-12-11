@@ -10,9 +10,8 @@
 //! places things per tile by a chance from noise; this is the same at the
 //! size of a monument).
 
-use std::collections::HashMap;
-
 use glam::Vec2;
+use rustc_hash::FxHashMap;
 
 use crate::biome::BiomeRegistry;
 use crate::ground::{GroundGen, tile_hash};
@@ -95,11 +94,11 @@ pub struct Places {
     kinds: Vec<SiteKind>,
     /// Ground kept for the bunkers: a point and how far round it.
     keep_clear: Vec<(Vec2, f32)>,
-    cache: HashMap<(usize, Cell), Option<Place>>,
+    cache: FxHashMap<(usize, Cell), Option<Place>>,
     /// Sites placed by hand: a monument type and where (topside design.md
     /// "The small world first": one of each kind at a fixed place).
     fixed: Vec<(String, Vec2)>,
-    fixed_cache: HashMap<usize, Option<Place>>,
+    fixed_cache: FxHashMap<usize, Option<Place>>,
     tiers: u32,
 }
 
@@ -111,9 +110,9 @@ impl Places {
         Self {
             kinds,
             keep_clear,
-            cache: HashMap::new(),
+            cache: FxHashMap::default(),
             fixed: Vec::new(),
-            fixed_cache: HashMap::new(),
+            fixed_cache: FxHashMap::default(),
             tiers: 0,
         }
     }

@@ -202,7 +202,7 @@ pub struct IndexedMemory {
 #[derive(Default)]
 pub struct UniverseWorldIndex {
     pub index: crate::ram_index::WorldIndex<IndexedActor, IndexedItem, IndexedMemory>,
-    pub actor_keys: std::collections::HashMap<u64, crate::ram_index::ActorKey>,
+    pub actor_keys: rustc_hash::FxHashMap<u64, crate::ram_index::ActorKey>,
 }
 
 impl Clone for UniverseWorldIndex {

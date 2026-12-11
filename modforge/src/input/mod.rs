@@ -177,8 +177,9 @@ impl Key {
                         return Err(format!("function key {n} out of range 1..=24"));
                     }
                     0x70 + (n - 1)
-                } else if lower.len() == 1 {
-                    let c = lower.chars().next().unwrap();
+                } else if let Some(c) = lower.chars().next()
+                    && lower.len() == 1
+                {
                     if c.is_ascii_alphabetic() {
                         0x41 + (c as u16 - 'a' as u16)
                     } else if c.is_ascii_digit() {

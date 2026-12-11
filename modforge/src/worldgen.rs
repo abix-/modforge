@@ -851,7 +851,7 @@ fn path(world: &World, blocked: &[bool], from: Vec2, to: Vec2) -> Result<Vec<Vec
 /// nothing can ever happen in a place twice.
 #[derive(Default, Clone)]
 pub struct Seen {
-    names: std::collections::HashSet<String>,
+    names: rustc_hash::FxHashSet<String>,
 }
 
 impl Seen {
@@ -874,7 +874,7 @@ impl Seen {
         I: IntoIterator<Item = S>,
         S: AsRef<str>,
     {
-        let present: std::collections::HashSet<String> =
+        let present: rustc_hash::FxHashSet<String> =
             live.into_iter().map(|s| s.as_ref().to_string()).collect();
         self.names.retain(|n| present.contains(n));
     }

@@ -71,28 +71,25 @@ fn weighted<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Vec<String>, D::Er
 /// content at startup and look defs up by name.
 #[derive(Default)]
 pub struct BiomeRegistry {
-    defs: Vec<BiomeDef>,
+    store: crate::ram_index::DefStore<BiomeDef>,
 }
 
 impl BiomeRegistry {
     pub fn register(&mut self, def: BiomeDef) -> Result<(), String> {
-        if self.defs.iter().any(|d| d.name == def.name) {
-            return Err(format!("biome '{}' registered twice", def.name));
-        }
-        self.defs.push(def);
-        Ok(())
+        let name = def.name.clone();
+        self.store.insert("biome", name, def).map(|_| ())
     }
 
     pub fn def(&self, name: &str) -> Option<&BiomeDef> {
-        self.defs.iter().find(|d| d.name == name)
+        self.store.get(name)
     }
 
     pub fn len(&self) -> usize {
-        self.defs.len()
+        self.store.len()
     }
 
     pub fn is_empty(&self) -> bool {
-        self.defs.is_empty()
+        self.store.is_empty()
     }
 }
 

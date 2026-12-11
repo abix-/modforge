@@ -92,6 +92,17 @@ pub struct FiredEffect {
     pub effect: Effect,
 }
 
+/// Evidence-carrying `(scope, action, match)` audit entry (`DataDriven-2`, hush rule triple).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct RuleAuditEntry {
+    pub tick: u64,
+    pub depth: usize,
+    pub scope: Scope,
+    pub action: Effect,
+    pub matched_trigger: Trigger,
+    pub evidence: String,
+}
+
 /// Collection of composable `Trigger -> Scope -> Effect` rules on any entity.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct RuleGraph {
@@ -140,6 +151,29 @@ impl RuleGraph {
     /// Fire `initial` trigger and chain any secondary triggers (e.g., Heat -> OnIgnited,
     /// Electricity -> OnArcSurge, Jammer -> OnSignalBlinded) up to `max_depth`.
     pub fn fire(&self, initial: Trigger, max_depth: usize) -> Vec<FiredEffect> {
+        let mut unused = Vec::new();
+        self.fire_inner(initial, 0, max_depth, None, &mut unused)
+    }
+
+    /// Fire `initial` trigger and emit evidence-carrying `(scope, action, match)` audit entries (`DataDriven-2`).
+    pub fn fire_audited(
+        &self,
+        initial: Trigger,
+        tick: u64,
+        max_depth: usize,
+        audit: &mut Vec<RuleAuditEntry>,
+    ) -> Vec<FiredEffect> {
+        self.fire_inner(initial, tick, max_depth, Some(tick), audit)
+    }
+
+    fn fire_inner(
+        &self,
+        initial: Trigger,
+        tick: u64,
+        max_depth: usize,
+        record_audit: Option<u64>,
+        audit: &mut Vec<RuleAuditEntry>,
+    ) -> Vec<FiredEffect> {
         let mut out = Vec::new();
         let mut queue = vec![(initial, 0usize)];
         while let Some((trig, depth)) = queue.pop() {
@@ -149,6 +183,19 @@ impl RuleGraph {
             for r in &self.rules {
                 if r.trigger != trig {
                     continue;
+                }
+                if record_audit.is_some() {
+                    audit.push(RuleAuditEntry {
+                        tick,
+                        depth,
+                        scope: r.scope,
+                        action: r.effect.clone(),
+                        matched_trigger: trig,
+                        evidence: format!(
+                            "tick={tick} depth={depth} trigger={trig:?} scope={:?} action={:?}",
+                            r.scope, r.effect
+                        ),
+                    });
                 }
                 out.push(FiredEffect {
                     depth,
@@ -205,5 +252,14 @@ mod tests {
         let gen2 = RuleGraph::generate(88, 3);
         assert_eq!(gen1.rules.len(), 3);
         assert_ne!(gen1.rules, gen2.rules);
+
+        let mut audit = Vec::new();
+        let audited = graph.fire_audited(Trigger::OnDamaged, 420, 4, &mut audit);
+        assert_eq!(audited.len(), 3);
+        assert_eq!(audit.len(), 3);
+        assert_eq!(audit[0].tick, 420);
+        assert_eq!(audit[0].matched_trigger, Trigger::OnDamaged);
+        assert_eq!(audit[0].scope, Scope::CurrentRoom);
+        assert!(audit[0].evidence.contains("OnDamaged"));
     }
 }

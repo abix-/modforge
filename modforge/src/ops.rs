@@ -156,11 +156,11 @@ struct OpMetrics {
     max_ns: u64,
 }
 
-static METRICS: std::sync::OnceLock<Mutex<std::collections::HashMap<String, OpMetrics>>> =
+static METRICS: std::sync::OnceLock<Mutex<rustc_hash::FxHashMap<String, OpMetrics>>> =
     std::sync::OnceLock::new();
 
-fn metrics_map() -> &'static Mutex<std::collections::HashMap<String, OpMetrics>> {
-    METRICS.get_or_init(|| Mutex::new(std::collections::HashMap::with_capacity(64)))
+fn metrics_map() -> &'static Mutex<rustc_hash::FxHashMap<String, OpMetrics>> {
+    METRICS.get_or_init(|| Mutex::new(rustc_hash::FxHashMap::default()))
 }
 
 fn record_op_latency(name: &str, elapsed_ns: u64, ok: bool) {

@@ -124,6 +124,44 @@ impl FlowNetwork {
         }
         reachable
     }
+
+    /// Project a `MunicipalGrid` onto this shared `FlowNetwork` primitive (`Cohesion-1`).
+    pub fn from_municipal_grid(grid: &MunicipalGrid) -> Self {
+        grid.to_flow_network()
+    }
+
+    /// Propagate conserved supply across reachable nodes in deterministic key order,
+    /// allocating each node its full demand when sufficient supply remains (else `0.0`).
+    pub fn propagate_conserved_flow(&self) -> rustc_hash::FxHashMap<String, f32> {
+        let reachable = self.powered_nodes();
+        let mut left: f32 = reachable
+            .iter()
+            .filter_map(|n| self.supply.get(n))
+            .copied()
+            .sum();
+        let mut supplied = rustc_hash::FxHashMap::default();
+        supplied.reserve(reachable.len());
+        for node in reachable {
+            let req = self.demand.get(&node).copied().unwrap_or(0.0);
+            if req <= left {
+                left -= req;
+                supplied.insert(node, req);
+            } else {
+                supplied.insert(node, 0.0);
+            }
+        }
+        supplied
+    }
+
+    /// True if `node` is reachable through closed switches and receives its full demand.
+    pub fn is_node_supplied(&self, node: &str) -> bool {
+        let alloc = self.propagate_conserved_flow();
+        let Some(&got) = alloc.get(node) else {
+            return false;
+        };
+        let req = self.demand.get(node).copied().unwrap_or(0.0);
+        req <= 0.0 || got + 1e-4 >= req
+    }
 }
 
 // --- Kernel 3: Reactive Rule & Causal Kernel ---
@@ -218,20 +256,82 @@ mod tests {
         assert_eq!(ledger.balance("bakery"), 112);
         assert_eq!(ledger.total_supply(), 142);
     }
+
+    #[test]
+    fn flow_network_unifies_municipal_grid_and_room_atmos_conduction() {
+        let mut grid = MunicipalGrid::default();
+        let flow = FlowNetwork::from_municipal_grid(&grid);
+        assert!(flow.is_node_supplied("bakery_oven"));
+        assert!(flow.is_node_supplied("window_glow"));
+
+        // Brownout at 20 kW matches MunicipalGrid::is_device_powered exactly.
+        grid.substation_output_kw = 20.0;
+        let brownout = FlowNetwork::from_municipal_grid(&grid);
+        assert_eq!(
+            brownout.is_node_supplied("bakery_oven"),
+            grid.is_device_powered("bakery_oven")
+        );
+        assert_eq!(
+            brownout.is_node_supplied("window_glow"),
+            grid.is_device_powered("window_glow")
+        );
+
+        // Breaker trip cuts all downstream nodes.
+        grid.trip_breaker();
+        let dark = FlowNetwork::from_municipal_grid(&grid);
+        assert!(!dark.is_node_supplied("bakery_oven"));
+
+        // RoomAtmosNetwork applies FlowNetwork & steps conduction with reusable scratch buffers.
+        let mut atmos = RoomAtmosNetwork::new(2000.0, 500.0);
+        let r0 = atmos.add_room(RoomAtmos::new("bakery_oven"));
+        let r1 = atmos.add_room(RoomAtmos::new("hallway"));
+        let cond = RoomAtmosNetwork::aperture_conductance(1, 1);
+        assert!(cond > 0.5 && cond <= 1.0);
+        atmos.connect_rooms(r0, r1, cond);
+        if let Some(rm) = atmos.room_mut(r0) {
+            rm.temp_c = 120.0;
+            rm.smoke_density = 0.8;
+        }
+        atmos.apply_flow_network(&dark);
+        assert!(!atmos.room(r0).expect("r0").breaker_closed);
+        let _ = atmos.step_conduction(1.0);
+        let _ = atmos.step_conduction(1.0);
+        assert!(atmos.room(r1).expect("r1").smoke_density > 0.0);
+
+        // LawAuditEntry hush (scope, action, match) evidence log.
+        let mut law_eng = EpistemicLawEngine::default();
+        law_eng.enact_law(ScopedLaw {
+            zone: "plaza".to_string(),
+            prohibited_act: "theft".to_string(),
+            fine: 150,
+            jail_days: 2,
+            enacted_by: 1,
+        });
+        let hit = law_eng
+            .evaluate_act_audited("plaza", "theft", 900)
+            .expect("plaza theft should match");
+        assert_eq!(hit.scope_zone, "plaza");
+        assert_eq!(hit.matched_prohibition, "theft");
+        assert_eq!(hit.fine, 150);
+        assert!(hit.evidence.contains("plaza"));
+        assert!(law_eng.evaluate_act_audited("woods", "theft", 900).is_none());
+    }
 }
 
 // --- Folded N-th Degree Simulation & Advanced Kernel Primitives (Kernel-Dedupe 1) ---
 pub use self::sim::{
-    ActorId, BioResponse, CaseFile, ClueKind, ConservedMarketEngine, CropBatch, DvrRecording,
-    EpistemicLawEngine, EpistemicSocialEngine, FoodWebState, KnownFact, Organization, PhysEvent,
-    PhysEventKind, PhysVerb, RoomAtmos, RoomAtmosNetwork, ScopedLaw, ShedClue, SpeciesKind,
-    evaluate_biochemistry,
+    ActorId, BioResponse, BiochemistryDef, BiochemistryTable, CaseFile, ClueKind,
+    ConservedMarketEngine, CropBatch, DvrRecording, EpistemicLawEngine, EpistemicSocialEngine,
+    FoodWebState, KnownFact, LawAuditEntry, Organization, PhysEvent, PhysEventKind, PhysVerb,
+    RoomAtmos, RoomAtmosNetwork, ScopedLaw, ShedClue, SpeciesChemProfile, SpeciesKind,
+    evaluate_biochemistry, evaluate_biochemistry_with,
 };
 pub use self::advanced::{
     AcousticSignal, Blueprint, CultureEngine, FactionKind, FactionMetaState, FestivalResult,
-    MetaSymmetryEngine, PatentAndFactoryEngine, PatentRecord, ProducedUnit, RadioMood, SlangTerm,
-    StructuralGraph, StructuralPiece, SurfaceMaterial, TransitEngine, TransitVehicle, VehicleMode,
-    compute_occluded_sound, select_radio_mood,
+    MetaSymmetryEngine, PatentAndFactoryEngine, PatentRecord, ProducedUnit, RadioMood,
+    RadioMoodConfig, SlangTerm, StructuralGraph, StructuralPiece, SurfaceMaterial, TransitEngine,
+    TransitVehicle, VehicleMode, compute_occluded_sound, select_radio_mood,
+    select_radio_mood_with,
 };
 
 pub mod sim {
@@ -326,6 +426,11 @@ pub struct RoomAtmosNetwork {
     graph: DiGraph<RoomAtmos, f32>,
     pub grid_supply_watts: f32,
     pub water_tower_liters: f32,
+    d_temp: Vec<f32>,
+    d_o2: Vec<f32>,
+    d_smoke: Vec<f32>,
+    d_tox: Vec<f32>,
+    events_buf: Vec<PhysEvent>,
 }
 
 impl RoomAtmosNetwork {
@@ -334,6 +439,35 @@ impl RoomAtmosNetwork {
             graph: DiGraph::new(),
             grid_supply_watts,
             water_tower_liters,
+            d_temp: Vec::new(),
+            d_o2: Vec::new(),
+            d_smoke: Vec::new(),
+            d_tox: Vec::new(),
+            events_buf: Vec::new(),
+        }
+    }
+
+    /// Unified aperture conductance coupling open/broken windows and open doors (`Cohesion-1`).
+    pub fn aperture_conductance(open_windows: u32, open_doors: u32) -> f32 {
+        ((open_windows as f32) * 0.35 + (open_doors as f32) * 0.55).clamp(0.0, 1.0)
+    }
+
+    /// Apply a shared `FlowNetwork`'s breaker/supply state onto matching rooms (`Cohesion-1`).
+    pub fn apply_flow_network(&mut self, flow: &super::FlowNetwork) {
+        let alloc = flow.propagate_conserved_flow();
+        for idx in self.graph.node_indices() {
+            let room = &mut self.graph[idx];
+            if let Some(&watts) = alloc.get(&room.name) {
+                let req = flow.demand.get(&room.name).copied().unwrap_or(0.0);
+                let ok = req <= 0.0 || watts + 1e-4 >= req;
+                room.breaker_closed = ok;
+                if !ok {
+                    room.watts_supplied = 0.0;
+                }
+            } else if flow.demand.contains_key(&room.name) {
+                room.breaker_closed = false;
+                room.watts_supplied = 0.0;
+            }
         }
     }
 
@@ -436,17 +570,27 @@ impl RoomAtmosNetwork {
     }
 
     /// Step room-to-room heat/O2/smoke/toxicity conduction, wet electrical arcs,
-    /// combustion O2 drain, and conserved electrical load allocation.
-    pub fn step_conduction(&mut self, dt_secs: f32) -> Vec<PhysEvent> {
+    /// combustion O2 drain, and conserved electrical load allocation (0 heap allocs after warmup).
+    pub fn step_conduction(&mut self, dt_secs: f32) -> &[PhysEvent] {
         let dt = dt_secs.clamp(0.0, 5.0);
-        let n = self.graph.node_count();
-        let mut events = Vec::new();
+        let Self {
+            graph,
+            grid_supply_watts,
+            d_temp,
+            d_o2,
+            d_smoke,
+            d_tox,
+            events_buf,
+            ..
+        } = self;
+        let n = graph.node_count();
+        events_buf.clear();
 
         // 1. Conserved electrical supply distribution (main grid + local fueled backups)
-        let mut remaining_grid = self.grid_supply_watts.max(0.0);
+        let mut remaining_grid = grid_supply_watts.max(0.0);
         for i in 0..n {
             let idx = NodeIndex::new(i);
-            let r = &mut self.graph[idx];
+            let r = &mut graph[idx];
             let local_backup = if r.backup_watts > 0.0 && r.fuel_liters > 0.0 {
                 let burn = (dt * 0.02).min(r.fuel_liters);
                 r.fuel_liters -= burn;
@@ -467,12 +611,12 @@ impl RoomAtmosNetwork {
                 r.temp_c += 260.0;
                 r.breaker_closed = false;
                 r.watts_supplied = 0.0;
-                events.push(PhysEvent {
+                events_buf.push(PhysEvent {
                     room: i,
                     kind: PhysEventKind::WetElectricalArc,
                     actor: None,
                 });
-                events.push(PhysEvent {
+                events_buf.push(PhysEvent {
                     room: i,
                     kind: PhysEventKind::BreakerTripped,
                     actor: None,
@@ -482,7 +626,7 @@ impl RoomAtmosNetwork {
             // Combustion, ignition, and O2/smoke coupling
             if !r.burning && r.temp_c >= 260.0 && r.oxygen_frac > 0.12 && r.flammable_fuel > 0.0 {
                 r.burning = true;
-                events.push(PhysEvent {
+                events_buf.push(PhysEvent {
                     room: i,
                     kind: PhysEventKind::ThermalIgnition,
                     actor: None,
@@ -496,7 +640,7 @@ impl RoomAtmosNetwork {
                 r.smoke_density = (r.smoke_density + dt * 0.12).min(1.0);
                 if r.oxygen_frac <= 0.10 || r.flammable_fuel <= 0.0 {
                     r.burning = false;
-                    events.push(PhysEvent {
+                    events_buf.push(PhysEvent {
                         room: i,
                         kind: PhysEventKind::FireExtinguished,
                         actor: None,
@@ -504,7 +648,7 @@ impl RoomAtmosNetwork {
                 }
             }
             if r.is_hazardous() {
-                events.push(PhysEvent {
+                events_buf.push(PhysEvent {
                     room: i,
                     kind: PhysEventKind::HypoxiaWarning,
                     actor: None,
@@ -512,16 +656,28 @@ impl RoomAtmosNetwork {
             }
         }
 
-        // 2. Pairwise room-to-room diffusion along open/vented edges (conserved exchange)
-        let mut d_temp = vec![0.0f32; n];
-        let mut d_o2 = vec![0.0f32; n];
-        let mut d_smoke = vec![0.0f32; n];
-        let mut d_tox = vec![0.0f32; n];
+        // 2. Pairwise room-to-room diffusion along open/vented edges (conserved exchange, 0 heap allocs after warmup)
+        if d_temp.len() < n {
+            d_temp.resize(n, 0.0);
+        }
+        if d_o2.len() < n {
+            d_o2.resize(n, 0.0);
+        }
+        if d_smoke.len() < n {
+            d_smoke.resize(n, 0.0);
+        }
+        if d_tox.len() < n {
+            d_tox.resize(n, 0.0);
+        }
+        d_temp[..n].fill(0.0);
+        d_o2[..n].fill(0.0);
+        d_smoke[..n].fill(0.0);
+        d_tox[..n].fill(0.0);
 
         for i in 0..n {
             let u = NodeIndex::new(i);
-            let ru = &self.graph[u];
-            for edge in self.graph.edges(u) {
+            let ru = &graph[u];
+            for edge in graph.edges(u) {
                 let v = petgraph::visit::EdgeRef::target(&edge);
                 let j = v.index();
                 if j <= i {
@@ -531,7 +687,7 @@ impl RoomAtmosNetwork {
                 if cond <= 0.0 {
                     continue;
                 }
-                let rv = &self.graph[v];
+                let rv = &graph[v];
                 let ft = (rv.temp_c - ru.temp_c) * cond;
                 let fo = (rv.oxygen_frac - ru.oxygen_frac) * cond;
                 let fs = (rv.smoke_density - ru.smoke_density) * cond;
@@ -547,15 +703,16 @@ impl RoomAtmosNetwork {
             }
         }
 
+        let (dt_s, do2_s, dsm_s, dtx_s) = (&d_temp[..n], &d_o2[..n], &d_smoke[..n], &d_tox[..n]);
         for i in 0..n {
-            let r = &mut self.graph[NodeIndex::new(i)];
-            r.temp_c += d_temp[i];
-            r.oxygen_frac = (r.oxygen_frac + d_o2[i]).clamp(0.0, 0.30);
-            r.smoke_density = (r.smoke_density + d_smoke[i]).clamp(0.0, 1.0);
-            r.toxicity = (r.toxicity + d_tox[i]).clamp(0.0, 1.0);
+            let r = &mut graph[NodeIndex::new(i)];
+            r.temp_c += dt_s[i];
+            r.oxygen_frac = (r.oxygen_frac + do2_s[i]).clamp(0.0, 0.30);
+            r.smoke_density = (r.smoke_density + dsm_s[i]).clamp(0.0, 1.0);
+            r.toxicity = (r.toxicity + dtx_s[i]).clamp(0.0, 1.0);
         }
 
-        events
+        events_buf.as_slice()
     }
 }
 
@@ -901,6 +1058,18 @@ pub struct ScopedLaw {
     pub enacted_by: ActorId,
 }
 
+/// Evidence-carrying `(scope, action, match)` audit entry for `ScopedLaw` enforcement (`DataDriven-2`).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct LawAuditEntry {
+    pub tick: u64,
+    pub scope_zone: String,
+    pub action: String,
+    pub matched_prohibition: String,
+    pub fine: i64,
+    pub jail_days: u32,
+    pub evidence: String,
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct CaseFile {
     pub suspect: ActorId,
@@ -929,6 +1098,27 @@ impl EpistemicLawEngine {
         self.laws
             .iter()
             .any(|l| (l.zone == "*" || l.zone == zone) && l.prohibited_act == act)
+    }
+
+    /// Evaluate whether `act` violates any active `ScopedLaw` in `zone`, returning
+    /// an evidence-carrying `(scope, action, match)` `LawAuditEntry` (`DataDriven-2`).
+    pub fn evaluate_act_audited(&self, zone: &str, act: &str, tick: u64) -> Option<LawAuditEntry> {
+        let law = self
+            .laws
+            .iter()
+            .find(|l| (l.zone == "*" || l.zone == zone) && l.prohibited_act == act)?;
+        Some(LawAuditEntry {
+            tick,
+            scope_zone: law.zone.clone(),
+            action: act.to_string(),
+            matched_prohibition: law.prohibited_act.clone(),
+            fine: law.fine,
+            jail_days: law.jail_days,
+            evidence: format!(
+                "tick={tick} scope_zone={} act={} fine={} jail_days={} enacted_by={}",
+                law.zone, act, law.fine, law.jail_days, law.enacted_by
+            ),
+        })
     }
 
     /// Record a shed clue at a crime scene (remains unknown to police until lab analysis).
@@ -1124,43 +1314,185 @@ pub struct BioResponse {
     pub toxic_shock: bool,
 }
 
+/// Data-driven cross-species chemical multiplier profile loaded from `content/biochemistry.yaml` (`DataDriven-1`).
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct SpeciesChemProfile {
+    pub species: SpeciesKind,
+    #[serde(default)]
+    pub caffeine_energy: f32,
+    #[serde(default)]
+    pub capsaicin_energy: f32,
+    #[serde(default)]
+    pub ethanol_energy: f32,
+    #[serde(default)]
+    pub nutrients_energy: f32,
+    #[serde(default)]
+    pub heavy_metal_energy: f32,
+    #[serde(default)]
+    pub tox_energy_penalty: f32,
+    #[serde(default)]
+    pub nutrients_health: f32,
+    #[serde(default)]
+    pub heavy_metal_health: f32,
+    #[serde(default)]
+    pub caffeine_tox: f32,
+    #[serde(default)]
+    pub ethanol_tox: f32,
+    #[serde(default)]
+    pub heavy_metal_tox: f32,
+    pub toxic_shock_threshold: f32,
+}
+
+impl SpeciesChemProfile {
+    pub fn evaluate(&self, chem: ChemVector) -> BioResponse {
+        let tox = chem.caffeine * self.caffeine_tox
+            + chem.ethanol * self.ethanol_tox
+            + chem.heavy_metal * self.heavy_metal_tox;
+        BioResponse {
+            energy_delta: chem.caffeine * self.caffeine_energy
+                + chem.capsaicin * self.capsaicin_energy
+                + chem.ethanol * self.ethanol_energy
+                + chem.nutrients * self.nutrients_energy
+                + chem.heavy_metal * self.heavy_metal_energy
+                - tox * self.tox_energy_penalty,
+            health_delta: chem.nutrients * self.nutrients_health
+                + chem.heavy_metal * self.heavy_metal_health
+                - tox,
+            toxic_shock: tox >= self.toxic_shock_threshold,
+        }
+    }
+
+    pub fn default_for(species: SpeciesKind) -> Self {
+        match species {
+            SpeciesKind::Human => Self {
+                species,
+                caffeine_energy: 0.35,
+                capsaicin_energy: 0.0,
+                ethanol_energy: -0.15,
+                nutrients_energy: 0.25,
+                heavy_metal_energy: 0.0,
+                tox_energy_penalty: 0.0,
+                nutrients_health: 10.0,
+                heavy_metal_health: 0.0,
+                caffeine_tox: 0.0,
+                ethanol_tox: 0.0,
+                heavy_metal_tox: 40.0,
+                toxic_shock_threshold: 20.0,
+            },
+            SpeciesKind::Canine | SpeciesKind::Feline => Self {
+                species,
+                caffeine_energy: 0.0,
+                capsaicin_energy: 0.0,
+                ethanol_energy: 0.0,
+                nutrients_energy: 0.30,
+                heavy_metal_energy: 0.0,
+                tox_energy_penalty: 0.01,
+                nutrients_health: 12.0,
+                heavy_metal_health: 0.0,
+                caffeine_tox: 35.0,
+                ethanol_tox: 30.0,
+                heavy_metal_tox: 45.0,
+                toxic_shock_threshold: 15.0,
+            },
+            SpeciesKind::AlienGrey => Self {
+                species,
+                caffeine_energy: -0.80,
+                capsaicin_energy: 0.45,
+                ethanol_energy: 0.0,
+                nutrients_energy: 0.20,
+                heavy_metal_energy: 0.0,
+                tox_energy_penalty: 0.0,
+                nutrients_health: 8.0,
+                heavy_metal_health: 0.0,
+                caffeine_tox: 65.0,
+                ethanol_tox: 0.0,
+                heavy_metal_tox: 20.0,
+                toxic_shock_threshold: 25.0,
+            },
+            SpeciesKind::AlienSymbiote => Self {
+                species,
+                caffeine_energy: 0.0,
+                capsaicin_energy: 0.0,
+                ethanol_energy: 0.0,
+                nutrients_energy: 0.30,
+                heavy_metal_energy: 0.40,
+                tox_energy_penalty: 0.0,
+                nutrients_health: 0.0,
+                heavy_metal_health: 5.0,
+                caffeine_tox: 0.0,
+                ethanol_tox: 50.0,
+                heavy_metal_tox: 0.0,
+                toxic_shock_threshold: 20.0,
+            },
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct BiochemistryDef {
+    pub profiles: Vec<SpeciesChemProfile>,
+}
+
+/// O(1) lookup table for data-driven cross-species biochemistry (`DataDriven-1`).
+#[derive(Clone, Debug)]
+pub struct BiochemistryTable {
+    by_species: FxHashMap<SpeciesKind, SpeciesChemProfile>,
+}
+
+impl Default for BiochemistryTable {
+    fn default() -> Self {
+        let mut by_species = FxHashMap::default();
+        for sp in [
+            SpeciesKind::Human,
+            SpeciesKind::Canine,
+            SpeciesKind::Feline,
+            SpeciesKind::AlienGrey,
+            SpeciesKind::AlienSymbiote,
+        ] {
+            by_species.insert(sp, SpeciesChemProfile::default_for(sp));
+        }
+        Self { by_species }
+    }
+}
+
+impl BiochemistryTable {
+    pub fn from_def(def: &BiochemistryDef) -> Self {
+        let mut table = Self::default();
+        for &p in &def.profiles {
+            table.by_species.insert(p.species, p);
+        }
+        table
+    }
+
+    pub fn profile(&self, species: SpeciesKind) -> SpeciesChemProfile {
+        self.by_species
+            .get(&species)
+            .copied()
+            .unwrap_or_else(|| SpeciesChemProfile::default_for(species))
+    }
+
+    pub fn len(&self) -> usize {
+        self.by_species.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.by_species.is_empty()
+    }
+}
+
+/// Data-driven cross-species pharmacology (`SpeciesKind x ChemVector`, `DataDriven-1`).
+pub fn evaluate_biochemistry_with(
+    table: &BiochemistryTable,
+    species: SpeciesKind,
+    chem: ChemVector,
+) -> BioResponse {
+    table.profile(species).evaluate(chem)
+}
+
 /// Cross-species pharmacology (`SpeciesKind x ChemVector`): identical chemistry produces
 /// radically different biology across humans, pets, and alien species.
 pub fn evaluate_biochemistry(species: SpeciesKind, chem: ChemVector) -> BioResponse {
-    match species {
-        SpeciesKind::Human => {
-            let tox = chem.heavy_metal * 40.0;
-            BioResponse {
-                energy_delta: chem.caffeine * 0.35 + chem.nutrients * 0.25 - chem.ethanol * 0.15,
-                health_delta: chem.nutrients * 10.0 - tox,
-                toxic_shock: tox >= 20.0,
-            }
-        }
-        SpeciesKind::Canine | SpeciesKind::Feline => {
-            let tox = chem.caffeine * 35.0 + chem.ethanol * 30.0 + chem.heavy_metal * 45.0;
-            BioResponse {
-                energy_delta: chem.nutrients * 0.30 - tox * 0.01,
-                health_delta: chem.nutrients * 12.0 - tox,
-                toxic_shock: tox >= 15.0,
-            }
-        }
-        SpeciesKind::AlienGrey => {
-            let tox = chem.caffeine * 65.0 + chem.heavy_metal * 20.0;
-            BioResponse {
-                energy_delta: chem.capsaicin * 0.45 + chem.nutrients * 0.20 - chem.caffeine * 0.80,
-                health_delta: chem.nutrients * 8.0 - tox,
-                toxic_shock: tox >= 25.0,
-            }
-        }
-        SpeciesKind::AlienSymbiote => {
-            let tox = chem.ethanol * 50.0;
-            BioResponse {
-                energy_delta: chem.heavy_metal * 0.40 + chem.nutrients * 0.30,
-                health_delta: chem.heavy_metal * 5.0 - tox,
-                toxic_shock: tox >= 20.0,
-            }
-        }
-    }
+    SpeciesChemProfile::default_for(species).evaluate(chem)
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -1645,8 +1977,29 @@ pub enum RadioMood {
     BlackoutStatic,
 }
 
-/// Deterministic `WorldContext -> LB1..LB7` music mood selector.
-pub fn select_radio_mood(
+/// Data-driven thresholds for `WorldContext -> LB1..LB7` radio mood selection (`DataDriven-1`).
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct RadioMoodConfig {
+    pub combat_tension_min: f32,
+    pub storm_intensity_min: f32,
+    pub morning_start_hour: u8,
+    pub morning_end_hour: u8,
+}
+
+impl Default for RadioMoodConfig {
+    fn default() -> Self {
+        Self {
+            combat_tension_min: 0.65,
+            storm_intensity_min: 0.45,
+            morning_start_hour: 6,
+            morning_end_hour: 11,
+        }
+    }
+}
+
+/// Data-driven `WorldContext -> LB1..LB7` music mood selector (`DataDriven-1`).
+pub fn select_radio_mood_with(
+    cfg: &RadioMoodConfig,
     hour: u8,
     storm_intensity: f32,
     combat_tension: f32,
@@ -1654,15 +2007,31 @@ pub fn select_radio_mood(
 ) -> RadioMood {
     if grid_down {
         RadioMood::BlackoutStatic
-    } else if combat_tension >= 0.65 {
+    } else if combat_tension >= cfg.combat_tension_min {
         RadioMood::HighTension
-    } else if storm_intensity >= 0.45 {
+    } else if storm_intensity >= cfg.storm_intensity_min {
         RadioMood::StormWarning
-    } else if (6..=11).contains(&hour) {
+    } else if hour >= cfg.morning_start_hour && hour <= cfg.morning_end_hour {
         RadioMood::QuietMorning
     } else {
         RadioMood::GoldenPlaza
     }
+}
+
+/// Deterministic `WorldContext -> LB1..LB7` music mood selector.
+pub fn select_radio_mood(
+    hour: u8,
+    storm_intensity: f32,
+    combat_tension: f32,
+    grid_down: bool,
+) -> RadioMood {
+    select_radio_mood_with(
+        &RadioMoodConfig::default(),
+        hour,
+        storm_intensity,
+        combat_tension,
+        grid_down,
+    )
 }
 
 // ===========================================================================

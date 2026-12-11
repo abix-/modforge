@@ -31,7 +31,7 @@
 //!
 //! - `reads(closure)` returns `Option<T>` so tests can short-
 //!   circuit on missing snapshot fields without heavy
-//!   `.unwrap()` chains. The DSL skips with a clear log line
+//!   panicking unwrap chains. The DSL skips with a clear log line
 //!   when the closure returns `None` twice.
 //! - The DSL refunds the spent point automatically after the
 //!   assertion, so tests don't leak state. (Refund still

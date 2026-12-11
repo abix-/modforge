@@ -5,9 +5,8 @@
 //! Every chunk is decided from the seed and what stands near it, so any
 //! chunk can be made in any order, and the world can be any size.
 
-use std::collections::HashMap;
-
 use glam::{Vec2, Vec3};
+use rustc_hash::FxHashMap;
 
 use crate::biome::BiomeRegistry;
 use crate::ground::{Ground, GroundChunk, GroundGen, tile_hash};
@@ -67,7 +66,7 @@ pub struct World2d {
     pub places: Places,
     pub bunkers: Vec<Clearing>,
     /// Each road found once, by the positions of the two sites it joins.
-    roads: HashMap<(Cell, Cell), Option<Vec<Cell>>>,
+    roads: FxHashMap<(Cell, Cell), Option<Vec<Cell>>>,
     /// Topside people world generation places on open land: an actor def
     /// and how many (topside design.md "The small world first").
     people: Vec<(String, u32)>,
@@ -97,7 +96,7 @@ impl World2d {
             ground,
             places,
             bunkers,
-            roads: HashMap::new(),
+            roads: FxHashMap::default(),
             people: Vec::new(),
             people_spots: None,
             town: None,

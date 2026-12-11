@@ -14,7 +14,7 @@
 //!     "leak_source",
 //!     std::path::Path::new(env!("CARGO_MANIFEST_DIR")),
 //! );
-//! writeln!(out, "...").unwrap();
+//! let _ = writeln!(out, "...");
 //! ```
 //!
 //! `env!("CARGO_MANIFEST_DIR")` MUST be evaluated in the calling

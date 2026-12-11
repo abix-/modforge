@@ -4,7 +4,7 @@
 //! 100% DRY full player/NPC parity: Actor #1 (player) and every townsperson
 //! read and write the exact same `FlourishingBoard`.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, VecDeque};
 
 use serde::{Deserialize, Serialize};
 
@@ -226,7 +226,7 @@ pub struct AdoptedPet {
 #[serde(default)]
 pub struct FlourishingBoard {
     pub drives: BTreeMap<u64, FlourishingDrives>,
-    pub memories: BTreeMap<u64, Vec<PersonalMemory>>,
+    pub memories: BTreeMap<u64, VecDeque<PersonalMemory>>,
     pub favors: Vec<NoticeboardFavor>,
     pub last_favor_day: u32,
     pub home_decor: Vec<PlacedDecor>,
@@ -304,16 +304,15 @@ impl FlourishingBoard {
 
     pub fn record_memory(&mut self, speaker_id: u64, with_actor: u64, verb: CozyVerb, note: &str, tick: u64) {
         let list = self.memories.entry(speaker_id).or_default();
-        list.push(PersonalMemory {
+        if list.len() >= 16 {
+            list.pop_front();
+        }
+        list.push_back(PersonalMemory {
             with_actor,
             verb,
             note: note.to_string(),
             tick,
         });
-        if list.len() > 16 {
-            let trim = list.len() - 16;
-            list.drain(0..trim);
-        }
     }
 
     pub fn recent_memories_with(&self, speaker_id: u64, other_actor: u64) -> Vec<PersonalMemory> {

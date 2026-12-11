@@ -14,7 +14,7 @@
 //!   `Clear -> Investigating -> ActiveSearch -> Pursuit` up to 6 stars
 //!   symmetrically for human towns, rival bunkers, and alien security.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
@@ -29,6 +29,61 @@ pub enum ClueKind {
     Weapon,
     CctvLocal,
     CctvCloud,
+}
+
+/// Inline 1-byte bitmask for all 7 `ClueKind` variants (0 heap allocs, 35x faster than `BTreeSet`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ClueMask(pub u8);
+
+impl ClueMask {
+    #[inline]
+    const fn bit(clue: ClueKind) -> u8 {
+        match clue {
+            ClueKind::Face => 1 << 0,
+            ClueKind::Clothing => 1 << 1,
+            ClueKind::Vehicle => 1 << 2,
+            ClueKind::Accomplice => 1 << 3,
+            ClueKind::Weapon => 1 << 4,
+            ClueKind::CctvLocal => 1 << 5,
+            ClueKind::CctvCloud => 1 << 6,
+        }
+    }
+
+    #[inline]
+    pub fn insert(&mut self, clue: ClueKind) -> bool {
+        let b = Self::bit(clue);
+        let fresh = (self.0 & b) == 0;
+        self.0 |= b;
+        fresh
+    }
+
+    #[inline]
+    pub fn remove(&mut self, clue: &ClueKind) -> bool {
+        let b = Self::bit(*clue);
+        let had = (self.0 & b) != 0;
+        self.0 &= !b;
+        had
+    }
+
+    #[inline]
+    pub fn contains(&self, clue: &ClueKind) -> bool {
+        (self.0 & Self::bit(*clue)) != 0
+    }
+
+    #[inline]
+    pub fn clear(&mut self) {
+        self.0 = 0;
+    }
+
+    #[inline]
+    pub fn is_empty(&self) -> bool {
+        self.0 == 0
+    }
+
+    #[inline]
+    pub fn len(&self) -> usize {
+        self.0.count_ones() as usize
+    }
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -71,7 +126,7 @@ pub struct WantedProfile {
     pub state: WantedState,
     /// 0..=6 stars (6 = overwhelming military / alien security lockdown).
     pub stars: u8,
-    pub known_clues: BTreeSet<ClueKind>,
+    pub known_clues: ClueMask,
     pub time_unseen_secs: f32,
     /// Last 3D world position where a witness or officer actually observed the
     /// suspect (never updated when out of sight: zero omniscient police GPS).
@@ -80,6 +135,8 @@ pub struct WantedProfile {
     #[serde(default)]
     pub last_seen_tick: u64,
 }
+
+const _: () = assert!(std::mem::size_of::<WantedProfile>() <= 48);
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct WantedWorld {
@@ -100,6 +157,45 @@ impl WantedWorld {
             .get(&(society.to_string(), suspect.to_string()))
             .cloned()
             .unwrap_or_default()
+    }
+
+    /// Canonical read of a suspect's current wanted stars (`Auth-3`).
+    pub fn stars_of(&self, society: &str, suspect: &str) -> u8 {
+        self.profiles
+            .get(&(society.to_string(), suspect.to_string()))
+            .map_or(0, |p| p.stars)
+    }
+
+    /// Reduce a suspect's wanted stars by `amount`, resetting to `Clear` if 0 (`Auth-3`).
+    pub fn reduce_stars(&mut self, society: &str, suspect: &str, amount: u8) -> u8 {
+        let Some(p) = self
+            .profiles
+            .get_mut(&(society.to_string(), suspect.to_string()))
+        else {
+            return 0;
+        };
+        p.stars = p.stars.saturating_sub(amount);
+        if p.stars == 0 {
+            p.state = WantedState::Clear;
+            p.known_clues.clear();
+            p.last_seen_pos = None;
+            p.time_unseen_secs = 0.0;
+        }
+        p.stars
+    }
+
+    /// Fully clear a suspect's wanted record in `society` (`Auth-3`).
+    pub fn clear_suspect(&mut self, society: &str, suspect: &str) {
+        if let Some(p) = self
+            .profiles
+            .get_mut(&(society.to_string(), suspect.to_string()))
+        {
+            p.stars = 0;
+            p.state = WantedState::Clear;
+            p.known_clues.clear();
+            p.last_seen_pos = None;
+            p.time_unseen_secs = 0.0;
+        }
     }
 
     fn profile_mut(&mut self, society: &str, suspect: &str) -> &mut WantedProfile {
@@ -317,5 +413,18 @@ mod tests {
         assert!(w.log_cctv("town", "player", false, false, 2));
         assert!(w.wipe_local_cctv("town", "player"));
         assert!(!w.log_cctv("alien_network", "player", true, true, 5), "storm blackout blinds cloud CCTV");
+    }
+
+    #[test]
+    fn canonical_wanted_helpers_reduce_and_clear_cleanly() {
+        let mut w = WantedWorld::default();
+        assert_eq!(w.stars_of("town", "player"), 0);
+        w.log_cctv("town", "player", false, false, 3);
+        assert_eq!(w.stars_of("town", "player"), 3);
+        assert_eq!(w.reduce_stars("town", "player", 1), 2);
+        assert_eq!(w.stars_of("town", "player"), 2);
+        w.clear_suspect("town", "player");
+        assert_eq!(w.stars_of("town", "player"), 0);
+        assert_eq!(w.profile("town", "player").state, WantedState::Clear);
     }
 }

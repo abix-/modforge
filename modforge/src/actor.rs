@@ -632,24 +632,21 @@ impl ActorDef {
 
 #[derive(Debug, Default)]
 pub struct ActorRegistry {
-    defs: Vec<ActorDef>,
+    store: crate::ram_index::DefStore<ActorDef>,
 }
 
 impl ActorRegistry {
     pub fn register(&mut self, def: ActorDef) -> Result<(), String> {
-        if self.defs.iter().any(|d| d.name == def.name) {
-            return Err(format!("actor '{}' registered twice", def.name));
-        }
-        self.defs.push(def);
-        Ok(())
+        let name = def.name.clone();
+        self.store.insert("actor", name, def).map(|_| ())
     }
 
     pub fn def(&self, name: &str) -> Option<&ActorDef> {
-        self.defs.iter().find(|d| d.name == name)
+        self.store.get(name)
     }
 
     pub fn names(&self) -> impl Iterator<Item = &str> {
-        self.defs.iter().map(|d| d.name.as_str())
+        self.store.iter().map(|d| d.name.as_str())
     }
 }
 
@@ -686,8 +683,8 @@ pub struct ActorMap<H> {
     free_rows: Vec<usize>,
     next_row: usize,
     max_rows: usize,
-    by_id: std::collections::HashMap<ActorId, ActorRecord<H>>,
-    by_handle: std::collections::HashMap<H, ActorId>,
+    by_id: rustc_hash::FxHashMap<ActorId, ActorRecord<H>>,
+    by_handle: rustc_hash::FxHashMap<H, ActorId>,
     by_row: Vec<Option<ActorId>>,
 }
 

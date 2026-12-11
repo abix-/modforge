@@ -40,8 +40,12 @@ impl TunnelNetwork {
         if !self.nodes.contains_key(a) || !self.nodes.contains_key(b) {
             return false;
         }
-        self.nodes.get_mut(a).unwrap().neighbors.insert(b.to_string());
-        self.nodes.get_mut(b).unwrap().neighbors.insert(a.to_string());
+        if let Some(na) = self.nodes.get_mut(a) {
+            na.neighbors.insert(b.to_string());
+        }
+        if let Some(nb) = self.nodes.get_mut(b) {
+            nb.neighbors.insert(a.to_string());
+        }
         true
     }
 

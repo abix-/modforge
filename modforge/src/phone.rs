@@ -5,6 +5,8 @@
 //! 3D Computer Desktop Station (wired Ethernet, stays online during cell-tower
 //! blackouts and EMP storms).
 
+use std::collections::VecDeque;
+
 use serde::{Deserialize, Serialize};
 
 /// Which physical in-world device the player is currently looking at.
@@ -423,7 +425,7 @@ pub struct LegacyRecord {
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct PhoneState {
     pub installed: Vec<PhoneAppId>,
-    pub inbox: Vec<TextMessage>,
+    pub inbox: VecDeque<TextMessage>,
     pub active_deals: Vec<PhoneDeal>,
     pub next_deal_id: u64,
     pub dealers: Vec<AssignedDealer>,
@@ -503,7 +505,7 @@ impl PhoneState {
                 PhoneAppId::Legacy,
                 PhoneAppId::AppStore,
             ],
-            inbox: Vec::new(),
+            inbox: VecDeque::new(),
             active_deals: Vec::new(),
             next_deal_id: 1,
             dealers: Vec::new(),
@@ -596,7 +598,7 @@ impl PhoneState {
             self.push_message(
                 tick,
                 dname,
-                format!("HELP! Rival crew jumping me near [{:.0}, {:.0}] — need backup!", pos[0], pos[1]),
+                format!("HELP! Rival crew jumping me near [{:.0}, {:.0}] - need backup!", pos[0], pos[1]),
             );
             return 0;
         }
@@ -665,7 +667,7 @@ impl PhoneState {
             self.push_message(
                 0,
                 buyer_name,
-                format!("Deal! ${new_pay} works for me — see you at the spot!"),
+                format!("Deal! ${new_pay} works for me - see you at the spot!"),
             );
             Ok(new_pay)
         } else {
@@ -723,7 +725,7 @@ impl PhoneState {
         self.push_message(
             0,
             order.buyer_name.clone(),
-            format!("Picked up the drop at {} — wired ${}!", order.locker_name, order.payout),
+            format!("Picked up the drop at {} - wired ${}!", order.locker_name, order.payout),
         );
         Some(order)
     }
@@ -1063,18 +1065,17 @@ impl PhoneState {
         true
     }
 
-    /// Deliver a new text message to the inbox (evicting the oldest beyond `MAX_INBOX`).
+    /// Deliver a new text message to the inbox (evicting the oldest beyond `MAX_INBOX` in O(1)).
     pub fn push_message(&mut self, tick: u64, sender: impl Into<String>, body: impl Into<String>) {
-        self.inbox.push(TextMessage {
+        if self.inbox.len() >= Self::MAX_INBOX {
+            self.inbox.pop_front();
+        }
+        self.inbox.push_back(TextMessage {
             tick,
             sender: sender.into(),
             body: body.into(),
             unread: true,
         });
-        if self.inbox.len() > Self::MAX_INBOX {
-            let overflow = self.inbox.len() - Self::MAX_INBOX;
-            self.inbox.drain(0..overflow);
-        }
     }
 
     /// Count unread messages currently in the inbox.
@@ -1333,7 +1334,7 @@ mod tests {
         let amb = phone.record_dealer_sale(260, 77, 250, true, [-24.0, 14.0]);
         assert_eq!(amb, 0);
         assert!(phone.dealers[0].under_attack);
-        assert!(phone.inbox.last().unwrap().body.contains("HELP!"));
+        assert!(phone.inbox.back().unwrap().body.contains("HELP!"));
 
         let collected = phone.collect_all_dealer_payouts();
         assert_eq!(collected, 200);

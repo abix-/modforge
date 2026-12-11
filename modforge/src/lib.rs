@@ -60,7 +60,9 @@ pub mod celebrity;
 pub mod chance;
 pub mod chaos;
 pub mod chemistry;
+#[cfg(feature = "native-mod")]
 pub mod client;
+#[cfg(feature = "native-mod")]
 pub mod code_patch;
 pub mod combat;
 pub mod combat_feel;
@@ -118,15 +120,19 @@ pub mod grid;
 pub mod ground;
 pub mod gun_feel;
 pub mod handoff;
+#[cfg(feature = "native-mod")]
 pub mod harness;
 pub mod heist_plan;
 pub mod history;
+#[cfg(feature = "native-mod")]
 pub mod hook;
+#[cfg(feature = "native-mod")]
 pub mod hot_reload;
 pub mod house;
 pub mod hud;
 pub mod hygiene;
 pub mod icarus;
+#[cfg(feature = "native-mod")]
 pub mod inject;
 pub mod input;
 pub mod insurance;
@@ -151,6 +157,7 @@ pub mod market_events;
 pub mod mcp;
 pub mod medical_sim;
 pub mod memory;
+#[cfg(feature = "native-mod")]
 pub mod memory_research;
 pub mod mercenary;
 pub mod mining_sim;
@@ -160,6 +167,7 @@ pub mod mods;
 pub mod monument;
 pub mod multiplayer;
 pub mod movement_feel;
+#[cfg(feature = "native-mod")]
 pub mod msvc_std;
 pub mod npc_actions;
 pub mod npc_finances;
@@ -180,10 +188,11 @@ pub mod home_hazards;
 pub mod alien_challenges;
 pub mod tactical_siege;
 pub mod ops;
-#[cfg(windows)]
+#[cfg(all(windows, feature = "native-mod"))]
 pub mod overlay;
 pub mod parry_block;
 pub mod path;
+#[cfg(feature = "native-mod")]
 pub mod patterns;
 pub mod persona;
 pub mod pet_mount_craft;
@@ -194,10 +203,13 @@ pub mod power;
 pub mod power_politics;
 pub mod practice;
 pub mod prison;
+#[cfg(feature = "native-mod")]
 pub mod process_memory;
+#[cfg(feature = "native-mod")]
 pub mod process_ops;
 pub mod property;
 pub mod quality;
+#[cfg(feature = "native-mod")]
 pub mod read_once;
 pub mod radio_pirate;
 pub mod raid_breach;
@@ -208,6 +220,7 @@ pub mod relationship;
 pub mod relics;
 pub mod repair_bench;
 pub mod reputation;
+#[cfg(feature = "native-mod")]
 pub mod research;
 pub mod resource_nodes;
 pub mod ring;
@@ -233,9 +246,11 @@ pub mod sports_league;
 pub mod route;
 pub mod rpg;
 pub mod rules;
+#[cfg(feature = "native-mod")]
 pub mod scanner;
 pub mod scavenge_detector;
 pub mod scavenge_events;
+#[cfg(feature = "native-mod")]
 pub mod seh;
 pub mod server;
 pub mod settings;
@@ -260,6 +275,7 @@ pub mod talk;
 pub mod tech;
 pub mod territory;
 pub mod test_queue;
+#[cfg(feature = "native-mod")]
 pub mod testkit;
 pub mod tool_mastery;
 pub mod town;
@@ -269,14 +285,17 @@ pub mod trade_guild;
 pub mod trap_crafting;
 pub mod trap_defense;
 pub mod treaty_sanctions;
+#[cfg(feature = "native-mod")]
 pub mod ui;
 pub mod universe;
 pub mod unknown;
+#[cfg(feature = "native-mod")]
 pub mod upgrade;
 pub mod vehicle_sim;
 pub mod wanted;
 pub mod weapon_mod;
 pub mod valid;
+#[cfg(feature = "native-mod")]
 pub mod vanilla;
 pub mod vehicle;
 pub mod vehicle_craft;
@@ -292,6 +311,7 @@ pub mod palette;
 pub mod rituals;
 pub mod transit;
 pub mod wildlife;
+#[cfg(feature = "native-mod")]
 pub mod winproc;
 pub mod worker;
 pub mod world2d;

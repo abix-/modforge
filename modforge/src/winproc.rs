@@ -1062,7 +1062,7 @@ unsafe extern "system" fn watch_handler(
             let mut fc = 0usize;
             let mut i = 0usize;
             while i + 8 <= got && fc < WATCH_MAX_FRAMES {
-                let v = usize::from_le_bytes(buf[i..i + 8].try_into().unwrap());
+                let v = usize::from_le_bytes(buf[i..i + 8].try_into().expect("8-byte stack slot"));
                 if v >= base && v < end {
                     slot.frames[fc] = v;
                     fc += 1;

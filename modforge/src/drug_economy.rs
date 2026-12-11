@@ -547,7 +547,9 @@ impl DrugEconomy {
                 continue;
             }
             let status = self.legal_status(&district, &substance);
-            let lab = self.labs.get_mut(&id).unwrap();
+            let Some(lab) = self.labs.get_mut(&id) else {
+                continue;
+            };
             if status == LegalStatus::Prohibited {
                 lab.heat = (lab.heat + 0.08 + pressure * 0.25).min(1.0);
                 if lab.heat >= 1.0 {
@@ -608,7 +610,9 @@ impl DrugEconomy {
             let after_tax = gross.saturating_sub(tax);
             let owner_net = (after_tax as f32 * (1.0 - cut_rate)).round() as u32;
 
-            self.dealers.get_mut(&id).unwrap().inventory -= sold;
+            if let Some(d) = self.dealers.get_mut(&id) {
+                d.inventory -= sold;
+            }
             report.units_sold = report.units_sold.saturating_add(sold);
             *report.dirty_revenue_by_owner.entry(employer).or_default() += owner_net;
             if tax > 0 {

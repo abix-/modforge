@@ -6,9 +6,12 @@
 //! `relation(a, b)`; what changes a relation (kills, trade, raids)
 //! lands with the acts.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::BTreeMap;
 
+use rustc_hash::FxHashMap;
 use serde::{Deserialize, Serialize};
+
+use crate::ram_index::DefStore;
 
 /// Return the first destination with capacity and an anchor within
 /// reach of the arrival.
@@ -60,10 +63,10 @@ pub enum Relation {
 /// The registered factions and the table between them.
 #[derive(Debug, Default)]
 pub struct FactionRegistry {
-    defs: Vec<FactionDef>,
+    store: DefStore<FactionDef>,
     /// Pairs stored with the names in sorted order, so (a, b) and
     /// (b, a) are one entry.
-    relations: HashMap<(String, String), Relation>,
+    relations: FxHashMap<(String, String), Relation>,
 }
 
 impl FactionRegistry {
@@ -71,10 +74,10 @@ impl FactionRegistry {
     /// hostile factions are hostile to everyone; everyone else starts
     /// neutral.
     pub fn register(&mut self, def: FactionDef) -> Result<(), String> {
-        if self.defs.iter().any(|d| d.name == def.name) {
+        if self.store.contains(&def.name) {
             return Err(format!("faction '{}' registered twice", def.name));
         }
-        for other in &self.defs {
+        for other in self.store.iter() {
             let relation = if def.kind == FactionKind::Hostile || other.kind == FactionKind::Hostile
             {
                 Relation::Hostile
@@ -84,16 +87,16 @@ impl FactionRegistry {
             self.relations
                 .insert(Self::key(&def.name, &other.name), relation);
         }
-        self.defs.push(def);
-        Ok(())
+        let name = def.name.clone();
+        self.store.insert("faction", name, def).map(|_| ())
     }
 
     pub fn def(&self, name: &str) -> Option<&FactionDef> {
-        self.defs.iter().find(|d| d.name == name)
+        self.store.get(name)
     }
 
     pub fn names(&self) -> impl Iterator<Item = &str> {
-        self.defs.iter().map(|d| d.name.as_str())
+        self.store.iter().map(|d| d.name.as_str())
     }
 
     fn key(a: &str, b: &str) -> (String, String) {

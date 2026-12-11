@@ -37,7 +37,7 @@
 //! HOOK.set(Hook::install("gene_effect", target_addr, my_handler)?).ok();
 //! ```
 
-use std::sync::Mutex;
+use parking_lot::Mutex;
 
 use retour::{Function, GenericDetour};
 
@@ -77,7 +77,7 @@ impl<F: Function> Hook<F> {
             name,
             target_addr,
         };
-        REGISTRY.lock().unwrap().push(HookInfo {
+        REGISTRY.lock().push(HookInfo {
             name,
             target_addr,
             enabled: true,
@@ -107,7 +107,7 @@ impl<F: Function> Drop for Hook<F> {
     fn drop(&mut self) {
         // SAFETY: disabling a detour we own.
         let _ = unsafe { self.detour.disable() };
-        let mut reg = REGISTRY.lock().unwrap();
+        let mut reg = REGISTRY.lock();
         if let Some(idx) = reg.iter().position(|h| h.target_addr == self.target_addr) {
             reg.swap_remove(idx);
         }
@@ -127,7 +127,7 @@ static REGISTRY: Mutex<Vec<HookInfo>> = Mutex::new(Vec::new());
 /// List every currently-installed [`Hook`]. Used by HTTP diagnostics
 /// (e.g. `hooks.list` op) to surface what's hooked at runtime.
 pub fn registry() -> Vec<HookInfo> {
-    REGISTRY.lock().unwrap().clone()
+    REGISTRY.lock().clone()
 }
 
 /// Macro to call a hook's original function inside [`crate::seh::guard`].

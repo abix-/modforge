@@ -10,6 +10,8 @@
 //! - Alien `SpeciesBiology` x `ChemVector` -> poacher contracts -> `SmugglingNetwork`
 //!   contraband flow -> `BlackMarketExchange` dirty cash -> `PropertyLedger` laundering.
 
+use std::collections::VecDeque;
+
 use serde::{Deserialize, Serialize};
 
 /// A concrete cross-layer causal event emitted by one simulation layer and
@@ -37,7 +39,7 @@ pub enum WorldImpulse {
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct CausalBus {
     pub pending: Vec<WorldImpulse>,
-    pub history: Vec<(u32, WorldImpulse)>,
+    pub history: VecDeque<(u32, WorldImpulse)>,
 }
 
 impl CausalBus {
@@ -45,15 +47,18 @@ impl CausalBus {
         self.pending.push(impulse);
     }
 
+    pub fn latest(&self) -> Option<&(u32, WorldImpulse)> {
+        self.history.back()
+    }
+
     pub fn drain_for_day(&mut self, day: u32) -> Vec<WorldImpulse> {
         let batch: Vec<WorldImpulse> = self.pending.drain(..).collect();
+        // O(1) bounded ring eviction (256 cap, 0 memmove) so saves stay lean.
         for imp in &batch {
-            self.history.push((day, imp.clone()));
-        }
-        // Cap history to last 256 impulses so saves stay lean.
-        if self.history.len() > 256 {
-            let excess = self.history.len() - 256;
-            self.history.drain(0..excess);
+            if self.history.len() >= 256 {
+                self.history.pop_front();
+            }
+            self.history.push_back((day, imp.clone()));
         }
         batch
     }
@@ -75,5 +80,15 @@ mod tests {
         assert_eq!(drained.len(), 1);
         assert!(bus.pending.is_empty());
         assert_eq!(bus.history.len(), 1);
+
+        for day in 2..=305u32 {
+            bus.emit(WorldImpulse::PowerOutage {
+                district: format!("d_{day}"),
+            });
+            let _ = bus.drain_for_day(day);
+        }
+        assert_eq!(bus.history.len(), 256);
+        assert_eq!(bus.latest().map(|(d, _)| *d), Some(305));
+        assert_eq!(bus.history.front().map(|(d, _)| *d), Some(50));
     }
 }

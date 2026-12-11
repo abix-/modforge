@@ -4,7 +4,10 @@
 //! a recipe: checks inputs, removes them, calls item::create for the
 //! output with quality rolled at that moment.
 
+use rustc_hash::FxHashMap;
+
 use crate::item::{self, Inventory, ItemRegistry, ItemStack};
+use crate::ram_index::DefStore;
 
 /// Advance an existing collection of delayed craft results.
 pub fn advance_pending_results<T>(
@@ -37,7 +40,7 @@ pub fn advance_pending_results<T>(
     }
 }
 
-#[derive(Clone, Copy, PartialEq, Debug, serde::Serialize, serde::Deserialize)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, serde::Serialize, serde::Deserialize)]
 pub enum StationKind {
     CraftingBench,
     ChemistryTable,
@@ -87,32 +90,41 @@ fn first_tier() -> u32 {
 /// content at startup and look defs up by name or by station.
 #[derive(Default)]
 pub struct RecipeRegistry {
-    defs: Vec<RecipeDef>,
+    store: DefStore<RecipeDef>,
+    by_station: FxHashMap<StationKind, Vec<usize>>,
 }
 
 impl RecipeRegistry {
     pub fn register(&mut self, def: RecipeDef) -> Result<(), String> {
-        if self.defs.iter().any(|d| d.name == def.name) {
-            return Err(format!("recipe '{}' registered twice", def.name));
-        }
-        self.defs.push(def);
+        let station = def.station;
+        let name = def.name.clone();
+        let idx = self.store.insert("recipe", name, def)?;
+        self.by_station.entry(station).or_default().push(idx);
         Ok(())
     }
 
     pub fn def(&self, name: &str) -> Option<&RecipeDef> {
-        self.defs.iter().find(|d| d.name == name)
+        self.store.get(name)
     }
 
     pub fn for_station(&self, station: StationKind) -> Vec<&RecipeDef> {
-        self.defs.iter().filter(|d| d.station == station).collect()
+        self.by_station
+            .get(&station)
+            .map(|indices| {
+                indices
+                    .iter()
+                    .filter_map(|&idx| self.store.by_index(idx))
+                    .collect()
+            })
+            .unwrap_or_default()
     }
 
     pub fn len(&self) -> usize {
-        self.defs.len()
+        self.store.len()
     }
 
     pub fn is_empty(&self) -> bool {
-        self.defs.is_empty()
+        self.store.is_empty()
     }
 }
 

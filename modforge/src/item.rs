@@ -12,9 +12,11 @@
 use std::path::{Path, PathBuf};
 
 use parking_lot::Mutex;
+use rustc_hash::{FxHashMap, FxHashSet};
 use serde_json::{Value as Json, json};
 
 use crate::quality;
+use crate::ram_index::DefStore;
 
 /// Which stored goods a transfer may select.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -310,27 +312,25 @@ pub struct Armor {
 /// content at startup and look defs up by name.
 #[derive(Default)]
 pub struct ItemRegistry {
-    defs: Vec<ItemDef>,
+    store: DefStore<ItemDef>,
     /// The item categories (topside Decisions 2026-11-23, "There's items
-    /// and item categories"; Minecraft's item tags): each a name and the
-    /// items in it, an item in as many as it fits.
-    categories: Vec<(String, Vec<String>)>,
+    /// and item categories"; Minecraft's item tags): O(1) category-to-items
+    /// set and O(1) item-to-categories index, an item in as many as it fits.
+    category_items: FxHashMap<String, FxHashSet<String>>,
+    item_categories: FxHashMap<String, Vec<String>>,
 }
 
 impl ItemRegistry {
     /// Puts `items` in the category `name` (made on first use), as
     /// Minecraft's tags list their items.
     pub fn categorize(&mut self, name: &str, items: &[&str]) {
-        let at = match self.categories.iter().position(|(n, _)| n == name) {
-            Some(at) => at,
-            None => {
-                self.categories.push((name.to_string(), Vec::new()));
-                self.categories.len() - 1
-            }
-        };
-        for item in items {
-            if !self.categories[at].1.iter().any(|i| i == item) {
-                self.categories[at].1.push(item.to_string());
+        let set = self.category_items.entry(name.to_string()).or_default();
+        for &item in items {
+            if set.insert(item.to_string()) {
+                let cats = self.item_categories.entry(item.to_string()).or_default();
+                if !cats.iter().any(|c| c == name) {
+                    cats.push(name.to_string());
+                }
             }
         }
     }
@@ -338,12 +338,19 @@ impl ItemRegistry {
     /// Whether `item` answers `wanted`: it is that item, or it is in the
     /// category of that name.
     pub fn answers(&self, item: &str, wanted: &str) -> bool {
-        item == wanted || self.categories.iter().any(|(n, items)| n == wanted && items.iter().any(|i| i == item))
+        item == wanted
+            || self
+                .category_items
+                .get(wanted)
+                .is_some_and(|items| items.contains(item))
     }
 
     /// The categories `item` is in.
     pub fn categories_of(&self, item: &str) -> Vec<&str> {
-        self.categories.iter().filter(|(_, items)| items.iter().any(|i| i == item)).map(|(n, _)| n.as_str()).collect()
+        self.item_categories
+            .get(item)
+            .map(|cats| cats.iter().map(String::as_str).collect())
+            .unwrap_or_default()
     }
 
     /// How many of what answers `wanted` (an item or a category) `held`
@@ -354,27 +361,24 @@ impl ItemRegistry {
 
     /// Every def, in the order registered.
     pub fn all(&self) -> &[ItemDef] {
-        &self.defs
+        self.store.all()
     }
 
     pub fn register(&mut self, def: ItemDef) -> Result<(), String> {
-        if self.defs.iter().any(|d| d.name == def.name) {
-            return Err(format!("item '{}' registered twice", def.name));
-        }
-        self.defs.push(def);
-        Ok(())
+        let name = def.name.clone();
+        self.store.insert("item", name, def).map(|_| ())
     }
 
     pub fn def(&self, name: &str) -> Option<&ItemDef> {
-        self.defs.iter().find(|d| d.name == name)
+        self.store.get(name)
     }
 
     pub fn len(&self) -> usize {
-        self.defs.len()
+        self.store.len()
     }
 
     pub fn is_empty(&self) -> bool {
-        self.defs.is_empty()
+        self.store.is_empty()
     }
 }
 
@@ -415,20 +419,17 @@ pub struct LayerDef {
 /// The collection of checked-in LayerDefs, looked up by name.
 #[derive(Default)]
 pub struct LayerRegistry {
-    defs: Vec<LayerDef>,
+    store: DefStore<LayerDef>,
 }
 
 impl LayerRegistry {
     pub fn register(&mut self, def: LayerDef) -> Result<(), String> {
-        if self.defs.iter().any(|d| d.name == def.name) {
-            return Err(format!("layer '{}' registered twice", def.name));
-        }
-        self.defs.push(def);
-        Ok(())
+        let name = def.name.clone();
+        self.store.insert("layer", name, def).map(|_| ())
     }
 
     pub fn def(&self, name: &str) -> Option<&LayerDef> {
-        self.defs.iter().find(|d| d.name == name)
+        self.store.get(name)
     }
 }
 

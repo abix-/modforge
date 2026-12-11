@@ -79,8 +79,9 @@ impl NanoPrinter {
         } else {
             false
         };
-        if done {
-            let job = self.current_job.take().unwrap();
+        if done
+            && let Some(job) = self.current_job.take()
+        {
             let res = (job.item_id, job.quality_mult);
             self.completed_prints.push(res.clone());
             Some(res)

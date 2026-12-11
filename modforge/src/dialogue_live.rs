@@ -14,7 +14,7 @@ pub fn gossip_line(sim: &UniverseSim, listener: &str, salt: u64) -> String {
     let knows_aliens = sim.knowledge.knows_alien_show(listener);
 
     // 1. Prioritize fresh causal butterfly-effect impulses.
-    if let Some((_, imp)) = sim.causal.history.last() {
+    if let Some((_, imp)) = sim.causal.history.back() {
         match imp {
             WorldImpulse::CropWiped { district, crop, .. } => {
                 return format!("Heard the storm wiped out the {crop} over in {district} - groceries are gonna double.");
@@ -69,7 +69,7 @@ mod tests {
     #[test]
     fn gossip_reflects_live_causal_impulses_and_respects_epistemic_fog() {
         let mut sim = UniverseSim::default();
-        sim.causal.history.push((
+        sim.causal.history.push_back((
             1,
             WorldImpulse::PoacherDemand {
                 buyer_faction: "alien_cartel".into(),

@@ -421,8 +421,8 @@ pub fn read_data_table_rows<S: DeserializeOwned>(
     if bytes.len() < 16 {
         return Err(format!("header too short: {} bytes", bytes.len()));
     }
-    let data_ptr = u64::from_le_bytes(bytes[0..8].try_into().unwrap());
-    let data_num = i32::from_le_bytes(bytes[8..12].try_into().unwrap());
+    let data_ptr = u64::from_le_bytes(bytes[0..8].try_into().expect("8-byte slice"));
+    let data_num = i32::from_le_bytes(bytes[8..12].try_into().expect("4-byte slice"));
     if data_num <= 0 || data_ptr == 0 {
         return Ok(Vec::new());
     }
@@ -457,8 +457,8 @@ pub fn read_data_table_rows<S: DeserializeOwned>(
         if off + 16 > slot_bytes.len() {
             break;
         }
-        let fname = u64::from_le_bytes(slot_bytes[off..off + 8].try_into().unwrap());
-        let addr = u64::from_le_bytes(slot_bytes[off + 8..off + 16].try_into().unwrap());
+        let fname = u64::from_le_bytes(slot_bytes[off..off + 8].try_into().expect("8-byte slice"));
+        let addr = u64::from_le_bytes(slot_bytes[off + 8..off + 16].try_into().expect("8-byte slice"));
         if addr == 0 {
             continue;
         }
@@ -723,23 +723,23 @@ pub fn super_call_slots<S: DeserializeOwned>(
 }
 
 pub fn from_le_i32(buf: &[u8], off: usize) -> i32 {
-    i32::from_le_bytes(buf[off..off + 4].try_into().unwrap())
+    i32::from_le_bytes(buf[off..off + 4].try_into().expect("4-byte slice"))
 }
 
 pub fn from_le_u32(buf: &[u8], off: usize) -> u32 {
-    u32::from_le_bytes(buf[off..off + 4].try_into().unwrap())
+    u32::from_le_bytes(buf[off..off + 4].try_into().expect("4-byte slice"))
 }
 
 pub fn from_le_u64(buf: &[u8], off: usize) -> u64 {
-    u64::from_le_bytes(buf[off..off + 8].try_into().unwrap())
+    u64::from_le_bytes(buf[off..off + 8].try_into().expect("8-byte slice"))
 }
 
 pub fn from_le_f32(buf: &[u8], off: usize) -> f32 {
-    f32::from_le_bytes(buf[off..off + 4].try_into().unwrap())
+    f32::from_le_bytes(buf[off..off + 4].try_into().expect("4-byte slice"))
 }
 
 pub fn from_le_f64(buf: &[u8], off: usize) -> f64 {
-    f64::from_le_bytes(buf[off..off + 8].try_into().unwrap())
+    f64::from_le_bytes(buf[off..off + 8].try_into().expect("8-byte slice"))
 }
 
 pub struct TArrayHeader {
@@ -1019,9 +1019,9 @@ pub fn read_tarray<S: DeserializeOwned>(
     if b.len() < TARRAY_BYTES as usize {
         return (0, 0, 0);
     }
-    let data = u64::from_le_bytes(b[0..8].try_into().unwrap());
-    let num = i32::from_le_bytes(b[8..12].try_into().unwrap());
-    let max = i32::from_le_bytes(b[12..16].try_into().unwrap());
+    let data = u64::from_le_bytes(b[0..8].try_into().expect("8-byte slice"));
+    let num = i32::from_le_bytes(b[8..12].try_into().expect("4-byte slice"));
+    let max = i32::from_le_bytes(b[12..16].try_into().expect("4-byte slice"));
     (data, num.max(0) as usize, max.max(0) as usize)
 }
 
@@ -1101,8 +1101,8 @@ pub fn read_fstring_bytes<S: DeserializeOwned>(api: &Api<S>, bytes: &[u8]) -> St
     if bytes.len() < 16 {
         return String::new();
     }
-    let ptr = u64::from_le_bytes(bytes[0..8].try_into().unwrap());
-    let num = i32::from_le_bytes(bytes[8..12].try_into().unwrap());
+    let ptr = u64::from_le_bytes(bytes[0..8].try_into().expect("8-byte slice"));
+    let num = i32::from_le_bytes(bytes[8..12].try_into().expect("4-byte slice"));
     if ptr == 0 || num <= 0 {
         return String::new();
     }

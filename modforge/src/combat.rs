@@ -95,28 +95,25 @@ fn no_falloff() -> Falloff {
 /// and weapons look defs up by name.
 #[derive(Default)]
 pub struct DamageRegistry {
-    defs: Vec<DamageDef>,
+    store: crate::ram_index::DefStore<DamageDef>,
 }
 
 impl DamageRegistry {
     pub fn register(&mut self, def: DamageDef) -> Result<(), String> {
-        if self.defs.iter().any(|d| d.name == def.name) {
-            return Err(format!("damage def '{}' registered twice", def.name));
-        }
-        self.defs.push(def);
-        Ok(())
+        let name = def.name.clone();
+        self.store.insert("damage def", name, def).map(|_| ())
     }
 
     pub fn def(&self, name: &str) -> Option<&DamageDef> {
-        self.defs.iter().find(|d| d.name == name)
+        self.store.get(name)
     }
 
     pub fn len(&self) -> usize {
-        self.defs.len()
+        self.store.len()
     }
 
     pub fn is_empty(&self) -> bool {
-        self.defs.is_empty()
+        self.store.is_empty()
     }
 }
 

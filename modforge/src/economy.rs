@@ -639,7 +639,10 @@ impl EconomyWorld {
             return Err(format!("need {cost} credits, have {bal}"));
         }
         *bal -= cost;
-        let ent = self.enterprises.get_mut(&enterprise_id).unwrap();
+        let ent = self
+            .enterprises
+            .get_mut(&enterprise_id)
+            .ok_or_else(|| "enterprise not found".to_string())?;
         let held = ent.shares_held.entry(buyer.to_string()).or_default();
         *held = (*held + shares).min(1000);
         // Buying pressure nudges share price up.

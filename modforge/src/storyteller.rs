@@ -951,25 +951,22 @@ impl EpisodeDef {
 /// Every episode the storyteller can start, in the order registered.
 #[derive(Default)]
 pub struct EpisodeRegistry {
-    defs: Vec<EpisodeDef>,
+    store: crate::ram_index::DefStore<EpisodeDef>,
 }
 
 impl EpisodeRegistry {
     /// Every episode, in the order registered.
     pub fn all(&self) -> &[EpisodeDef] {
-        &self.defs
+        self.store.all()
     }
 
     pub fn register(&mut self, def: EpisodeDef) -> Result<(), String> {
-        if self.defs.iter().any(|d| d.name == def.name) {
-            return Err(format!("episode '{}' registered twice", def.name));
-        }
-        self.defs.push(def);
-        Ok(())
+        let name = def.name.clone();
+        self.store.insert("episode", name, def).map(|_| ())
     }
 
     pub fn def(&self, name: &str) -> Option<&EpisodeDef> {
-        self.defs.iter().find(|d| d.name == name)
+        self.store.get(name)
     }
 
     /// The episode for the reality a storm has handed over, picked from
@@ -977,7 +974,7 @@ impl EpisodeRegistry {
     /// any storm, the first registered that fits (the first episode);
     /// none if no episode fits.
     pub fn pick(&self, reality: &str, seed: u64, storms: u32) -> Option<&EpisodeDef> {
-        let fitting: Vec<&EpisodeDef> = self.defs.iter().filter(|d| d.fits(reality)).collect();
+        let fitting: Vec<&EpisodeDef> = self.store.iter().filter(|d| d.fits(reality)).collect();
         if fitting.is_empty() {
             return None;
         }
@@ -991,7 +988,7 @@ impl EpisodeRegistry {
     /// How hearing this line feels (`LineDef::felt`), by its name, of any
     /// episode; 0 for a line no episode has.
     pub fn felt(&self, line: &str) -> f32 {
-        self.defs
+        self.store
             .iter()
             .flat_map(|d| &d.lines)
             .find(|l| l.name == line)

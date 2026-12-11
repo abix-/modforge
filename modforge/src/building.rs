@@ -278,6 +278,115 @@ impl Grade {
     }
 }
 
+fn one_f32() -> f32 {
+    1.0
+}
+
+/// Data-driven per-piece HP/cost multipliers loaded from `content/atlas_pieces.yaml` (`DataDriven-1`).
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct PieceDef {
+    pub kind: Kind,
+    #[serde(default = "one_f32")]
+    pub hp_mult: f32,
+    #[serde(default = "one_f32")]
+    pub cost_mult: f32,
+}
+
+/// Data-driven per-grade health, build cost, and physical properties (`DataDriven-1`).
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct GradeDef {
+    pub grade: Grade,
+    pub health: f32,
+    pub cost: u32,
+    #[serde(default)]
+    pub flammability: f32,
+    #[serde(default)]
+    pub conductivity: f32,
+}
+
+/// Top-level YAML catalog for Atlas 20-piece modular building (`content/atlas_pieces.yaml`).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct AtlasPiecesDef {
+    pub grades: Vec<GradeDef>,
+    pub pieces: Vec<PieceDef>,
+}
+
+/// O(1) lookup catalog for data-driven Atlas piece costs, HP, and grade physics (`DataDriven-1`).
+#[derive(Clone, Debug)]
+pub struct BuildingCatalog {
+    by_grade: rustc_hash::FxHashMap<Grade, GradeDef>,
+    by_kind: rustc_hash::FxHashMap<Kind, PieceDef>,
+}
+
+impl Default for BuildingCatalog {
+    fn default() -> Self {
+        let mut by_grade = rustc_hash::FxHashMap::default();
+        for grade in [Grade::Twig, Grade::Wood, Grade::Stone, Grade::Metal, Grade::Armored] {
+            let props = grade.matter_props();
+            by_grade.insert(
+                grade,
+                GradeDef {
+                    grade,
+                    health: grade.health(),
+                    cost: grade.cost(),
+                    flammability: props.flammability,
+                    conductivity: props.conductivity,
+                },
+            );
+        }
+        let mut by_kind = rustc_hash::FxHashMap::default();
+        for kind in Kind::ALL {
+            by_kind.insert(kind, PieceDef { kind, hp_mult: 1.0, cost_mult: 1.0 });
+        }
+        Self { by_grade, by_kind }
+    }
+}
+
+impl BuildingCatalog {
+    pub fn from_def(def: &AtlasPiecesDef) -> Self {
+        let mut cat = Self::default();
+        for &g in &def.grades {
+            cat.by_grade.insert(g.grade, g);
+        }
+        for &p in &def.pieces {
+            cat.by_kind.insert(p.kind, p);
+        }
+        cat
+    }
+
+    pub fn piece_health(&self, kind: Kind, grade: Grade) -> f32 {
+        let base = self.by_grade.get(&grade).map_or_else(|| grade.health(), |g| g.health);
+        let mult = self.by_kind.get(&kind).map_or(1.0, |p| p.hp_mult);
+        (base * mult).max(1.0)
+    }
+
+    pub fn piece_cost(&self, kind: Kind, grade: Grade) -> u32 {
+        let base = self.by_grade.get(&grade).map_or_else(|| grade.cost(), |g| g.cost) as f32;
+        let mult = self.by_kind.get(&kind).map_or(1.0, |p| p.cost_mult);
+        (base * mult).round().max(1.0) as u32
+    }
+
+    pub fn grade_matter(&self, grade: Grade) -> crate::chemistry::MatterProps {
+        if let Some(g) = self.by_grade.get(&grade) {
+            crate::chemistry::MatterProps {
+                flammability: g.flammability,
+                conductivity: g.conductivity,
+                ..Default::default()
+            }
+        } else {
+            grade.matter_props()
+        }
+    }
+
+    pub fn piece_count(&self) -> usize {
+        self.by_kind.len()
+    }
+
+    pub fn grade_count(&self) -> usize {
+        self.by_grade.len()
+    }
+}
+
 /// The edge of a cell a wall stands on. West and south are kept as the
 /// east and north of the cell beside, so one edge has one name.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]

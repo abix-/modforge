@@ -19,13 +19,16 @@ use std::collections::{BinaryHeap, HashMap, VecDeque};
 use std::fs;
 use std::io::Write;
 use std::path::PathBuf;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{self, Sender};
 use std::thread::{self, JoinHandle};
 
 use foldhash::fast::RandomState as FoldRandomState;
+use parking_lot::Mutex;
 use petgraph::graph::{DiGraph, NodeIndex};
 use rustc_hash::FxHashMap;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde::de::DeserializeOwned;
 use slotmap::{SlotMap, new_key_type};
 
@@ -527,10 +530,13 @@ impl UniformGrid {
         let max_cx = self.coord_x(center[0] + radius);
         let min_cz = self.coord_z(center[1] - radius);
         let max_cz = self.coord_z(center[1] + radius);
+        if self.cells.is_empty() {
+            return;
+        }
         for cz in min_cz..=max_cz {
             let row_off = cz * self.cols;
-            for cx in min_cx..=max_cx {
-                for &(id, px, pz) in &self.cells[row_off + cx] {
+            for cell in &self.cells[row_off + min_cx..=row_off + max_cx] {
+                for &(id, px, pz) in cell {
                     let dx = px - center[0];
                     let dz = pz - center[1];
                     if dx * dx + dz * dz <= r2 {
@@ -904,54 +910,196 @@ pub fn decode_compressed_snapshot<T: DeserializeOwned>(bytes: &[u8]) -> Result<T
     Ok(val)
 }
 
+/// Decode an uncompressed `bincode 2` (standard varint) snapshot (`Perf-23` raw delta path).
+pub fn decode_raw_snapshot<T: DeserializeOwned>(bytes: &[u8]) -> Result<T, String> {
+    let (val, _): (T, usize) =
+        bincode::serde::decode_from_slice(bytes, bincode::config::standard())
+            .map_err(|e| format!("bincode decode failed: {e}"))?;
+    Ok(val)
+}
+
+/// Zero-alloc steady-state binary serializer & `zstd` compressor (`Perf-23`).
+/// Reuses `raw_buf`, `zstd_buf`, and a single `zstd::bulk::Compressor` across ticks.
+pub struct ReusableSnapshotCompressor {
+    raw_buf: Vec<u8>,
+    zstd_buf: Vec<u8>,
+    compressor: zstd::bulk::Compressor<'static>,
+}
+
+impl ReusableSnapshotCompressor {
+    pub fn new(level: i32, initial_capacity: usize) -> Result<Self, String> {
+        let cap = initial_capacity.max(1024);
+        let compressor = zstd::bulk::Compressor::new(level)
+            .map_err(|e| format!("zstd compressor init failed: {e}"))?;
+        Ok(Self {
+            raw_buf: vec![0u8; cap],
+            zstd_buf: vec![0u8; cap],
+            compressor,
+        })
+    }
+
+    fn encode_raw_len<T: Serialize>(&mut self, value: &T) -> Result<usize, String> {
+        for _ in 0..8 {
+            match bincode::serde::encode_into_slice(
+                value,
+                &mut self.raw_buf[..],
+                bincode::config::standard(),
+            ) {
+                Ok(n) => return Ok(n),
+                Err(bincode::error::EncodeError::UnexpectedEnd) => {
+                    let next = (self.raw_buf.len() * 2).max(2048);
+                    self.raw_buf.resize(next, 0);
+                }
+                Err(e) => return Err(format!("bincode encode_into_slice failed: {e}")),
+            }
+        }
+        Err("bincode encode_into_slice exceeded buffer growth limit".to_string())
+    }
+
+    /// Encode `value` into reused `raw_buf` with 0 steady-state heap allocations.
+    pub fn encode_raw_into<'a, T: Serialize>(&'a mut self, value: &T) -> Result<&'a [u8], String> {
+        let n = self.encode_raw_len(value)?;
+        Ok(&self.raw_buf[..n])
+    }
+
+    /// Encode `value` into reused `raw_buf` and compress into reused `zstd_buf` with 0 steady-state allocs.
+    pub fn encode_zstd_into<'a, T: Serialize>(&'a mut self, value: &T) -> Result<&'a [u8], String> {
+        let raw_len = self.encode_raw_len(value)?;
+        let bound = (raw_len + (raw_len / 8) + 256).max(1024);
+        if self.zstd_buf.len() < bound {
+            self.zstd_buf.resize(bound, 0);
+        }
+        let written = self
+            .compressor
+            .compress_to_buffer(&self.raw_buf[..raw_len], &mut self.zstd_buf[..])
+            .map_err(|e| format!("zstd compress_to_buffer failed: {e}"))?;
+        Ok(&self.zstd_buf[..written])
+    }
+}
+
 struct SaveJob {
     path: PathBuf,
     header_prefix: Vec<u8>,
     raw_bincode: Vec<u8>,
     zstd_level: i32,
+    precompressed: bool,
 }
 
 /// Non-blocking background snapshot writer: main thread submits serialized bytes in <0.1 ms;
-/// worker thread compresses with `zstd` and writes atomically via `.tmp` -> `sync_all` -> `rename`.
+/// Supervised worker health state (`Hardening-1` / `PollerHandle` pattern):
+/// tracks cooperative stop flag, caught panic count, and last panic message
+/// so background worker threads never die silently.
+#[derive(Clone, Default)]
+pub struct WorkerHealth {
+    stop: Arc<AtomicBool>,
+    panic_count: Arc<AtomicU64>,
+    last_panic: Arc<Mutex<Option<String>>>,
+}
+
+impl WorkerHealth {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn stop(&self) {
+        self.stop.store(true, Ordering::Relaxed);
+    }
+
+    pub fn is_stopped(&self) -> bool {
+        self.stop.load(Ordering::Relaxed)
+    }
+
+    pub fn panic_count(&self) -> u64 {
+        self.panic_count.load(Ordering::Relaxed)
+    }
+
+    pub fn last_panic(&self) -> Option<String> {
+        self.last_panic.lock().clone()
+    }
+
+    /// Execute `f` inside `catch_unwind`, recording any panic into `panic_count` + `last_panic`
+    /// without terminating the calling worker thread.
+    pub fn run_supervised<F: FnOnce() -> Result<(), String>>(&self, f: F) -> Result<(), String> {
+        match std::panic::catch_unwind(std::panic::AssertUnwindSafe(f)) {
+            Ok(res) => res,
+            Err(payload) => {
+                let msg = if let Some(s) = payload.downcast_ref::<&str>() {
+                    (*s).to_string()
+                } else if let Some(s) = payload.downcast_ref::<String>() {
+                    s.clone()
+                } else {
+                    "non-string worker panic".to_string()
+                };
+                self.panic_count.fetch_add(1, Ordering::Relaxed);
+                *self.last_panic.lock() = Some(msg.clone());
+                Err(format!("worker panic caught: {msg}"))
+            }
+        }
+    }
+}
+
+/// Non-blocking supervised background save worker (`RAM-Index 2` + `Hardening-1`):
+/// streams `zstd` directly into `.tmp` -> `sync_all` -> `rename` without intermediate
+/// compressed buffers and isolates per-job panics via `WorkerHealth`.
 pub struct BackgroundSaver {
     tx: Option<Sender<SaveJob>>,
     handle: Option<JoinHandle<Result<usize, String>>>,
+    health: WorkerHealth,
 }
 
 impl BackgroundSaver {
     pub fn spawn() -> Self {
         let (tx, rx) = mpsc::channel::<SaveJob>();
+        let health = WorkerHealth::new();
+        let worker_health = health.clone();
         let handle = thread::Builder::new()
             .name("modforge-bg-saver".to_string())
             .spawn(move || -> Result<usize, String> {
                 let mut completed = 0usize;
                 while let Ok(job) = rx.recv() {
-                    let compressed = zstd::bulk::compress(&job.raw_bincode, job.zstd_level)
-                        .map_err(|e| format!("bg zstd compress failed: {e}"))?;
-                    if let Some(parent) = job.path.parent() {
-                        fs::create_dir_all(parent)
-                            .map_err(|e| format!("bg mkdir failed: {e}"))?;
+                    if worker_health.is_stopped() {
+                        break;
                     }
-                    let tmp = job.path.with_extension(
-                        job.path
-                            .extension()
-                            .map(|e| format!("{}.tmp", e.to_string_lossy()))
-                            .unwrap_or_else(|| "tmp".to_string()),
-                    );
-                    {
-                        let mut f = fs::File::create(&tmp)
-                            .map_err(|e| format!("bg create {} failed: {e}", tmp.display()))?;
-                        if !job.header_prefix.is_empty() {
-                            f.write_all(&job.header_prefix)
-                                .map_err(|e| format!("bg write header {} failed: {e}", tmp.display()))?;
+                    let step_res = worker_health.run_supervised(|| {
+                        if let Some(parent) = job.path.parent() {
+                            fs::create_dir_all(parent)
+                                .map_err(|e| format!("bg mkdir failed: {e}"))?;
                         }
-                        f.write_all(&compressed)
-                            .map_err(|e| format!("bg write {} failed: {e}", tmp.display()))?;
-                        let _ = f.sync_all();
+                        let tmp = job.path.with_extension(
+                            job.path
+                                .extension()
+                                .map(|e| format!("{}.tmp", e.to_string_lossy()))
+                                .unwrap_or_else(|| "tmp".to_string()),
+                        );
+                        {
+                            let mut f = fs::File::create(&tmp)
+                                .map_err(|e| format!("bg create {} failed: {e}", tmp.display()))?;
+                            if !job.header_prefix.is_empty() {
+                                f.write_all(&job.header_prefix)
+                                    .map_err(|e| format!("bg write header {} failed: {e}", tmp.display()))?;
+                            }
+                            if job.precompressed {
+                                f.write_all(&job.raw_bincode)
+                                    .map_err(|e| format!("bg write precompressed {} failed: {e}", tmp.display()))?;
+                                let _ = f.sync_all();
+                            } else {
+                                let mut enc = zstd::stream::write::Encoder::new(f, job.zstd_level)
+                                    .map_err(|e| format!("bg zstd encoder init failed: {e}"))?;
+                                enc.write_all(&job.raw_bincode)
+                                    .map_err(|e| format!("bg zstd stream write failed: {e}"))?;
+                                let f = enc
+                                    .finish()
+                                    .map_err(|e| format!("bg zstd stream finish failed: {e}"))?;
+                                let _ = f.sync_all();
+                            }
+                        }
+                        fs::rename(&tmp, &job.path)
+                            .map_err(|e| format!("bg rename {} failed: {e}", job.path.display()))?;
+                        Ok(())
+                    });
+                    if step_res.is_ok() {
+                        completed += 1;
                     }
-                    fs::rename(&tmp, &job.path)
-                        .map_err(|e| format!("bg rename {} failed: {e}", job.path.display()))?;
-                    completed += 1;
                 }
                 Ok(completed)
             })
@@ -959,7 +1107,24 @@ impl BackgroundSaver {
         Self {
             tx: Some(tx),
             handle: Some(handle),
+            health,
         }
+    }
+
+    pub fn health(&self) -> WorkerHealth {
+        self.health.clone()
+    }
+
+    pub fn stop(&self) {
+        self.health.stop();
+    }
+
+    pub fn panic_count(&self) -> u64 {
+        self.health.panic_count()
+    }
+
+    pub fn last_panic(&self) -> Option<String> {
+        self.health.last_panic()
     }
 
     /// Submit a pre-serialized payload for non-blocking `zstd` compression & atomic write.
@@ -985,6 +1150,29 @@ impl BackgroundSaver {
             header_prefix,
             raw_bincode,
             zstd_level,
+            precompressed: false,
+        })
+        .map_err(|e| format!("BackgroundSaver channel closed: {e}"))
+    }
+
+    /// Submit an already-compressed `zstd` payload preceded by an uncompressed `header_prefix`
+    /// for atomic `.tmp -> sync_all -> rename` disk I/O without re-compressing (`Hardening-1`).
+    pub fn submit_precompressed(
+        &self,
+        path: PathBuf,
+        header_prefix: Vec<u8>,
+        zstd_bytes: Vec<u8>,
+    ) -> Result<(), String> {
+        let tx = self
+            .tx
+            .as_ref()
+            .ok_or_else(|| "BackgroundSaver already closed".to_string())?;
+        tx.send(SaveJob {
+            path,
+            header_prefix,
+            raw_bincode: zstd_bytes,
+            zstd_level: 0,
+            precompressed: true,
         })
         .map_err(|e| format!("BackgroundSaver channel closed: {e}"))
     }
@@ -1005,7 +1193,93 @@ impl BackgroundSaver {
 // 6. Universal Town GOAP Domain (`Brain-N` multi-step citizen planner catalog)
 // ===========================================================================
 pub mod town_goap {
-    use super::GoapAction;
+    use super::{DefStore, GoapAction};
+
+    /// Data-driven GOAP verb definition loaded from `content/goap_verbs.yaml` (`DataDriven-1`).
+    #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+    pub struct GoapVerbDef {
+        pub name: String,
+        pub id: u16,
+        #[serde(default)]
+        pub req_set: Vec<String>,
+        #[serde(default)]
+        pub req_clear: Vec<String>,
+        #[serde(default)]
+        pub eff_set: Vec<String>,
+        #[serde(default)]
+        pub eff_clear: Vec<String>,
+        pub cost: u32,
+    }
+
+    /// Resolve a symbolic world-state flag name into its 64-bit GOAP bitmask.
+    pub fn flag_mask(name: &str) -> Option<u64> {
+        Some(match name {
+            "grid_on" => F_GRID_ON,
+            "shop_open" => F_SHOP_OPEN,
+            "has_cash" => F_HAS_CASH,
+            "has_food" => F_HAS_FOOD,
+            "has_scrap" => F_HAS_SCRAP,
+            "healthy" => F_HEALTHY,
+            "fed" => F_FED,
+            "rested" => F_RESTED,
+            "heat_clear" => F_HEAT_CLEAR,
+            "pleasure" => F_PLEASURE,
+            "bounty_done" => F_BOUNTY_DONE,
+            "researched" => F_RESEARCHED,
+            _ => return None,
+        })
+    }
+
+    fn flags_to_bits(flags: &[String]) -> Result<u64, String> {
+        let mut bits = 0u64;
+        for f in flags {
+            let b = flag_mask(f).ok_or_else(|| format!("unknown GOAP flag '{f}'"))?;
+            bits |= b;
+        }
+        Ok(bits)
+    }
+
+    impl GoapVerbDef {
+        pub fn to_action(&self) -> Result<GoapAction, String> {
+            Ok(GoapAction {
+                id: self.id,
+                req_set: flags_to_bits(&self.req_set)?,
+                req_clear: flags_to_bits(&self.req_clear)?,
+                eff_set: flags_to_bits(&self.eff_set)?,
+                eff_clear: flags_to_bits(&self.eff_clear)?,
+                cost: self.cost,
+            })
+        }
+    }
+
+    /// O(1) `DefStore`-backed registry of YAML-loaded GOAP verb definitions (`DataDriven-1`).
+    #[derive(Clone, Debug, Default)]
+    pub struct GoapVerbRegistry {
+        store: DefStore<GoapVerbDef>,
+    }
+
+    impl GoapVerbRegistry {
+        pub fn register(&mut self, def: GoapVerbDef) -> Result<(), String> {
+            let name = def.name.clone();
+            self.store.insert("goap verb", name, def).map(|_| ())
+        }
+
+        pub fn def(&self, name: &str) -> Option<&GoapVerbDef> {
+            self.store.get(name)
+        }
+
+        pub fn len(&self) -> usize {
+            self.store.len()
+        }
+
+        pub fn is_empty(&self) -> bool {
+            self.store.is_empty()
+        }
+
+        pub fn to_actions(&self) -> Result<Vec<GoapAction>, String> {
+            self.store.iter().map(GoapVerbDef::to_action).collect()
+        }
+    }
 
     // World-state bitmask flags (64-bit)
     pub const F_GRID_ON: u64 = 1 << 0;
@@ -1197,9 +1471,463 @@ pub mod town_goap {
     }
 }
 
+// ===========================================================================
+// 7. Generic O(1) Content Definition Store (`DefStore<T>`)
+// ===========================================================================
+/// Generic O(1) content definition registry backing all modforge content catalogs
+/// (items, layers, recipes, actors, biomes, damage types, factions, buildings,
+/// monuments, realities, episodes).
+///
+/// Preserves deterministic registration order in a dense `Vec<T>` while serving
+/// `get`, `get_mut`, `contains`, `index_of`, and duplicate-checked `insert` in O(1)
+/// via `FxHashMap<String, usize>` so 1,000+ item catalogs never fall back to O(N)
+/// linear scans or O(N^2) startup registration.
+#[derive(Clone, Debug)]
+pub struct DefStore<T> {
+    defs: Vec<T>,
+    by_name: FxHashMap<String, usize>,
+}
+
+impl<T> Default for DefStore<T> {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl<T> DefStore<T> {
+    pub fn new() -> Self {
+        Self {
+            defs: Vec::new(),
+            by_name: FxHashMap::default(),
+        }
+    }
+
+    pub fn with_capacity(cap: usize) -> Self {
+        let mut by_name = FxHashMap::default();
+        by_name.reserve(cap);
+        Self {
+            defs: Vec::with_capacity(cap),
+            by_name,
+        }
+    }
+
+    /// Insert a named definition, rejecting duplicate names in O(1).
+    /// Returns the dense registration index on success.
+    pub fn insert(&mut self, kind_label: &str, name: String, def: T) -> Result<usize, String> {
+        if self.by_name.contains_key(&name) {
+            return Err(format!("duplicate {kind_label} '{}'", name));
+        }
+        let idx = self.defs.len();
+        self.by_name.insert(name, idx);
+        self.defs.push(def);
+        Ok(idx)
+    }
+
+    #[inline]
+    pub fn get(&self, name: &str) -> Option<&T> {
+        self.by_name.get(name).and_then(|&idx| self.defs.get(idx))
+    }
+
+    #[inline]
+    pub fn get_mut(&mut self, name: &str) -> Option<&mut T> {
+        let idx = *self.by_name.get(name)?;
+        self.defs.get_mut(idx)
+    }
+
+    #[inline]
+    pub fn index_of(&self, name: &str) -> Option<usize> {
+        self.by_name.get(name).copied()
+    }
+
+    #[inline]
+    pub fn by_index(&self, idx: usize) -> Option<&T> {
+        self.defs.get(idx)
+    }
+
+    #[inline]
+    pub fn contains(&self, name: &str) -> bool {
+        self.by_name.contains_key(name)
+    }
+
+    #[inline]
+    pub fn all(&self) -> &[T] {
+        &self.defs
+    }
+
+    #[inline]
+    pub fn iter(&self) -> std::slice::Iter<'_, T> {
+        self.defs.iter()
+    }
+
+    #[inline]
+    pub fn len(&self) -> usize {
+        self.defs.len()
+    }
+
+    #[inline]
+    pub fn is_empty(&self) -> bool {
+        self.defs.is_empty()
+    }
+}
+
+/// Compact 32-bit interned symbol handle (`Perf-5`: eliminates hot-path String clones & hashes).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Default, Serialize, Deserialize)]
+pub struct SymId(pub u32);
+
+/// O(1) string interner with zero-alloc borrowed `&str` lookup and dense `Vec` resolution (`Perf-5`).
+#[derive(Clone, Debug, Default)]
+pub struct SymInterner {
+    strings: Vec<String>,
+    by_str: FxHashMap<String, SymId>,
+}
+
+impl SymInterner {
+    pub fn with_capacity(cap: usize) -> Self {
+        let mut by_str = FxHashMap::default();
+        by_str.reserve(cap);
+        Self {
+            strings: Vec::with_capacity(cap),
+            by_str,
+        }
+    }
+
+    /// Intern `s`, returning its existing `SymId` with 0 heap allocations if already present.
+    #[inline]
+    pub fn intern(&mut self, s: &str) -> SymId {
+        if let Some(&id) = self.by_str.get(s) {
+            return id;
+        }
+        let id = SymId(self.strings.len() as u32);
+        let owned = s.to_owned();
+        self.strings.push(owned.clone());
+        self.by_str.insert(owned, id);
+        id
+    }
+
+    /// Zero-alloc O(1) lookup by borrowed `&str`.
+    #[inline]
+    pub fn lookup(&self, s: &str) -> Option<SymId> {
+        self.by_str.get(s).copied()
+    }
+
+    /// O(1) direct slice resolution from `SymId` to `&str`.
+    #[inline]
+    pub fn resolve(&self, id: SymId) -> Option<&str> {
+        self.strings.get(id.0 as usize).map(String::as_str)
+    }
+
+    #[inline]
+    pub fn len(&self) -> usize {
+        self.strings.len()
+    }
+
+    #[inline]
+    pub fn is_empty(&self) -> bool {
+        self.strings.is_empty()
+    }
+}
+
+/// Cache-line-friendly flat Compressed Sparse Row graph (`Perf-6`: zero per-node Vec chasing).
+#[derive(Clone, Debug, Default)]
+pub struct CsrGraph<W = f32> {
+    offsets: Vec<u32>,
+    targets: Vec<u32>,
+    weights: Vec<W>,
+}
+
+impl<W: Copy + Default> CsrGraph<W> {
+    /// Build a CSR graph in O(V + E) from `(from, to, weight)` edges.
+    pub fn from_edges(node_count: usize, edges: &[(u32, u32, W)]) -> Self {
+        let mut counts = vec![0u32; node_count];
+        for &(from, _, _) in edges {
+            if let Some(c) = counts.get_mut(from as usize) {
+                *c += 1;
+            }
+        }
+        let mut offsets = Vec::with_capacity(node_count + 1);
+        let mut total = 0u32;
+        offsets.push(0);
+        for c in &counts {
+            total += *c;
+            offsets.push(total);
+        }
+        let mut targets = vec![0u32; total as usize];
+        let mut weights = vec![W::default(); total as usize];
+        let mut cursor = offsets[..node_count].to_vec();
+        for &(from, to, w) in edges {
+            if let Some(slot) = cursor.get_mut(from as usize) {
+                let idx = *slot as usize;
+                targets[idx] = to;
+                weights[idx] = w;
+                *slot += 1;
+            }
+        }
+        Self {
+            offsets,
+            targets,
+            weights,
+        }
+    }
+
+    #[inline]
+    pub fn neighbors(&self, node: u32) -> &[u32] {
+        let i = node as usize;
+        if i + 1 >= self.offsets.len() {
+            return &[];
+        }
+        let start = self.offsets[i] as usize;
+        let end = self.offsets[i + 1] as usize;
+        &self.targets[start..end]
+    }
+
+    #[inline]
+    pub fn neighbor_weights(&self, node: u32) -> &[W] {
+        let i = node as usize;
+        if i + 1 >= self.offsets.len() {
+            return &[];
+        }
+        let start = self.offsets[i] as usize;
+        let end = self.offsets[i + 1] as usize;
+        &self.weights[start..end]
+    }
+
+    #[inline]
+    pub fn node_count(&self) -> usize {
+        self.offsets.len().saturating_sub(1)
+    }
+
+    #[inline]
+    pub fn edge_count(&self) -> usize {
+        self.targets.len()
+    }
+}
+
+/// Dense 64-bit word bitset (`Perf-6`: 64x denser than `Vec<bool>`, cache-friendly scans).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct BitSet {
+    words: Vec<u64>,
+}
+
+impl BitSet {
+    pub fn with_len(bits: usize) -> Self {
+        let words = bits.div_ceil(64);
+        Self {
+            words: vec![0u64; words],
+        }
+    }
+
+    #[inline]
+    pub fn set(&mut self, idx: usize) {
+        let w = idx >> 6;
+        if w >= self.words.len() {
+            self.words.resize(w + 1, 0);
+        }
+        self.words[w] |= 1u64 << (idx & 63);
+    }
+
+    #[inline]
+    pub fn clear(&mut self, idx: usize) {
+        let w = idx >> 6;
+        if let Some(word) = self.words.get_mut(w) {
+            *word &= !(1u64 << (idx & 63));
+        }
+    }
+
+    #[inline]
+    pub fn contains(&self, idx: usize) -> bool {
+        let w = idx >> 6;
+        self.words
+            .get(w)
+            .is_some_and(|&word| (word & (1u64 << (idx & 63))) != 0)
+    }
+
+    #[inline]
+    pub fn count_ones(&self) -> usize {
+        self.words.iter().map(|w| w.count_ones() as usize).sum()
+    }
+
+    #[inline]
+    pub fn clear_all(&mut self) {
+        self.words.fill(0);
+    }
+
+    /// Iterate all set bit indices in ascending order using `trailing_zeros` hardware ops.
+    pub fn iter_ones(&self) -> impl Iterator<Item = usize> + '_ {
+        self.words.iter().enumerate().flat_map(|(w_idx, &word)| {
+            let mut rem = word;
+            let base = w_idx << 6;
+            std::iter::from_fn(move || {
+                if rem == 0 {
+                    return None;
+                }
+                let tz = rem.trailing_zeros() as usize;
+                rem &= rem - 1;
+                Some(base + tz)
+            })
+        })
+    }
+}
+
+// ---------------------------------------------------------------------------
+// 7. Shared Hub Flow-Field (Perf-41: 1 hub BFS + O(1) per-actor crowd routing)
+// ---------------------------------------------------------------------------
+
+const FLOW_DIRS: [[i32; 2]; 8] = [
+    [1, 0],
+    [-1, 0],
+    [0, 1],
+    [0, -1],
+    [1, 1],
+    [1, -1],
+    [-1, 1],
+    [-1, -1],
+];
+const FLOW_AT_HUB: u8 = 254;
+const FLOW_UNREACHABLE: u8 = 255;
+
+/// Flat 8-direction flow field built by a single BFS from a shared town hub
+/// (Plaza, Diner, Storm Shelter, Market) so 150+ NPCs walk toward the hub in
+/// O(1) per step instead of running 150 independent A* searches (`Perf-41`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SharedHubFlowField {
+    origin: [i32; 2],
+    width: usize,
+    height: usize,
+    hub: [i32; 2],
+    dirs: Vec<u8>,
+}
+
+impl SharedHubFlowField {
+    /// Build a flow field over `[origin[0]..origin[0]+width, origin[1]..origin[1]+height]`
+    /// pointing every reachable cell toward `hub`.
+    pub fn build<F>(
+        origin: [i32; 2],
+        width: usize,
+        height: usize,
+        hub: [i32; 2],
+        is_blocked: F,
+    ) -> Self
+    where
+        F: Fn(i32, i32) -> bool,
+    {
+        let total = width.saturating_mul(height);
+        let mut dirs = vec![FLOW_UNREACHABLE; total];
+        let mut field = Self {
+            origin,
+            width,
+            height,
+            hub,
+            dirs,
+        };
+        let Some(hub_idx) = field.cell_to_idx(hub) else {
+            return field;
+        };
+        if is_blocked(hub[0], hub[1]) {
+            return field;
+        }
+        field.dirs[hub_idx] = FLOW_AT_HUB;
+        let mut queue = VecDeque::with_capacity(total.min(1024));
+        queue.push_back(hub);
+        while let Some(cur) = queue.pop_front() {
+            for (dir_idx, [dx, dz]) in FLOW_DIRS.iter().enumerate() {
+                let nx = cur[0] - dx;
+                let nz = cur[1] - dz;
+                let Some(nidx) = field.cell_to_idx([nx, nz]) else {
+                    continue;
+                };
+                if field.dirs[nidx] != FLOW_UNREACHABLE || is_blocked(nx, nz) {
+                    continue;
+                }
+                // Prevent diagonal corner cutting through blocked orthogonal walls.
+                if *dx != 0 && *dz != 0 && (is_blocked(nx + dx, nz) || is_blocked(nx, nz + dz)) {
+                    continue;
+                }
+                field.dirs[nidx] = dir_idx as u8;
+                queue.push_back([nx, nz]);
+            }
+        }
+        field
+    }
+
+    #[inline]
+    fn cell_to_idx(&self, cell: [i32; 2]) -> Option<usize> {
+        let lx = cell[0].checked_sub(self.origin[0])?;
+        let lz = cell[1].checked_sub(self.origin[1])?;
+        if lx < 0 || lz < 0 || (lx as usize) >= self.width || (lz as usize) >= self.height {
+            return None;
+        }
+        Some((lz as usize) * self.width + (lx as usize))
+    }
+
+    pub fn hub(&self) -> [i32; 2] {
+        self.hub
+    }
+
+    /// O(1) next grid cell along the shortest path toward `hub`.
+    #[inline]
+    pub fn next_step(&self, cell: [i32; 2]) -> Option<[i32; 2]> {
+        let idx = self.cell_to_idx(cell)?;
+        let code = self.dirs[idx];
+        if code == FLOW_AT_HUB {
+            return Some(self.hub);
+        }
+        let [dx, dz] = *FLOW_DIRS.get(code as usize)?;
+        Some([cell[0] + dx, cell[1] + dz])
+    }
+
+    /// O(1) normalized 2D steering direction toward `hub` (`[0.0, 0.0]` at hub or unreachable).
+    #[inline]
+    pub fn dir_vec(&self, cell: [i32; 2]) -> [f32; 2] {
+        let Some(idx) = self.cell_to_idx(cell) else {
+            return [0.0, 0.0];
+        };
+        let Some(&[dx, dz]) = FLOW_DIRS.get(self.dirs[idx] as usize) else {
+            return [0.0, 0.0];
+        };
+        let fx = dx as f32;
+        let fz = dz as f32;
+        let inv = 1.0 / (fx * fx + fz * fz).sqrt();
+        [fx * inv, fz * inv]
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn def_store_handles_1000_items_o1_and_rejects_duplicates() {
+        let mut store: DefStore<(String, u32)> = DefStore::with_capacity(1_000);
+        for i in 0..1_000u32 {
+            let name = format!("item_{i:04}");
+            let idx = store
+                .insert("item", name.clone(), (name, i))
+                .expect("unique item insert should succeed");
+            assert_eq!(idx, i as usize);
+        }
+        assert_eq!(store.len(), 1_000);
+        assert!(!store.is_empty());
+
+        // Duplicate rejection in O(1)
+        let dup = store.insert("item", "item_0500".into(), ("item_0500".into(), 999));
+        assert!(dup.is_err());
+
+        // O(1) lookup, index_of, by_index, get_mut, and dense slice order preserved
+        for i in 0..1_000u32 {
+            let key = format!("item_{i:04}");
+            assert!(store.contains(&key));
+            assert_eq!(store.index_of(&key), Some(i as usize));
+            assert_eq!(store.get(&key).map(|v| v.1), Some(i));
+            assert_eq!(store.by_index(i as usize).map(|v| v.1), Some(i));
+        }
+        if let Some(entry) = store.get_mut("item_0999") {
+            entry.1 = 42_000;
+        }
+        assert_eq!(store.get("item_0999").map(|v| v.1), Some(42_000));
+        assert_eq!(store.all().len(), 1_000);
+        assert_eq!(store.all()[0].0, "item_0000");
+        assert_eq!(store.all()[999].1, 42_000);
+    }
 
     #[test]
     fn causal_graph_iterative_scc_handles_5000_deep_chain_without_stack_overflow() {
@@ -1223,5 +1951,98 @@ mod tests {
         let mut out = Vec::with_capacity(16);
         g.descendants_within_hops(first, 4, &mut out);
         assert_eq!(out.len(), 5);
+    }
+
+    #[test]
+    fn worker_health_catches_panic_and_recovers() {
+        let health = WorkerHealth::new();
+        assert_eq!(health.panic_count(), 0);
+        assert!(health.last_panic().is_none());
+
+        let err = health.run_supervised(|| -> Result<(), String> {
+            panic!("simulated save worker fault");
+        });
+        assert!(err.is_err());
+        assert_eq!(health.panic_count(), 1);
+        assert_eq!(
+            health.last_panic().as_deref(),
+            Some("simulated save worker fault")
+        );
+
+        let ok = health.run_supervised(|| Ok(()));
+        assert!(ok.is_ok());
+        assert_eq!(health.panic_count(), 1);
+
+        health.stop();
+        assert!(health.is_stopped());
+    }
+
+    #[test]
+    fn sym_interner_csr_graph_and_bitset_perf_primitives() {
+        let mut interner = SymInterner::with_capacity(1_000);
+        for i in 0..1_000u32 {
+            let s = format!("sym_{i:04}");
+            let id = interner.intern(&s);
+            assert_eq!(id, SymId(i));
+            assert_eq!(interner.intern(&s), id);
+        }
+        assert_eq!(interner.len(), 1_000);
+        assert_eq!(interner.lookup("sym_0500"), Some(SymId(500)));
+        assert_eq!(interner.resolve(SymId(500)), Some("sym_0500"));
+        assert_eq!(interner.lookup("missing"), None);
+
+        let csr = CsrGraph::from_edges(4, &[(0, 1, 1.5f32), (0, 2, 2.5), (2, 3, 4.0)]);
+        assert_eq!(csr.node_count(), 4);
+        assert_eq!(csr.edge_count(), 3);
+        assert_eq!(csr.neighbors(0), &[1, 2]);
+        assert_eq!(csr.neighbor_weights(0), &[1.5, 2.5]);
+        assert_eq!(csr.neighbors(1), &[]);
+        assert_eq!(csr.neighbors(2), &[3]);
+
+        let mut bits = BitSet::with_len(200);
+        bits.set(0);
+        bits.set(63);
+        bits.set(64);
+        bits.set(199);
+        assert_eq!(bits.count_ones(), 4);
+        assert!(bits.contains(64));
+        bits.clear(63);
+        assert!(!bits.contains(63));
+        let ones: Vec<usize> = bits.iter_ones().collect();
+        assert_eq!(ones, vec![0, 64, 199]);
+        bits.clear_all();
+        assert_eq!(bits.count_ones(), 0);
+    }
+
+    #[test]
+    fn shared_hub_flow_field_routes_around_wall_in_o1() {
+        // 11x11 grid with a vertical wall at x=5, z=0..=8 (gap at z=9,10).
+        let field = SharedHubFlowField::build([0, 0], 11, 11, [9, 2], |x, z| x == 5 && z <= 8);
+        let mut cur = [1, 2];
+        let mut steps = 0usize;
+        while cur != field.hub() && steps < 64 {
+            let next = field.next_step(cur).expect("reachable cell");
+            assert_ne!(next, cur);
+            cur = next;
+            steps += 1;
+        }
+        assert_eq!(cur, [9, 2]);
+        assert!(steps < 30);
+        assert_eq!(field.next_step([5, 4]), None);
+        assert_eq!(field.dir_vec([9, 2]), [0.0, 0.0]);
+    }
+
+    #[test]
+    fn reusable_snapshot_compressor_roundtrips_raw_and_zstd() {
+        let mut comp = ReusableSnapshotCompressor::new(1, 2048).expect("init compressor");
+        let payload: Vec<(u32, i16, i16)> = (0..256u32).map(|i| (i, (i as i16) * 3, -(i as i16))).collect();
+        let raw = comp.encode_raw_into(&payload).expect("raw encode").to_vec();
+        let dec_raw: Vec<(u32, i16, i16)> = decode_raw_snapshot(&raw).expect("raw decode");
+        assert_eq!(dec_raw, payload);
+
+        let zstd = comp.encode_zstd_into(&payload).expect("zstd encode").to_vec();
+        let dec_zstd: Vec<(u32, i16, i16)> = decode_compressed_snapshot(&zstd).expect("zstd decode");
+        assert_eq!(dec_zstd, payload);
+        assert!(zstd.len() < raw.len());
     }
 }

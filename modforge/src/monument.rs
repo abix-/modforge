@@ -151,12 +151,12 @@ impl BuildingTypeDef {
 /// content at startup and looks types up by name.
 #[derive(Default)]
 pub struct BuildingRegistry {
-    defs: Vec<BuildingTypeDef>,
+    store: crate::ram_index::DefStore<BuildingTypeDef>,
 }
 
 impl BuildingRegistry {
     pub fn register(&mut self, def: BuildingTypeDef) -> Result<(), String> {
-        if self.defs.iter().any(|d| d.name == def.name) {
+        if self.store.contains(&def.name) {
             return Err(format!("building type '{}' registered twice", def.name));
         }
         if def.palette.is_empty() {
@@ -168,24 +168,24 @@ impl BuildingRegistry {
                 def.name
             ));
         }
-        self.defs.push(def);
-        Ok(())
+        let name = def.name.clone();
+        self.store.insert("building type", name, def).map(|_| ())
     }
 
     pub fn def(&self, name: &str) -> Option<&BuildingTypeDef> {
-        self.defs.iter().find(|d| d.name == name)
+        self.store.get(name)
     }
 
     pub fn names(&self) -> impl Iterator<Item = &str> {
-        self.defs.iter().map(|d| d.name.as_str())
+        self.store.iter().map(|d| d.name.as_str())
     }
 
     pub fn len(&self) -> usize {
-        self.defs.len()
+        self.store.len()
     }
 
     pub fn is_empty(&self) -> bool {
-        self.defs.is_empty()
+        self.store.is_empty()
     }
 }
 
@@ -801,7 +801,7 @@ pub struct MonumentTypeDef {
 /// names exists in the building registry.
 #[derive(Default)]
 pub struct MonumentRegistry {
-    defs: Vec<MonumentTypeDef>,
+    store: crate::ram_index::DefStore<MonumentTypeDef>,
     name_first: Vec<String>,
     name_second: Vec<String>,
 }
@@ -812,7 +812,7 @@ impl MonumentRegistry {
         def: MonumentTypeDef,
         buildings: &BuildingRegistry,
     ) -> Result<(), String> {
-        if self.defs.iter().any(|d| d.name == def.name) {
+        if self.store.contains(&def.name) {
             return Err(format!("monument type '{}' registered twice", def.name));
         }
         if def.slots.is_empty() && def.props.is_empty() {
@@ -837,8 +837,8 @@ impl MonumentRegistry {
                 }
             }
         }
-        self.defs.push(def);
-        Ok(())
+        let name = def.name.clone();
+        self.store.insert("monument type", name, def).map(|_| ())
     }
 
     /// The two word pools a rolled name joins ("Ash" + "fall").
@@ -848,19 +848,19 @@ impl MonumentRegistry {
     }
 
     pub fn def(&self, name: &str) -> Option<&MonumentTypeDef> {
-        self.defs.iter().find(|d| d.name == name)
+        self.store.get(name)
     }
 
     pub fn names(&self) -> impl Iterator<Item = &str> {
-        self.defs.iter().map(|d| d.name.as_str())
+        self.store.iter().map(|d| d.name.as_str())
     }
 
     pub fn len(&self) -> usize {
-        self.defs.len()
+        self.store.len()
     }
 
     pub fn is_empty(&self) -> bool {
-        self.defs.is_empty()
+        self.store.is_empty()
     }
 
     /// A rolled monument name: two joined words and the type's

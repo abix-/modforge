@@ -551,7 +551,10 @@ combo runs the modifier presses through the SAME backend.",
                 for k in &keys {
                     match backend {
                         Backend::L1 => l1::key_down(*k)?,
-                        Backend::L2 => l2::key_down(hwnd_for_l2.unwrap(), *k)?,
+                        Backend::L2 => {
+                            let hwnd = hwnd_for_l2.ok_or_else(|| "missing L2 hwnd".to_string())?;
+                            l2::key_down(hwnd, *k)?
+                        }
                         Backend::L3 => l3_or_fallback(
                             "combo.key.down",
                             |s| s.key(*k, true),
@@ -567,7 +570,10 @@ combo runs the modifier presses through the SAME backend.",
                 for k in keys.iter().rev() {
                     let _ = match backend {
                         Backend::L1 => l1::key_up(*k),
-                        Backend::L2 => l2::key_up(hwnd_for_l2.unwrap(), *k),
+                        Backend::L2 => match hwnd_for_l2 {
+                            Some(hwnd) => l2::key_up(hwnd, *k),
+                            None => Ok(()),
+                        },
                         Backend::L3 => {
                             l3_or_fallback("combo.key.up", |s| s.key(*k, false), || l1::key_up(*k))
                         }

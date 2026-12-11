@@ -236,6 +236,43 @@ impl SurvivalStats {
         needs
     }
 
+    /// Read one need value on the canonical `0.0..=FULL` scale.
+    pub fn get(&self, need: Need) -> f32 {
+        match need {
+            Need::Hunger => self.hunger,
+            Need::Thirst => self.thirst,
+            Need::Rest => self.rest,
+            Need::Safety => self.safety,
+        }
+    }
+
+    /// Read one need as a normalized fraction in `0.0..=1.0`.
+    pub fn fraction(&self, need: Need) -> f32 {
+        (self.get(need) / FULL).clamp(0.0, 1.0)
+    }
+
+    /// Set one need on the canonical `0.0..=FULL` scale, clamped.
+    pub fn set_need(&mut self, need: Need, value: f32) {
+        let clamped = value.clamp(0.0, FULL);
+        match need {
+            Need::Hunger => self.hunger = clamped,
+            Need::Thirst => self.thirst = clamped,
+            Need::Rest => self.rest = clamped,
+            Need::Safety => self.safety = clamped,
+        }
+    }
+
+    /// Add `delta` (in `0.0..=FULL` units) to one need, clamped to `0.0..=FULL`.
+    pub fn add_need(&mut self, need: Need, delta: f32) {
+        let next = self.get(need) + delta;
+        self.set_need(need, next);
+    }
+
+    /// Restore one need by a normalized fraction (`0.0..=1.0` of `FULL`), clamped.
+    pub fn restore_fraction(&mut self, need: Need, frac: f32) {
+        self.add_need(need, frac * FULL);
+    }
+
     /// The lowest need and its value; the brain's first question.
     pub fn worst_need(&self) -> (Need, f32) {
         self.needs_worst_first()[0]
@@ -523,5 +560,18 @@ mod tests {
             Err(SurvivalError::NotFood("scrap".to_string()))
         );
         assert_eq!(stats, SurvivalStats::default());
+    }
+
+    #[test]
+    fn canonical_need_helpers_keep_full_scale_and_fraction_consistent() {
+        let mut stats = SurvivalStats::default();
+        stats.set_need(Need::Thirst, 40.0);
+        assert!((stats.fraction(Need::Thirst) - 0.40).abs() < 1e-5);
+        stats.restore_fraction(Need::Thirst, 0.35);
+        assert!((stats.thirst - 75.0).abs() < 1e-5);
+        stats.add_need(Need::Thirst, 50.0);
+        assert_eq!(stats.thirst, FULL);
+        stats.add_need(Need::Rest, -150.0);
+        assert_eq!(stats.rest, 0.0);
     }
 }

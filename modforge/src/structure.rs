@@ -1107,11 +1107,11 @@ fn room_tiles(room: &RoomDef) -> (i32, i32, i32, i32) {
 /// its own bottom, whose slabs are its landings, `parts_of`); the
 /// doorways at this level's floor; the furniture standing on it.
 pub fn tile_plan_at(def: &StructureDef, level: f32) -> Vec<TileRun> {
-    use std::collections::HashMap;
+    use rustc_hash::FxHashMap;
     // Each tile keeps what landed on it with the highest rank. A doorway,
     // with a door or a plain gap, ranks over the wall it is cut through:
     // a gap written as floor must never be walled over again.
-    type Tiles = HashMap<(i32, i32), (TileKind, Rgb, u8)>;
+    type Tiles = FxHashMap<(i32, i32), (TileKind, Rgb, u8)>;
     fn put(tiles: &mut Tiles, x: i32, z: i32, kind: TileKind, color: Rgb, rank: u8) {
         let keep = tiles.get(&(x, z)).is_some_and(|(_, _, r)| *r > rank);
         if !keep {
@@ -1126,7 +1126,7 @@ pub fn tile_plan_at(def: &StructureDef, level: f32) -> Vec<TileRun> {
                 .get(t)
                 .is_some_and(|(k, _, _)| matches!(k, TileKind::Floor | TileKind::Door))
         };
-        let mut seen = std::collections::HashSet::new();
+        let mut seen = rustc_hash::FxHashSet::default();
         let mut todo: Vec<(i32, i32)> = doorways
             .iter()
             .map(|(t, _)| *t)
@@ -1149,7 +1149,7 @@ pub fn tile_plan_at(def: &StructureDef, level: f32) -> Vec<TileRun> {
             .filter(|(t, (k, _, _))| *k == TileKind::Floor && !seen.contains(*t))
             .count()
     }
-    let mut tiles: Tiles = HashMap::new();
+    let mut tiles: Tiles = FxHashMap::default();
     const DOORWAY: u8 = 3;
     // Every doorway tile and the way through it (across its wall).
     let mut doorways: Vec<((i32, i32), (i32, i32))> = Vec::new();
@@ -1222,7 +1222,7 @@ pub fn tile_plan_at(def: &StructureDef, level: f32) -> Vec<TileRun> {
     // where another room's wall stands right behind it (the two rooms'
     // walls on two rows once rounded to tiles), the doorway goes through
     // that wall too; both rooms authored it.
-    let mut keep_clear = std::collections::HashSet::new();
+    let mut keep_clear = rustc_hash::FxHashSet::default();
     for (t, (dx, dz)) in &doorways {
         keep_clear.insert(*t);
         for s in [-1, 1] {
@@ -2596,7 +2596,7 @@ mod tests {
         let door = runs.iter().find(|r| r.kind == TileKind::Door).unwrap();
         assert_eq!(door.row, -5, "in the north wall");
         // Every run on whole tiles, and no two runs on one tile.
-        let mut seen = std::collections::HashSet::new();
+        let mut seen = rustc_hash::FxHashSet::default();
         for r in &runs {
             for x in r.from..r.to {
                 assert!(seen.insert((x, r.row)), "tile ({x}, {}) twice", r.row);

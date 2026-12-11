@@ -15,9 +15,9 @@
 //! asks for ways; the search is modforge's one A* (`path::grid_path`).
 
 use std::cell::RefCell;
-use std::collections::{HashMap, HashSet};
 
 use glam::Vec2;
+use rustc_hash::{FxHashMap, FxHashSet};
 
 use crate::path::{Cell, search};
 
@@ -78,11 +78,11 @@ fn chunk_of(c: Cell) -> ChunkKey {
 /// Every solid, where it touches, and the chunks painted so far.
 #[derive(Default)]
 pub struct WalkMap {
-    solids: HashMap<u64, Vec<Rect>>,
-    by_chunk: HashMap<ChunkKey, HashSet<u64>>,
-    painted: HashMap<ChunkKey, Painted>,
+    solids: FxHashMap<u64, Vec<Rect>>,
+    by_chunk: FxHashMap<ChunkKey, FxHashSet<u64>>,
+    painted: FxHashMap<ChunkKey, Painted>,
     /// Each chunk's doorways and the ways between them.
-    ways: HashMap<ChunkKey, ChunkWays>,
+    ways: FxHashMap<ChunkKey, ChunkWays>,
     /// How many tiles the last `find_way` flooded: what it cost.
     pub last_searched: usize,
     /// Why the last `find_way` found no way, and how many doorways it
@@ -137,8 +137,8 @@ impl WalkMap {
     }
 
     fn paint(
-        solids: &HashMap<u64, Vec<Rect>>,
-        by_chunk: &HashMap<ChunkKey, HashSet<u64>>,
+        solids: &FxHashMap<u64, Vec<Rect>>,
+        by_chunk: &FxHashMap<ChunkKey, FxHashSet<u64>>,
         chunk: ChunkKey,
     ) -> Painted {
         let mut bits: Painted = [0; (CHUNK * CHUNK / 64) as usize];
@@ -418,7 +418,7 @@ impl WalkMap {
             key,
             ChunkWays {
                 doors: doors.clone(),
-                from_door: HashMap::new(),
+                from_door: FxHashMap::default(),
             },
         );
         doors
@@ -473,9 +473,9 @@ impl WalkMap {
     fn shut_in<T>(
         &mut self,
         from: impl Iterator<Item = Cell>,
-        other: &HashMap<Cell, T>,
+        other: &FxHashMap<Cell, T>,
     ) -> Option<usize> {
-        let mut seen: HashSet<Cell> = from.collect();
+        let mut seen: FxHashSet<Cell> = from.collect();
         let mut todo: Vec<Cell> = seen.iter().copied().collect();
         while let Some(door) = todo.pop() {
             if other.contains_key(&door) || seen.len() > SHUT_IN {
@@ -520,13 +520,13 @@ impl WalkMap {
             return Some(points(tiles));
         }
         // Out of the start's chunk by its doorways, into the goal's by its.
-        let start_doors: HashMap<Cell, (f32, Vec<Cell>)> = self
+        let start_doors: FxHashMap<Cell, (f32, Vec<Cell>)> = self
             .doors_of(chunk_of(start))
             .into_iter()
             .filter_map(|d| from_start.way_to(d).map(|w| (d, w)))
             .collect();
         let from_goal = self.flood(goal, Some(goal));
-        let goal_doors: HashMap<Cell, (f32, Vec<Cell>)> = self
+        let goal_doors: FxHashMap<Cell, (f32, Vec<Cell>)> = self
             .doors_of(chunk_of(goal))
             .into_iter()
             .filter_map(|d| {
@@ -697,7 +697,7 @@ pub struct ChunkPicture {
 /// One chunk's doorways and the ways between them, worked out as needed.
 struct ChunkWays {
     doors: Vec<Cell>,
-    from_door: HashMap<Cell, Vec<(Cell, f32, Vec<Cell>)>>,
+    from_door: FxHashMap<Cell, Vec<(Cell, f32, Vec<Cell>)>>,
 }
 
 #[cfg(test)]
