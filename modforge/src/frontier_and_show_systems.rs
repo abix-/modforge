@@ -2536,3 +2536,919 @@ mod tests {
     }
 }
 }
+
+/// Generic YAML-driven world lifecycle frameworks (`First-Hour 1` through `First-Hour 6`):
+/// facility/shelter deficits, diegetic anomaly clues, conserved systemic tension,
+/// shelter-tier capability ladders, compositional hazard foreshadowing, and
+/// world-shift aftermath diffs. Zero episode hardcodes; full player and NPC parity.
+pub mod world_lifecycle {
+use std::collections::{BTreeMap, BTreeSet};
+
+use serde::{Deserialize, Serialize};
+
+/// Category of conserved physical deficit on any home, bunker, or facility (`First-Hour 1`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum DeficitKind {
+    Parts,
+    Power,
+    Seal,
+}
+
+/// Conserved simulation paths that can satisfy a facility deficit (`First-Hour 1`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ResolutionPath {
+    Buy,
+    Craft,
+    Trade,
+    Scavenge,
+    Theft,
+}
+
+/// Declarative YAML definition for one physical facility or shelter deficit (`First-Hour 1`).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct FacilityDeficitDef {
+    pub id: String,
+    pub facility: String,
+    pub label: String,
+    pub kind: DeficitKind,
+    pub required_item: String,
+    pub required_qty: u32,
+    #[serde(default)]
+    pub watts_restored: f32,
+    #[serde(default)]
+    pub seal_restored: f32,
+    #[serde(default)]
+    pub comfort_bonus: f32,
+    #[serde(default)]
+    pub allowed_paths: Vec<ResolutionPath>,
+}
+
+/// Live runtime state of a facility deficit.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct FacilityDeficitState {
+    pub def: FacilityDeficitDef,
+    pub resolved: bool,
+    pub resolved_by: Option<u64>,
+    pub resolved_via: Option<ResolutionPath>,
+}
+
+/// Immediate physical payoff returned when a deficit is resolved.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct DeficitResolution {
+    pub id: String,
+    pub facility: String,
+    pub label: String,
+    pub watts_restored: f32,
+    pub seal_restored: f32,
+    pub comfort_bonus: f32,
+}
+
+/// Generic registry of active and resolved facility deficits across all homes, bunkers, and facilities.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct FacilityDeficitBoard {
+    pub entries: BTreeMap<String, FacilityDeficitState>,
+}
+
+impl FacilityDeficitBoard {
+    pub fn from_defs(defs: &[FacilityDeficitDef]) -> Self {
+        let mut entries = BTreeMap::new();
+        for def in defs {
+            entries.insert(
+                def.id.clone(),
+                FacilityDeficitState {
+                    def: def.clone(),
+                    resolved: false,
+                    resolved_by: None,
+                    resolved_via: None,
+                },
+            );
+        }
+        Self { entries }
+    }
+
+    pub fn resolve_deficit(
+        &mut self,
+        id: &str,
+        actor_id: u64,
+        path: ResolutionPath,
+        supplied_item: &str,
+        supplied_qty: u32,
+    ) -> Result<DeficitResolution, String> {
+        let Some(state) = self.entries.get_mut(id) else {
+            return Err(format!("unknown facility deficit '{id}'"));
+        };
+        if state.resolved {
+            return Err(format!("facility deficit '{id}' is already resolved"));
+        }
+        if !state.def.allowed_paths.is_empty() && !state.def.allowed_paths.contains(&path) {
+            return Err(format!("path {path:?} is not allowed for deficit '{id}'"));
+        }
+        if !supplied_item.eq_ignore_ascii_case(&state.def.required_item) {
+            return Err(format!(
+                "deficit '{id}' requires '{}', got '{supplied_item}'",
+                state.def.required_item
+            ));
+        }
+        if supplied_qty < state.def.required_qty {
+            return Err(format!(
+                "deficit '{id}' requires {}x {}, got {}",
+                state.def.required_qty, state.def.required_item, supplied_qty
+            ));
+        }
+        state.resolved = true;
+        state.resolved_by = Some(actor_id);
+        state.resolved_via = Some(path);
+        Ok(DeficitResolution {
+            id: state.def.id.clone(),
+            facility: state.def.facility.clone(),
+            label: state.def.label.clone(),
+            watts_restored: state.def.watts_restored,
+            seal_restored: state.def.seal_restored,
+            comfort_bonus: state.def.comfort_bonus,
+        })
+    }
+
+    pub fn active_for(&self, facility: &str) -> Vec<&FacilityDeficitState> {
+        self.entries
+            .values()
+            .filter(|e| !e.resolved && e.def.facility == facility)
+            .collect()
+    }
+
+    pub fn is_resolved(&self, id: &str) -> bool {
+        self.entries.get(id).is_some_and(|e| e.resolved)
+    }
+
+    /// Sum of `(watts_restored, seal_restored, comfort_bonus)` across all resolved deficits for `facility`.
+    pub fn restored_bonuses_for(&self, facility: &str) -> (f32, f32, f32) {
+        self.entries
+            .values()
+            .filter(|e| e.resolved && e.def.facility == facility)
+            .fold((0.0, 0.0, 0.0), |(w, s, c), e| {
+                (w + e.def.watts_restored, s + e.def.seal_restored, c + e.def.comfort_bonus)
+            })
+    }
+}
+
+/// Physical diegetic channel through which an anomaly crumb surfaces (`First-Hour 2`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum CrumbChannel {
+    RadioStaticBleed,
+    GridMeterAnomaly,
+    SerializedWorldDrop,
+    NpcSlipUp,
+}
+
+/// Declarative YAML anomaly or curiosity clue definition (`First-Hour 2`).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct AnomalyCrumbDef {
+    pub id: String,
+    pub channel: CrumbChannel,
+    #[serde(default)]
+    pub min_shift: u32,
+    #[serde(default)]
+    pub max_shift: Option<u32>,
+    #[serde(default)]
+    pub min_hour: Option<f32>,
+    #[serde(default)]
+    pub max_hour: Option<f32>,
+    pub location_tag: String,
+    pub title: String,
+    pub diegetic_text: String,
+    pub knowledge_topic: String,
+    #[serde(default = "default_true")]
+    pub spoiler_free: bool,
+}
+
+fn default_true() -> bool {
+    true
+}
+
+/// Outcome returned the first time an actor discovers a given anomaly crumb.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct DiscoveryResult {
+    pub id: String,
+    pub title: String,
+    pub diegetic_text: String,
+    pub knowledge_topic: String,
+    pub memory_entry: String,
+}
+
+/// Generic board tracking YAML-defined anomaly crumbs and per-actor discoveries (`First-Hour 2`).
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct DiscoveryClueBoard {
+    pub defs: Vec<AnomalyCrumbDef>,
+    pub discovered: BTreeMap<u64, BTreeSet<String>>,
+}
+
+impl DiscoveryClueBoard {
+    pub fn from_defs(defs: &[AnomalyCrumbDef]) -> Self {
+        Self {
+            defs: defs.to_vec(),
+            discovered: BTreeMap::new(),
+        }
+    }
+
+    pub fn eligible_crumbs(
+        &self,
+        shift: u32,
+        hour: f32,
+        channel: Option<CrumbChannel>,
+    ) -> Vec<&AnomalyCrumbDef> {
+        self.defs
+            .iter()
+            .filter(|d| {
+                shift >= d.min_shift
+                    && d.max_shift.is_none_or(|m| shift <= m)
+                    && d.min_hour.is_none_or(|h| hour >= h)
+                    && d.max_hour.is_none_or(|h| hour <= h)
+                    && channel.is_none_or(|c| d.channel == c)
+            })
+            .collect()
+    }
+
+    /// Record discovery of `id` for `actor_id`, writing `knowledge_topic` into `KnowledgeLedger`.
+    pub fn discover(
+        &mut self,
+        id: &str,
+        actor_id: u64,
+        faction: &str,
+        knowledge: &mut crate::gen_world::KnowledgeLedger,
+    ) -> Option<DiscoveryResult> {
+        let def = self.defs.iter().find(|d| d.id == id)?.clone();
+        let entry = self.discovered.entry(actor_id).or_default();
+        if !entry.insert(def.id.clone()) {
+            return None;
+        }
+        knowledge.discover_society(faction, &def.knowledge_topic);
+        let memory_entry = format!("noticed {}: {}", def.title, def.diegetic_text);
+        Some(DiscoveryResult {
+            id: def.id,
+            title: def.title,
+            diegetic_text: def.diegetic_text,
+            knowledge_topic: def.knowledge_topic,
+            memory_entry,
+        })
+    }
+
+    /// Record discovery of `id` for `actor_id` without requiring mutable `KnowledgeLedger` access.
+    pub fn discover_actor_only(&mut self, id: &str, actor_id: u64) -> Option<DiscoveryResult> {
+        let def = self.defs.iter().find(|d| d.id == id)?.clone();
+        let entry = self.discovered.entry(actor_id).or_default();
+        if !entry.insert(def.id.clone()) {
+            return None;
+        }
+        let memory_entry = format!("noticed {}: {}", def.title, def.diegetic_text);
+        Some(DiscoveryResult {
+            id: def.id,
+            title: def.title,
+            diegetic_text: def.diegetic_text,
+            knowledge_topic: def.knowledge_topic,
+            memory_entry,
+        })
+    }
+
+    pub fn discovered_count_for(&self, actor_id: u64) -> usize {
+        self.discovered.get(&actor_id).map_or(0, BTreeSet::len)
+    }
+}
+
+/// YAML-driven equilibrium and tension tuning parameters (`First-Hour 3`).
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct SystemicTensionConfig {
+    pub shop_buffer_target_ratio: f32,
+    pub restock_shortage_threshold: f32,
+    pub peak_hour_start: f32,
+    pub peak_hour_end: f32,
+    pub peak_grid_load_mult: f32,
+    pub appliance_heat_rate_c_per_min: f32,
+    pub overheat_temp_c: f32,
+    pub brownout_voltage_floor: f32,
+    pub scarcity_price_mult: f32,
+    pub theft_desperation_threshold: f32,
+    pub witness_alert_radius_m: f32,
+}
+
+impl Default for SystemicTensionConfig {
+    fn default() -> Self {
+        Self {
+            shop_buffer_target_ratio: 0.35,
+            restock_shortage_threshold: 0.20,
+            peak_hour_start: 17.0,
+            peak_hour_end: 21.0,
+            peak_grid_load_mult: 1.45,
+            appliance_heat_rate_c_per_min: 1.8,
+            overheat_temp_c: 42.0,
+            brownout_voltage_floor: 0.78,
+            scarcity_price_mult: 1.40,
+            theft_desperation_threshold: 0.72,
+            witness_alert_radius_m: 18.0,
+        }
+    }
+}
+
+/// Conserved live world inputs for `evaluate_systemic_tension` (`First-Hour 3`).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct SystemicTensionInputs {
+    pub hour: f32,
+    pub grid_supply_watts: f32,
+    pub grid_demand_watts: f32,
+    pub room_temp_c: f32,
+    pub shop_stock_ratio: f32,
+    pub actor_hunger: f32,
+    pub actor_cash: i64,
+}
+
+/// Non-scripted emergent systemic pressure snapshot (`First-Hour 3`).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct SystemicTensionSnapshot {
+    pub effective_grid_demand_watts: f32,
+    pub voltage_ratio: f32,
+    pub brownout_active: bool,
+    pub overheat_risk: bool,
+    pub market_shortage_active: bool,
+    pub dynamic_price_mult: f32,
+    pub npc_desperation_score: f32,
+    pub theft_urge_triggered: bool,
+}
+
+/// Pure, zero-allocation evaluation of conserved grid, heat, market, and actor tension (`First-Hour 3`).
+pub fn evaluate_systemic_tension(
+    cfg: &SystemicTensionConfig,
+    inp: &SystemicTensionInputs,
+) -> SystemicTensionSnapshot {
+    let in_peak = inp.hour >= cfg.peak_hour_start && inp.hour <= cfg.peak_hour_end;
+    let load_mult = if in_peak { cfg.peak_grid_load_mult.max(1.0) } else { 1.0 };
+    let effective_grid_demand_watts = inp.grid_demand_watts.max(0.0) * load_mult;
+    let voltage_ratio = if effective_grid_demand_watts <= 1.0 {
+        1.0
+    } else {
+        (inp.grid_supply_watts.max(0.0) / effective_grid_demand_watts).clamp(0.0, 1.2)
+    };
+    let brownout_active = voltage_ratio < cfg.brownout_voltage_floor;
+    let overheat_risk = inp.room_temp_c >= cfg.overheat_temp_c;
+    let stock = inp.shop_stock_ratio.clamp(0.0, 1.0);
+    let market_shortage_active = stock <= cfg.restock_shortage_threshold;
+    let scarcity_t = if cfg.shop_buffer_target_ratio > 0.0 {
+        ((cfg.shop_buffer_target_ratio - stock) / cfg.shop_buffer_target_ratio).clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
+    let dynamic_price_mult = 1.0 + scarcity_t * (cfg.scarcity_price_mult - 1.0).max(0.0);
+    let cash_pressure = if inp.actor_cash <= 10 {
+        1.0
+    } else if inp.actor_cash >= 100 {
+        0.0
+    } else {
+        1.0 - ((inp.actor_cash - 10) as f32 / 90.0)
+    };
+    let hunger_pressure = (1.0 - inp.actor_hunger.clamp(0.0, 1.0)).clamp(0.0, 1.0);
+    let npc_desperation_score = (hunger_pressure * 0.65 + cash_pressure * 0.35).clamp(0.0, 1.0);
+    let theft_urge_triggered = npc_desperation_score >= cfg.theft_desperation_threshold;
+    SystemicTensionSnapshot {
+        effective_grid_demand_watts,
+        voltage_ratio,
+        brownout_active,
+        overheat_risk,
+        market_shortage_active,
+        dynamic_price_mult,
+        npc_desperation_score,
+        theft_urge_triggered,
+    }
+}
+
+/// One tier on the generic shelter readiness ladder (`First-Hour 4`).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ShelterTierDef {
+    pub id: String,
+    pub rank: u32,
+    pub label: String,
+    #[serde(default)]
+    pub min_watts: f32,
+    #[serde(default)]
+    pub min_seal: f32,
+    #[serde(default)]
+    pub min_comfort: f32,
+    #[serde(default = "default_one")]
+    pub rested_bonus_mult: f32,
+}
+
+fn default_one() -> f32 {
+    1.0
+}
+
+/// One optional pinned capability milestone on the progression ladder (`First-Hour 4`).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct CapabilityStepDef {
+    pub id: String,
+    pub label: String,
+    pub required_capability: String,
+    pub suggested_recipe: String,
+    #[serde(default)]
+    pub tier_hint: u32,
+}
+
+/// Derived shelter readiness & capability progress report (`First-Hour 4`).
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct ShelterReadinessReport {
+    pub tier_id: String,
+    pub tier_rank: u32,
+    pub tier_label: String,
+    pub rested_bonus_mult: f32,
+    pub next_tier_label: Option<String>,
+    pub next_step_id: Option<String>,
+    pub next_step_label: Option<String>,
+    pub suggested_recipe: Option<String>,
+    pub completed_steps: usize,
+    pub total_steps: usize,
+}
+
+/// Generic shelter tier and capability ladder scaling from Day-1 basement to endgame citadels (`First-Hour 4`).
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct CapabilityLadder {
+    pub tiers: Vec<ShelterTierDef>,
+    pub steps: Vec<CapabilityStepDef>,
+}
+
+impl CapabilityLadder {
+    pub fn evaluate(
+        &self,
+        watts_supplied: f32,
+        seal_integrity: f32,
+        comfort_score: f32,
+        owned_capabilities: &[&str],
+    ) -> ShelterReadinessReport {
+        let mut sorted_tiers: Vec<&ShelterTierDef> = self.tiers.iter().collect();
+        sorted_tiers.sort_by_key(|t| t.rank);
+
+        let mut active: Option<&ShelterTierDef> = None;
+        let mut next_tier: Option<&ShelterTierDef> = None;
+        for t in &sorted_tiers {
+            if watts_supplied >= t.min_watts
+                && seal_integrity >= t.min_seal
+                && comfort_score >= t.min_comfort
+            {
+                active = Some(*t);
+            } else if next_tier.is_none() {
+                next_tier = Some(*t);
+            }
+        }
+        let chosen = active.or_else(|| sorted_tiers.first().copied());
+        let (tier_id, tier_rank, tier_label, rested_bonus_mult) = match chosen {
+            Some(t) => (t.id.clone(), t.rank, t.label.clone(), t.rested_bonus_mult),
+            None => ("unrated".to_string(), 0, "Unrated Shelter".to_string(), 1.0),
+        };
+
+        let mut completed_steps = 0usize;
+        let mut next_step: Option<&CapabilityStepDef> = None;
+        for step in &self.steps {
+            let has = owned_capabilities
+                .iter()
+                .any(|c| c.eq_ignore_ascii_case(&step.required_capability));
+            if has {
+                completed_steps += 1;
+            } else if next_step.is_none() {
+                next_step = Some(step);
+            }
+        }
+
+        ShelterReadinessReport {
+            tier_id,
+            tier_rank,
+            tier_label,
+            rested_bonus_mult,
+            next_tier_label: next_tier.map(|t| t.label.clone()),
+            next_step_id: next_step.map(|s| s.id.clone()),
+            next_step_label: next_step.map(|s| s.label.clone()),
+            suggested_recipe: next_step.map(|s| s.suggested_recipe.clone()),
+            completed_steps,
+            total_steps: self.steps.len(),
+        }
+    }
+}
+
+/// Hazard family driven by compositional foreshadowing curves (`First-Hour 5`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum HazardKind {
+    #[default]
+    Storm,
+    Drought,
+    Raid,
+    Emp,
+    Chaos,
+}
+
+/// Per-hazard YAML escalation curve parameters (`First-Hour 5`).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct HazardForeshadowRule {
+    pub kind: HazardKind,
+    pub barometer_drop_hpa: f32,
+    pub sky_amber_peak: f32,
+    pub sky_darkness_peak: f32,
+    pub wind_gain_peak: f32,
+    pub radio_override_progress: f32,
+    pub npc_prep_progress: f32,
+}
+
+/// Root YAML config for compositional hazard foreshadowing (`First-Hour 5`).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct HazardForeshadowConfig {
+    pub barometer_base_hpa: f32,
+    pub rules: Vec<HazardForeshadowRule>,
+}
+
+impl Default for HazardForeshadowConfig {
+    fn default() -> Self {
+        Self {
+            barometer_base_hpa: 1013.25,
+            rules: vec![HazardForeshadowRule {
+                kind: HazardKind::Storm,
+                barometer_drop_hpa: 48.0,
+                sky_amber_peak: 0.85,
+                sky_darkness_peak: 0.70,
+                wind_gain_peak: 1.0,
+                radio_override_progress: 0.55,
+                npc_prep_progress: 0.35,
+            }],
+        }
+    }
+}
+
+/// Live evaluated foreshadowing outputs driving sky, wind acoustics, radio, and NPC shelter urges (`First-Hour 5`).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct ForeshadowState {
+    pub active: bool,
+    pub kind: HazardKind,
+    pub progress: f32,
+    pub barometer_hpa: f32,
+    pub sky_amber_blend: f32,
+    pub sky_darkness: f32,
+    pub wind_acoustic_gain: f32,
+    pub radio_override_active: bool,
+    pub radio_storm_pressure: f32,
+    pub shelter_prep_urgency: f32,
+}
+
+/// Pure, zero-allocation evaluation of compositional hazard foreshadowing curves (`First-Hour 5`).
+pub fn evaluate_foreshadow(
+    cfg: &HazardForeshadowConfig,
+    kind: HazardKind,
+    eta_secs: f32,
+    warning_window_secs: f32,
+    severity: f32,
+) -> ForeshadowState {
+    let sev = severity.clamp(0.25, 2.0);
+    if warning_window_secs <= 0.0 || eta_secs > warning_window_secs {
+        return ForeshadowState {
+            active: false,
+            kind,
+            progress: 0.0,
+            barometer_hpa: cfg.barometer_base_hpa,
+            sky_amber_blend: 0.0,
+            sky_darkness: 0.0,
+            wind_acoustic_gain: 0.0,
+            radio_override_active: false,
+            radio_storm_pressure: 0.0,
+            shelter_prep_urgency: 0.0,
+        };
+    }
+    let raw_p = (1.0 - (eta_secs.max(0.0) / warning_window_secs)).clamp(0.0, 1.0);
+    let smooth_p = raw_p * raw_p * (3.0 - 2.0 * raw_p);
+    let rule = cfg
+        .rules
+        .iter()
+        .find(|r| r.kind == kind)
+        .or_else(|| cfg.rules.first());
+    let (drop_hpa, amber_pk, dark_pk, wind_pk, radio_thr, prep_thr) = match rule {
+        Some(r) => (
+            r.barometer_drop_hpa,
+            r.sky_amber_peak,
+            r.sky_darkness_peak,
+            r.wind_gain_peak,
+            r.radio_override_progress,
+            r.npc_prep_progress,
+        ),
+        None => (45.0, 0.8, 0.65, 1.0, 0.55, 0.35),
+    };
+    let barometer_hpa = cfg.barometer_base_hpa - drop_hpa * smooth_p * sev.min(1.5);
+    let sky_amber_blend = (amber_pk * smooth_p * sev).clamp(0.0, 1.0);
+    let sky_darkness = (dark_pk * smooth_p * sev).clamp(0.0, 1.0);
+    let wind_acoustic_gain = (wind_pk * smooth_p * sev).clamp(0.0, 1.0);
+    let radio_override_active = raw_p >= radio_thr;
+    let radio_storm_pressure = (smooth_p * sev).clamp(0.0, 1.0);
+    let shelter_prep_urgency = if raw_p >= prep_thr {
+        ((raw_p - prep_thr) / (1.0 - prep_thr).max(0.05) * sev).clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
+    ForeshadowState {
+        active: true,
+        kind,
+        progress: raw_p,
+        barometer_hpa,
+        sky_amber_blend,
+        sky_darkness,
+        wind_acoustic_gain,
+        radio_override_active,
+        radio_storm_pressure,
+        shelter_prep_urgency,
+    }
+}
+
+/// YAML config for generic world-shift aftermath diffing & beat hooks (`First-Hour 6`).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct WorldShiftAftermathConfig {
+    pub mourning_weight: f32,
+    pub scavenge_weight: f32,
+    pub rebuild_weight: f32,
+    pub demo_cta_min_shift: u32,
+    pub demo_cta_require_outside_inspect: bool,
+    pub headline_blackout: String,
+    pub headline_crater: String,
+    pub headline_calm_rebuild: String,
+}
+
+impl Default for WorldShiftAftermathConfig {
+    fn default() -> Self {
+        Self {
+            mourning_weight: 0.20,
+            scavenge_weight: 0.25,
+            rebuild_weight: 0.15,
+            demo_cta_min_shift: 1,
+            demo_cta_require_outside_inspect: true,
+            headline_blackout: "Emergency frequency: municipal grid offline after surface shift.".to_string(),
+            headline_crater: "Survey alert: fresh scorched craters and salvage reported topside.".to_string(),
+            headline_calm_rebuild: "All-clear sounded: citizens emerging to assess surface damage.".to_string(),
+        }
+    }
+}
+
+/// Snapshot of real world state captured before or after any storm shift (`First-Hour 6`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ShiftSnapshot {
+    pub shift_num: u32,
+    pub living_actors: usize,
+    pub intact_windows: usize,
+    pub grid_powered: bool,
+    pub active_craters: usize,
+}
+
+/// Computed real before/after shift diff driving mourning, scavenging, rebuilding, and broadcasts (`First-Hour 6`).
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct AftermathReport {
+    pub shift_num: u32,
+    pub permadeath_losses: usize,
+    pub damaged_windows: usize,
+    pub grid_blackout_occurred: bool,
+    pub new_craters: usize,
+    pub mourning_urge: f32,
+    pub scavenge_urge: f32,
+    pub rebuild_urge: f32,
+    pub broadcast_headline: String,
+}
+
+/// Generic post-shift aftermath engine (`First-Hour 6`).
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct WorldShiftAftermath {
+    pub config: WorldShiftAftermathConfig,
+    pub last_report: Option<AftermathReport>,
+    pub inspected_outside: bool,
+    pub inspected_feature: Option<String>,
+}
+
+impl WorldShiftAftermath {
+    pub fn new(config: WorldShiftAftermathConfig) -> Self {
+        Self {
+            config,
+            last_report: None,
+            inspected_outside: false,
+            inspected_feature: None,
+        }
+    }
+
+    pub fn record_shift_diff(&mut self, before: ShiftSnapshot, after: ShiftSnapshot) -> &AftermathReport {
+        let permadeath_losses = before.living_actors.saturating_sub(after.living_actors);
+        let damaged_windows = before.intact_windows.saturating_sub(after.intact_windows);
+        let grid_blackout_occurred = before.grid_powered && !after.grid_powered;
+        let new_craters = after.active_craters.saturating_sub(before.active_craters);
+
+        let mourning_urge = ((permadeath_losses as f32) * self.config.mourning_weight).clamp(0.0, 1.0);
+        let scavenge_urge = ((new_craters as f32 + usize::from(grid_blackout_occurred) as f32)
+            * self.config.scavenge_weight)
+            .clamp(0.0, 1.0);
+        let rebuild_urge = ((damaged_windows as f32 + usize::from(grid_blackout_occurred) as f32)
+            * self.config.rebuild_weight)
+            .clamp(0.0, 1.0);
+
+        let broadcast_headline = if grid_blackout_occurred {
+            self.config.headline_blackout.clone()
+        } else if new_craters > 0 {
+            self.config.headline_crater.clone()
+        } else {
+            self.config.headline_calm_rebuild.clone()
+        };
+
+        self.inspected_outside = false;
+        self.inspected_feature = None;
+        self.last_report.insert(AftermathReport {
+            shift_num: after.shift_num,
+            permadeath_losses,
+            damaged_windows,
+            grid_blackout_occurred,
+            new_craters,
+            mourning_urge,
+            scavenge_urge,
+            rebuild_urge,
+            broadcast_headline,
+        })
+    }
+
+    pub fn mark_outside_inspection(&mut self, feature: impl Into<String>) {
+        self.inspected_outside = true;
+        self.inspected_feature = Some(feature.into());
+    }
+
+    /// Thin demo beat hook: triggers only after the configured shift and (when required)
+    /// once the player walks outside into the aftermath and inspects a crater, outage, or clue.
+    pub fn should_trigger_demo_cta(&self, shifts: u32) -> bool {
+        if shifts < self.config.demo_cta_min_shift {
+            return false;
+        }
+        if self.config.demo_cta_require_outside_inspect {
+            self.inspected_outside && self.inspected_feature.is_some()
+        } else {
+            true
+        }
+    }
+}
+
+/// Aggregate YAML schema for `content/world_lifecycle.yaml` (`First-Hour 1` through `First-Hour 6`).
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct WorldLifecycleConfig {
+    #[serde(default)]
+    pub facility_deficits: Vec<FacilityDeficitDef>,
+    #[serde(default)]
+    pub anomaly_crumbs: Vec<AnomalyCrumbDef>,
+    #[serde(default)]
+    pub systemic_tension: SystemicTensionConfig,
+    #[serde(default)]
+    pub shelter_tiers: Vec<ShelterTierDef>,
+    #[serde(default)]
+    pub capability_steps: Vec<CapabilityStepDef>,
+    #[serde(default)]
+    pub hazard_foreshadow: HazardForeshadowConfig,
+    #[serde(default)]
+    pub shift_aftermath: WorldShiftAftermathConfig,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn first_hour_1_facility_deficit_supports_four_plus_paths_and_restores_bonuses() {
+        let def = FacilityDeficitDef {
+            id: "basement_breaker_purifier".into(),
+            facility: "home_basement".into(),
+            label: "Tripped Basement Breaker & Air Purifier".into(),
+            kind: DeficitKind::Power,
+            required_item: "scrap".into(),
+            required_qty: 2,
+            watts_restored: 600.0,
+            seal_restored: 0.35,
+            comfort_bonus: 15.0,
+            allowed_paths: vec![
+                ResolutionPath::Buy,
+                ResolutionPath::Craft,
+                ResolutionPath::Trade,
+                ResolutionPath::Scavenge,
+                ResolutionPath::Theft,
+            ],
+        };
+        assert!(def.allowed_paths.len() >= 4);
+        let mut board = FacilityDeficitBoard::from_defs(&[def]);
+        assert_eq!(board.active_for("home_basement").len(), 1);
+        assert!(board.resolve_deficit("basement_breaker_purifier", 1, ResolutionPath::Craft, "wood", 2).is_err());
+        assert!(board.resolve_deficit("basement_breaker_purifier", 1, ResolutionPath::Craft, "scrap", 1).is_err());
+        let res = board
+            .resolve_deficit("basement_breaker_purifier", 2, ResolutionPath::Trade, "scrap", 2)
+            .expect("NPC or player can resolve");
+        assert_eq!(res.watts_restored, 600.0);
+        assert!(board.is_resolved("basement_breaker_purifier"));
+        assert_eq!(board.restored_bonuses_for("home_basement"), (600.0, 0.35, 15.0));
+    }
+
+    #[test]
+    fn first_hour_2_anomaly_crumbs_write_into_knowledge_ledger_once_per_actor() {
+        let crumbs = vec![AnomalyCrumbDef {
+            id: "radio_941_bleed".into(),
+            channel: CrumbChannel::RadioStaticBleed,
+            min_shift: 0,
+            max_shift: Some(1),
+            min_hour: Some(6.0),
+            max_hour: Some(12.0),
+            location_tag: "home_kitchen".into(),
+            title: "94.1 FM Time-Code Bleed".into(),
+            diegetic_text: "A clean three-tone pulse interrupts the morning jazz for half a second.".into(),
+            knowledge_topic: "anomaly_radio_timecode".into(),
+            spoiler_free: true,
+        }];
+        let mut board = DiscoveryClueBoard::from_defs(&crumbs);
+        assert_eq!(board.eligible_crumbs(0, 8.5, Some(CrumbChannel::RadioStaticBleed)).len(), 1);
+        let mut ledger = crate::gen_world::KnowledgeLedger::default();
+        let first = board.discover("radio_941_bleed", 1, "player", &mut ledger);
+        assert!(first.is_some());
+        assert!(ledger.knows_society("player", "anomaly_radio_timecode"));
+        assert!(board.discover("radio_941_bleed", 1, "player", &mut ledger).is_none());
+        assert_eq!(board.discovered_count_for(1), 1);
+    }
+
+    #[test]
+    fn first_hour_3_systemic_tension_triggers_brownout_shortage_and_desperation() {
+        let cfg = SystemicTensionConfig::default();
+        let snap = evaluate_systemic_tension(
+            &cfg,
+            &SystemicTensionInputs {
+                hour: 19.0,
+                grid_supply_watts: 1000.0,
+                grid_demand_watts: 1200.0,
+                room_temp_c: 45.0,
+                shop_stock_ratio: 0.10,
+                actor_hunger: 0.15,
+                actor_cash: 5,
+            },
+        );
+        assert!(snap.brownout_active);
+        assert!(snap.overheat_risk);
+        assert!(snap.market_shortage_active);
+        assert!(snap.dynamic_price_mult > 1.2);
+        assert!(snap.theft_urge_triggered);
+    }
+
+    #[test]
+    fn first_hour_4_5_6_ladder_foreshadow_and_aftermath_demo_hook() {
+        let ladder = CapabilityLadder {
+            tiers: vec![
+                ShelterTierDef {
+                    id: "t0".into(),
+                    rank: 0,
+                    label: "Cold Cellar".into(),
+                    min_watts: 0.0,
+                    min_seal: 0.0,
+                    min_comfort: 0.0,
+                    rested_bonus_mult: 1.0,
+                },
+                ShelterTierDef {
+                    id: "t1".into(),
+                    rank: 1,
+                    label: "Powered Shelter".into(),
+                    min_watts: 500.0,
+                    min_seal: 0.5,
+                    min_comfort: 10.0,
+                    rested_bonus_mult: 1.15,
+                },
+            ],
+            steps: vec![
+                CapabilityStepDef {
+                    id: "tool".into(),
+                    label: "Acquire a Tool or Bike".into(),
+                    required_capability: "tool".into(),
+                    suggested_recipe: "wrench".into(),
+                    tier_hint: 0,
+                },
+                CapabilityStepDef {
+                    id: "power".into(),
+                    label: "Restore Shelter Power".into(),
+                    required_capability: "powered_shelter".into(),
+                    suggested_recipe: "breaker box".into(),
+                    tier_hint: 1,
+                },
+            ],
+        };
+        let rep = ladder.evaluate(600.0, 0.7, 18.0, &["tool"]);
+        assert_eq!(rep.tier_rank, 1);
+        assert_eq!(rep.completed_steps, 1);
+        assert_eq!(rep.next_step_id.as_deref(), Some("power"));
+
+        let f_cfg = HazardForeshadowConfig::default();
+        let fs = evaluate_foreshadow(&f_cfg, HazardKind::Storm, 120.0, 600.0, 1.0);
+        assert!(fs.active);
+        assert!(fs.radio_override_active);
+        assert!(fs.barometer_hpa < 990.0);
+        assert!(fs.shelter_prep_urgency > 0.5);
+
+        let mut aftermath = WorldShiftAftermath::new(WorldShiftAftermathConfig::default());
+        let diff = aftermath.record_shift_diff(
+            ShiftSnapshot { shift_num: 0, living_actors: 90, intact_windows: 24, grid_powered: true, active_craters: 0 },
+            ShiftSnapshot { shift_num: 1, living_actors: 82, intact_windows: 19, grid_powered: false, active_craters: 2 },
+        );
+        assert_eq!(diff.permadeath_losses, 8);
+        assert_eq!(diff.damaged_windows, 5);
+        assert!(diff.grid_blackout_occurred);
+        assert_eq!(diff.new_craters, 2);
+        assert!(!aftermath.should_trigger_demo_cta(1));
+        aftermath.mark_outside_inspection("crater_plaza");
+        assert!(aftermath.should_trigger_demo_cta(1));
+    }
+}
+}
