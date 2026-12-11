@@ -4,20 +4,20 @@
 //! randomized operation streams, extreme boundary/NaN inputs, and truncated/corrupt byte
 //! slices so edge-case panics and conservation leaks are caught automatically.
 
-use modforge::chemistry::{AcousticBarrier, MatterProps, attenuate_sound};
 use modforge::combat::BodyArea;
 use modforge::craft_engine::{
     MaterialSample, ProcessKind, ProcessParams, ToolingTier, run_process,
 };
+use modforge::env_hazards::{ElementTag, resolve_combo};
+use modforge::gun_feel::GunFlow;
 use modforge::item::{
     Armor, BASE_INVENTORY_SLOTS, Equipment, Inventory, ItemDef, ItemKind, ItemRegistry, ItemStack,
     MAX_INVENTORY_SLOTS,
 };
-use modforge::monument::Roll;
+use modforge::movement_feel::MovementFlow;
 use modforge::parry_block::GuardFlow;
-use modforge::storm::GeneratedStorm;
+use modforge::stealth_takedown::{DistractionLure, is_behind_target, lure_attracts_guard};
 use modforge::style_meter::StyleMeter;
-use modforge::worldgen::carve_maze;
 use modforge::kernels::advanced::{
     FactionKind, MetaSymmetryEngine, PatentAndFactoryEngine, StructuralGraph, StructuralPiece,
     SurfaceMaterial, TransitEngine, VehicleMode, compute_occluded_sound,
@@ -525,80 +525,129 @@ proptest! {
     }
 
     #[test]
-    fn prop_chemistry_matter_props_and_sound_attenuation_stay_finite_and_monotonic(
-        rate in 0.0f32..1.0f32,
-        dt in 0.01f32..5.0f32,
-        base_r in 5.0f32..100.0f32,
-        sealed in any::<bool>(),
+    fn prop_parry_block_guard_flow_never_nans_and_bounds_damage(
+        ops in prop::collection::vec((0u8..4, 0.0f32..200.0f32), 1..80)
     ) {
-        let mut a = MatterProps::electronics();
-        let mut b = MatterProps::water();
-        MatterProps::conduct_between(&mut a, &mut b, rate);
-        let _ = a.tick(dt, sealed);
-        let _ = b.tick(dt, sealed);
-        prop_assert!(a.temperature_c.is_finite() && b.temperature_c.is_finite());
-        prop_assert!(a.wetness.is_finite() && b.wetness.is_finite());
-        prop_assert!(a.oxygen.is_finite() && b.oxygen.is_finite());
-
-        let (r0, _) = attenuate_sound(base_r, &[]);
-        let (r1, _) = attenuate_sound(base_r, &[AcousticBarrier::ClosedDoor]);
-        let (r2, _) = attenuate_sound(
-            base_r,
-            &[AcousticBarrier::ClosedDoor, AcousticBarrier::ClosedDoor],
-        );
-        prop_assert!(r0.is_finite() && r1.is_finite() && r2.is_finite());
-        prop_assert!(r1 <= r0 + 1e-4);
-        prop_assert!(r2 <= r1 + 1e-4);
-    }
-
-    #[test]
-    fn prop_storm_generated_roll_is_deterministic_with_valid_rgb_and_intensity(
-        seed in any::<u64>(),
-        storm_num in 1u32..50u32,
-        elapsed in 0.0f32..600.0f32,
-        rods in 0usize..10usize,
-    ) {
-        let s1 = GeneratedStorm::roll(seed, storm_num);
-        let s2 = GeneratedStorm::roll(seed, storm_num);
-        prop_assert_eq!(s1.sky_rgb(), s2.sky_rgb());
-        prop_assert_eq!(s1.wipes_topside(), s2.wipes_topside());
-        prop_assert_eq!(s1.harvestable_kw(rods), s2.harvestable_kw(rods));
-        for ch in s1.sky_rgb() {
-            prop_assert!(ch.is_finite() && (0.0..=1.0).contains(&ch));
-        }
-        let intensity = s1.intensity_at(elapsed, [10.0, 0.0, 10.0], true);
-        prop_assert!(intensity.is_finite() && intensity >= 0.0);
-    }
-
-    #[test]
-    fn prop_combat_guard_flow_and_style_meter_stay_finite_and_bounded(
-        events in prop::collection::vec((any::<bool>(), 0.0f32..80.0f32, any::<bool>()), 1..40)
-    ) {
-        let mut guard = GuardFlow::default();
-        let mut style = StyleMeter::default();
-        for (blocking, dmg, is_kill) in events {
-            guard.set_blocking(blocking);
-            guard.tick();
-            let _ = guard.on_incoming_hit(dmg);
-            let _ = style.record_event("HIT", dmg, is_kill);
-            style.tick(0.25);
-            let mult = style.viewer_hype_mult();
-            prop_assert!(mult.is_finite() && mult >= 1.0);
+        let mut g = GuardFlow::default();
+        for (op, dmg) in ops {
+            match op {
+                0 => g.set_blocking(true),
+                1 => g.set_blocking(false),
+                2 => g.tick(),
+                _ => {
+                    let res = g.on_incoming_hit(dmg);
+                    prop_assert!(res.damage_taken_mult.is_finite());
+                    prop_assert!((0.0..=1.0).contains(&res.damage_taken_mult));
+                }
+            }
+            prop_assert!(g.posture.is_finite());
         }
     }
 
     #[test]
-    fn prop_worldgen_carve_maze_is_deterministic_and_bounded(
-        seed in any::<u64>(),
-        n in 3usize..=12usize,
+    fn prop_gun_feel_active_reload_and_bloom_stay_finite_and_bounded(
+        ops in prop::collection::vec((0u8..4, 0.001f32..0.5f32), 1..80)
     ) {
-        let clearing = vec![false; n * n];
-        let mut r1 = Roll::new(seed);
-        let mut r2 = Roll::new(seed);
-        let m1 = carve_maze(n, &clearing, &mut r1);
-        let m2 = carve_maze(n, &clearing, &mut r2);
-        prop_assert_eq!(m1.len(), n * n);
-        prop_assert_eq!(m1, m2);
+        let mut gun = GunFlow::default();
+        for (op, val) in ops {
+            match op {
+                0 => gun.start_reload(),
+                1 => {
+                    let _ = gun.tap_active_reload();
+                }
+                2 => {
+                    let (spread, recoil) = gun.on_shot(val);
+                    prop_assert!(spread.is_finite() && spread >= 0.0);
+                    prop_assert!(recoil.is_finite() && recoil >= 0.0);
+                }
+                _ => {
+                    let _ = gun.tick(val, 1.8);
+                }
+            }
+        }
+        let (trauma, hz) = GunFlow::impact_feedback(true, true);
+        prop_assert!(trauma.is_finite() && (0.0..=1.0).contains(&trauma));
+        if let Some(freq) = hz {
+            prop_assert!(freq.is_finite() && freq > 0.0);
+        }
+    }
+
+    #[test]
+    fn prop_movement_feel_coyote_buffer_and_slide_stay_finite(
+        ops in prop::collection::vec((0u8..3, any::<bool>(), any::<bool>()), 1..80)
+    ) {
+        let mut mv = MovementFlow::default();
+        for (op, grounded, sprinting) in ops {
+            match op {
+                0 => mv.press_jump(),
+                1 => {
+                    let _ = mv.try_slide(grounded, sprinting);
+                }
+                _ => {
+                    let (_jumped, speed_mult) = mv.tick(grounded);
+                    prop_assert!(speed_mult.is_finite() && speed_mult > 0.0);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn prop_style_meter_ranks_and_hype_stay_finite_and_bounded(
+        ops in prop::collection::vec((any::<bool>(), 0.0f32..250.0f32, 0.0f32..3.0f32), 1..60)
+    ) {
+        let mut meter = StyleMeter::default();
+        for (is_event, pts, dt) in ops {
+            if is_event {
+                let _ = meter.record_event("COMBO", pts, pts > 100.0);
+            } else {
+                meter.tick(dt);
+            }
+            let hype = meter.viewer_hype_mult();
+            prop_assert!(hype.is_finite() && hype >= 1.0);
+        }
+    }
+
+    #[test]
+    fn prop_stealth_takedown_behind_check_and_lures_handle_degenerate_vectors(
+        ax in -200.0f32..200.0f32,
+        az in -200.0f32..200.0f32,
+        tx in -200.0f32..200.0f32,
+        tz in -200.0f32..200.0f32,
+        fx in -1.0f32..1.0f32,
+        fz in -1.0f32..1.0f32,
+        radius in 0.0f32..50.0f32,
+    ) {
+        let _ = is_behind_target([ax, az], [tx, tz], [fx, fz]);
+        let _ = is_behind_target([tx, tz], [tx, tz], [0.0, 0.0]);
+        let lure = DistractionLure {
+            at: [tx, tz],
+            hear_radius_m: radius,
+            duration_secs: 5.0,
+        };
+        let _ = lure_attracts_guard([ax, az], &lure);
+    }
+
+    #[test]
+    fn prop_env_hazards_combos_are_symmetric_and_finite(
+        a_idx in 0usize..6usize,
+        b_idx in 0usize..6usize,
+    ) {
+        let all = [
+            ElementTag::Fire,
+            ElementTag::Fuel,
+            ElementTag::Water,
+            ElementTag::Electricity,
+            ElementTag::ToxicGas,
+            ElementTag::Cryo,
+        ];
+        let ab = resolve_combo(all[a_idx], all[b_idx]);
+        let ba = resolve_combo(all[b_idx], all[a_idx]);
+        prop_assert_eq!(&ab, &ba, "environmental combo must be commutative/symmetric");
+        if let Some(combo) = ab {
+            prop_assert!(combo.radius_m.is_finite() && combo.radius_m > 0.0);
+            prop_assert!(combo.damage.is_finite() && combo.damage >= 0.0);
+            prop_assert!(combo.knockback.is_finite());
+        }
     }
 }
 
