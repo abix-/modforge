@@ -13,6 +13,7 @@
 //! - `petgraph::DiGraph`: 2.3x–3.5x faster build & 6-hop traversal on sparse 25k-node causal DAGs.
 //! - `bincode 2` (varint) + `zstd(1)` + `BackgroundSaver`: compact non-blocking snapshots.
 
+use std::cell::RefCell;
 use std::cmp::Reverse;
 use std::collections::{BinaryHeap, HashMap, VecDeque};
 use std::fs;
@@ -22,7 +23,6 @@ use std::sync::mpsc::{self, Sender};
 use std::thread::{self, JoinHandle};
 
 use foldhash::fast::RandomState as FoldRandomState;
-use petgraph::algo::tarjan_scc;
 use petgraph::graph::{DiGraph, NodeIndex};
 use rustc_hash::FxHashMap;
 use serde::Serialize;
@@ -763,7 +763,8 @@ impl<E> CausalGraph<E> {
     }
 
     /// Breadth-first traversal of all descendants reachable within `max_hops` edges of `start`
-    /// (including `start` itself).
+    /// (including `start` itself). Reuses a thread-local generation-stamped scratch buffer
+    /// so repeated calls perform 0 heap allocations after warmup.
     pub fn descendants_within_hops(
         &self,
         start: EventNode,
@@ -775,26 +776,112 @@ impl<E> CausalGraph<E> {
         if start.index() >= n {
             return;
         }
-        let mut visited = vec![false; n];
-        let mut queue: VecDeque<(EventNode, u8)> = VecDeque::with_capacity(32);
-        visited[start.index()] = true;
-        queue.push_back((start, 0));
-        while let Some((u, depth)) = queue.pop_front() {
-            out.push(u);
-            if depth < max_hops {
-                for nb in self.graph.neighbors(u) {
-                    if !visited[nb.index()] {
-                        visited[nb.index()] = true;
-                        queue.push_back((nb, depth + 1));
+        struct BfsScratch {
+            visited_gen: Vec<u32>,
+            epoch: u32,
+            queue: VecDeque<(EventNode, u8)>,
+        }
+        thread_local! {
+            static SCRATCH: RefCell<BfsScratch> = RefCell::new(BfsScratch {
+                visited_gen: Vec::new(),
+                epoch: 0,
+                queue: VecDeque::with_capacity(64),
+            });
+        }
+        SCRATCH.with(|cell| {
+            let mut s = cell.borrow_mut();
+            if s.visited_gen.len() < n {
+                s.visited_gen.resize(n, 0);
+            }
+            s.epoch = s.epoch.wrapping_add(1);
+            if s.epoch == 0 {
+                s.visited_gen.fill(0);
+                s.epoch = 1;
+            }
+            let stamp = s.epoch;
+            s.queue.clear();
+            s.visited_gen[start.index()] = stamp;
+            s.queue.push_back((start, 0));
+            while let Some((u, depth)) = s.queue.pop_front() {
+                out.push(u);
+                if depth < max_hops {
+                    for nb in self.graph.neighbors(u) {
+                        let idx = nb.index();
+                        if s.visited_gen[idx] != stamp {
+                            s.visited_gen[idx] = stamp;
+                            s.queue.push_back((nb, depth + 1));
+                        }
+                    }
+                }
+            }
+        });
+    }
+
+    /// Strongly connected components (cycle detection / feedback loops) via iterative
+    /// Tarjan's algorithm (constant call-stack depth, safe on 5,000+ node chains).
+    pub fn strongly_connected_components(&self) -> Vec<Vec<EventNode>> {
+        let n = self.graph.node_count();
+        if n == 0 {
+            return Vec::new();
+        }
+        let mut index_counter: u32 = 0;
+        let mut indices = vec![u32::MAX; n];
+        let mut lowlink = vec![0u32; n];
+        let mut on_stack = vec![false; n];
+        let mut tarjan_stack: Vec<usize> = Vec::with_capacity(n.min(256));
+        let mut sccs: Vec<Vec<EventNode>> = Vec::new();
+
+        // Explicit call stack: (node_index, neighbor_iterator)
+        let mut work: Vec<(usize, petgraph::graph::Neighbors<'_, f32>)> = Vec::with_capacity(64);
+
+        for start in 0..n {
+            if indices[start] != u32::MAX {
+                continue;
+            }
+            indices[start] = index_counter;
+            lowlink[start] = index_counter;
+            index_counter += 1;
+            tarjan_stack.push(start);
+            on_stack[start] = true;
+            work.push((start, self.graph.neighbors(NodeIndex::new(start))));
+
+            while let Some((v, iter)) = work.last_mut() {
+                let v = *v;
+                if let Some(w_node) = iter.next() {
+                    let w = w_node.index();
+                    if indices[w] == u32::MAX {
+                        indices[w] = index_counter;
+                        lowlink[w] = index_counter;
+                        index_counter += 1;
+                        tarjan_stack.push(w);
+                        on_stack[w] = true;
+                        work.push((w, self.graph.neighbors(w_node)));
+                    } else if on_stack[w] && indices[w] < lowlink[v] {
+                        lowlink[v] = indices[w];
+                    }
+                } else {
+                    if lowlink[v] == indices[v] {
+                        let mut comp = Vec::new();
+                        while let Some(w) = tarjan_stack.pop() {
+                            on_stack[w] = false;
+                            comp.push(NodeIndex::new(w));
+                            if w == v {
+                                break;
+                            }
+                        }
+                        sccs.push(comp);
+                    }
+                    work.pop();
+                    if let Some((parent, _)) = work.last() {
+                        let p = *parent;
+                        if lowlink[v] < lowlink[p] {
+                            lowlink[p] = lowlink[v];
+                        }
                     }
                 }
             }
         }
-    }
-
-    /// Strongly connected components (cycle detection / feedback loops) via Tarjan's algorithm.
-    pub fn strongly_connected_components(&self) -> Vec<Vec<EventNode>> {
-        tarjan_scc(&self.graph)
+        sccs
     }
 }
 
@@ -1107,5 +1194,34 @@ pub mod town_goap {
                 cost: 5,
             },
         ]
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn causal_graph_iterative_scc_handles_5000_deep_chain_without_stack_overflow() {
+        let mut g: CausalGraph<u32> = CausalGraph::with_capacity(5_005, 5_005);
+        let mut prev = g.add_event(0);
+        let first = prev;
+        for i in 1..5_000u32 {
+            let cur = g.add_event(i);
+            g.link(prev, cur, 1.0);
+            prev = cur;
+        }
+        let sccs = g.strongly_connected_components();
+        assert_eq!(sccs.len(), 5_000);
+
+        // Closing the 5,000-node chain into a single cycle must produce 1 SCC of size 5,000.
+        g.link(prev, first, 1.0);
+        let cycle_sccs = g.strongly_connected_components();
+        assert_eq!(cycle_sccs.len(), 1);
+        assert_eq!(cycle_sccs[0].len(), 5_000);
+
+        let mut out = Vec::with_capacity(16);
+        g.descendants_within_hops(first, 4, &mut out);
+        assert_eq!(out.len(), 5);
     }
 }

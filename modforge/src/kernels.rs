@@ -694,7 +694,7 @@ impl ConservedMarketEngine {
         qty: u32,
         payment: i64,
     ) -> Result<(), String> {
-        if from_org == to_org || payment < 0 {
+        if from_org == to_org || payment < 0 || qty == 0 {
             return Err("invalid delivery parameters".to_string());
         }
         let have_stock = self
@@ -710,7 +710,9 @@ impl ConservedMarketEngine {
             return Err("destination org lacks treasury funds".to_string());
         }
         if let Some(src) = self.orgs.get_mut(&from_org) {
-            *src.stock.get_mut(item).unwrap() -= qty;
+            if let Some(slot) = src.stock.get_mut(item) {
+                *slot -= qty;
+            }
             src.treasury += payment;
         }
         if let Some(dst) = self.orgs.get_mut(&to_org) {
@@ -729,6 +731,9 @@ impl ConservedMarketEngine {
         qty: u32,
         base_unit_price: i64,
     ) -> Result<i64, String> {
+        if qty == 0 {
+            return Err("purchase quantity must be positive".to_string());
+        }
         let org = self
             .orgs
             .get(&org_id)
@@ -750,9 +755,15 @@ impl ConservedMarketEngine {
             return Err("insufficient cash".to_string());
         }
         *cash -= total;
-        let org = self.orgs.get_mut(&org_id).unwrap();
+        let org = self
+            .orgs
+            .get_mut(&org_id)
+            .ok_or_else(|| "unknown org".to_string())?;
         org.treasury += total;
-        let rem = org.stock.get_mut(item).unwrap();
+        let rem = org
+            .stock
+            .get_mut(item)
+            .ok_or_else(|| "out of stock".to_string())?;
         *rem -= qty;
         if *rem <= 2 {
             org.price_multiplier = (org.price_multiplier * 1.15).min(3.0);
