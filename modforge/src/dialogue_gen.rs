@@ -651,8 +651,8 @@ mod tests {
 
     #[test]
     fn individual_voice_differentiates_citizens_and_weaves_history_ties() {
-        let p1 = Personality::roll(crate::actor::ActorId(1), 99);
-        let p2 = Personality::roll(crate::actor::ActorId(17), 99);
+        let p1 = Personality::seed(crate::actor::ActorId(1), 99);
+        let p2 = Personality::seed(crate::actor::ActorId(17), 99);
         let prof1 = crate::actor::IndividualityProfile::derive(crate::actor::ActorId(1), 99, &p1);
         let prof2 = crate::actor::IndividualityProfile::derive(crate::actor::ActorId(17), 99, &p2);
         let v1 = apply_individual_voice("Morning!", &prof1, Some("worked beside you on day 3"), 11);

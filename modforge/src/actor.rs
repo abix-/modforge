@@ -316,7 +316,8 @@ impl IndividualityProfile {
         let trait_count: u8 = if (mix & 1) == 0 { 2 } else { 3 };
         let mut traits = [SharpTrait::EarlyRiser; 3];
         let mut filled = 0usize;
-        let mut cursor = crate::roll::salted_index(mix, 71, SharpTrait::ALL.len());
+        let mut cursor =
+            crate::roll::salted_index(mix, 71, SharpTrait::ALL.len() as u64) as usize;
         let mut guard = 0usize;
         while filled < usize::from(trait_count) && guard < 24 {
             let cand = SharpTrait::ALL[cursor % SharpTrait::ALL.len()];
@@ -331,7 +332,8 @@ impl IndividualityProfile {
             guard += 1;
         }
 
-        let quirk = Self::QUIRKS[crate::roll::salted_index(mix, 73, Self::QUIRKS.len())];
+        let quirk =
+            Self::QUIRKS[crate::roll::salted_index(mix, 73, Self::QUIRKS.len() as u64) as usize];
         let ambition = match crate::roll::salted_index(mix, 79, 8) {
             0 => Ambition::MasterCraft,
             1 => Ambition::OpenShop,
@@ -377,7 +379,8 @@ impl IndividualityProfile {
             height_scale: 0.90 + h_u8 * 0.20,
             shoulder_scale: 0.89 + w_u8 * 0.22,
             posture_lean_rad: (lean_u8 - 0.5) * 0.08,
-            headwear_tint: Self::HEADWEAR_TINTS[crate::roll::salted_index(mix, 89, Self::HEADWEAR_TINTS.len())],
+            headwear_tint: Self::HEADWEAR_TINTS
+                [crate::roll::salted_index(mix, 89, Self::HEADWEAR_TINTS.len() as u64) as usize],
             wear_factor: wear_u8 * 0.22,
             prop,
         };
@@ -1658,7 +1661,7 @@ mod tests {
         let mut crises = std::collections::BTreeSet::new();
         let mut props = std::collections::BTreeSet::new();
         for id in 1..=64u64 {
-            let pers = Personality::roll(ActorId(id), 4242);
+            let pers = Personality::seed(ActorId(id), 4242);
             let prof = IndividualityProfile::derive(ActorId(id), 4242, &pers);
             let active = prof.active_traits();
             assert!((2..=3).contains(&active.len()), "each citizen must have 2-3 sharp traits");

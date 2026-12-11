@@ -2008,7 +2008,7 @@ mod tests {
         assert_eq!(csr.edge_count(), 3);
         assert_eq!(csr.neighbors(0), &[1, 2]);
         assert_eq!(csr.neighbor_weights(0), &[1.5, 2.5]);
-        assert_eq!(csr.neighbors(1), &[]);
+        assert!(csr.neighbors(1).is_empty());
         assert_eq!(csr.neighbors(2), &[3]);
 
         let mut bits = BitSet::with_len(200);

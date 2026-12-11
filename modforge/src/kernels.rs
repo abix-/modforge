@@ -283,8 +283,8 @@ mod tests {
 
         // RoomAtmosNetwork applies FlowNetwork & steps conduction with reusable scratch buffers.
         let mut atmos = RoomAtmosNetwork::new(2000.0, 500.0);
-        let r0 = atmos.add_room(RoomAtmos::new("bakery_oven"));
-        let r1 = atmos.add_room(RoomAtmos::new("hallway"));
+        let r0 = atmos.add_room(RoomAtmos::ambient("bakery_oven"));
+        let r1 = atmos.add_room(RoomAtmos::ambient("hallway"));
         let cond = RoomAtmosNetwork::aperture_conductance(1, 1);
         assert!(cond > 0.5 && cond <= 1.0);
         atmos.connect_rooms(r0, r1, cond);

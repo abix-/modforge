@@ -525,8 +525,11 @@ mod tests {
         let _ = w.tick(2.0, EnforcerKind::TownPolice, 10.0);
         assert_eq!(w.stars_of("town", "actor_7"), 3);
 
-        let json = serde_json::to_string(&w).expect("serialize wanted world");
-        let mut reloaded: WantedWorld = serde_json::from_str(&json).expect("deserialize wanted world");
+        let bytes = bincode::serde::encode_to_vec(&w, bincode::config::standard())
+            .expect("serialize wanted world");
+        let (mut reloaded, _): (WantedWorld, usize) =
+            bincode::serde::decode_from_slice(&bytes, bincode::config::standard())
+                .expect("deserialize wanted world");
         assert_eq!(w, reloaded);
         // Zero-alloc fallback works before first tick, then tick warms the SymInterner index.
         assert_eq!(reloaded.stars_of("town", "actor_7"), 3);
