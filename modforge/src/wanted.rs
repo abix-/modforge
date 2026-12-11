@@ -16,9 +16,11 @@
 
 use std::collections::BTreeMap;
 
+use rustc_hash::FxHashMap;
 use serde::{Deserialize, Serialize};
 
 use crate::faction::EnforcerKind;
+use crate::ram_index::{SymId, SymInterner};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub enum ClueKind {
@@ -138,12 +140,25 @@ pub struct WantedProfile {
 
 const _: () = assert!(std::mem::size_of::<WantedProfile>() <= 48);
 
-#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct WantedWorld {
     pub next_id: u64,
     pub profiles: BTreeMap<(String, String), WantedProfile>,
     pub pending_witnesses: Vec<WitnessReport>,
     pub dispatches: Vec<DispatchOrder>,
+    #[serde(skip)]
+    sym: SymInterner,
+    #[serde(skip)]
+    hot_profiles: FxHashMap<(SymId, SymId), WantedProfile>,
+}
+
+impl PartialEq for WantedWorld {
+    fn eq(&self, other: &Self) -> bool {
+        self.next_id == other.next_id
+            && self.profiles == other.profiles
+            && self.pending_witnesses == other.pending_witnesses
+            && self.dispatches == other.dispatches
+    }
 }
 
 impl WantedWorld {
@@ -152,22 +167,70 @@ impl WantedWorld {
         self.next_id
     }
 
+    fn sync_hot_if_needed(&mut self) {
+        if self.hot_profiles.is_empty() && !self.profiles.is_empty() {
+            for ((society, suspect), prof) in &self.profiles {
+                let s_id = self.sym.intern(society);
+                let u_id = self.sym.intern(suspect);
+                self.hot_profiles.insert((s_id, u_id), prof.clone());
+            }
+        }
+    }
+
+    fn sync_hot_entry(&mut self, society: &str, suspect: &str, prof: &WantedProfile) {
+        let s_id = self.sym.intern(society);
+        let u_id = self.sym.intern(suspect);
+        self.hot_profiles.insert((s_id, u_id), prof.clone());
+    }
+
+    fn lookup_ref(&self, society: &str, suspect: &str) -> Option<&WantedProfile> {
+        if !self.hot_profiles.is_empty() {
+            let s_id = self.sym.lookup(society)?;
+            let u_id = self.sym.lookup(suspect)?;
+            return self.hot_profiles.get(&(s_id, u_id));
+        }
+        if !self.profiles.is_empty() {
+            return self
+                .profiles
+                .iter()
+                .find(|((s, u), _)| s == society && u == suspect)
+                .map(|(_, p)| p);
+        }
+        None
+    }
+
+    fn decay_profile(p: &mut WantedProfile, dt: f32) {
+        if p.state != WantedState::Clear {
+            p.time_unseen_secs += dt;
+            if p.state == WantedState::Pursuit && p.time_unseen_secs >= 20.0 {
+                p.state = WantedState::ActiveSearch;
+                p.time_unseen_secs = 0.0;
+            } else if p.state == WantedState::ActiveSearch && p.time_unseen_secs >= 35.0 {
+                p.state = WantedState::Investigating;
+                p.stars = p.stars.saturating_sub(1);
+                p.time_unseen_secs = 0.0;
+            } else if p.state == WantedState::Investigating && p.time_unseen_secs >= 45.0 {
+                p.state = WantedState::Clear;
+                p.stars = 0;
+                p.last_seen_pos = None;
+            }
+        }
+    }
+
     pub fn profile(&self, society: &str, suspect: &str) -> WantedProfile {
-        self.profiles
-            .get(&(society.to_string(), suspect.to_string()))
-            .cloned()
-            .unwrap_or_default()
+        self.lookup_ref(society, suspect).cloned().unwrap_or_default()
     }
 
     /// Canonical read of a suspect's current wanted stars (`Auth-3`).
     pub fn stars_of(&self, society: &str, suspect: &str) -> u8 {
-        self.profiles
-            .get(&(society.to_string(), suspect.to_string()))
-            .map_or(0, |p| p.stars)
+        self.lookup_ref(society, suspect).map_or(0, |p| p.stars)
     }
 
     /// Reduce a suspect's wanted stars by `amount`, resetting to `Clear` if 0 (`Auth-3`).
     pub fn reduce_stars(&mut self, society: &str, suspect: &str, amount: u8) -> u8 {
+        if self.lookup_ref(society, suspect).is_none() {
+            return 0;
+        }
         let Some(p) = self
             .profiles
             .get_mut(&(society.to_string(), suspect.to_string()))
@@ -181,12 +244,18 @@ impl WantedWorld {
             p.last_seen_pos = None;
             p.time_unseen_secs = 0.0;
         }
-        p.stars
+        let updated = p.clone();
+        let stars = updated.stars;
+        self.sync_hot_entry(society, suspect, &updated);
+        stars
     }
 
     /// Fully clear a suspect's wanted record in `society` (`Auth-3`).
     pub fn clear_suspect(&mut self, society: &str, suspect: &str) {
-        if let Some(p) = self
+        if self.lookup_ref(society, suspect).is_none() {
+            return;
+        }
+        let updated = if let Some(p) = self
             .profiles
             .get_mut(&(society.to_string(), suspect.to_string()))
         {
@@ -195,6 +264,12 @@ impl WantedWorld {
             p.known_clues.clear();
             p.last_seen_pos = None;
             p.time_unseen_secs = 0.0;
+            Some(p.clone())
+        } else {
+            None
+        };
+        if let Some(prof) = updated {
+            self.sync_hot_entry(society, suspect, &prof);
         }
     }
 
@@ -251,19 +326,28 @@ impl WantedWorld {
             return false;
         }
         let clue = if is_cloud { ClueKind::CctvCloud } else { ClueKind::CctvLocal };
-        let p = self.profile_mut(society, suspect);
-        p.known_clues.insert(clue);
-        p.stars = p.stars.max(severity_stars.clamp(1, 6));
-        if p.state < WantedState::ActiveSearch {
-            p.state = WantedState::ActiveSearch;
-        }
+        let updated = {
+            let p = self.profile_mut(society, suspect);
+            p.known_clues.insert(clue);
+            p.stars = p.stars.max(severity_stars.clamp(1, 6));
+            if p.state < WantedState::ActiveSearch {
+                p.state = WantedState::ActiveSearch;
+            }
+            p.clone()
+        };
+        self.sync_hot_entry(society, suspect, &updated);
         true
     }
 
     /// Destroy/delete local CCTV DVR footage during a heist (cannot wipe Cloud).
     pub fn wipe_local_cctv(&mut self, society: &str, suspect: &str) -> bool {
-        let p = self.profile_mut(society, suspect);
-        p.known_clues.remove(&ClueKind::CctvLocal)
+        let (removed, updated) = {
+            let p = self.profile_mut(society, suspect);
+            let removed = p.known_clues.remove(&ClueKind::CctvLocal);
+            (removed, p.clone())
+        };
+        self.sync_hot_entry(society, suspect, &updated);
+        removed
     }
 
     /// Shed an identification clue (mask, change outfit, ditch/chop car, split up, stow weapon).
@@ -272,40 +356,53 @@ impl WantedWorld {
         if clue == ClueKind::CctvCloud {
             return false;
         }
-        let p = self.profile_mut(society, suspect);
-        let removed = p.known_clues.remove(&clue);
-        if removed && p.known_clues.is_empty() && p.state == WantedState::ActiveSearch {
-            p.state = WantedState::Investigating;
-            p.stars = p.stars.saturating_sub(1);
-        }
+        let (removed, updated) = {
+            let p = self.profile_mut(society, suspect);
+            let removed = p.known_clues.remove(&clue);
+            if removed && p.known_clues.is_empty() && p.state == WantedState::ActiveSearch {
+                p.state = WantedState::Investigating;
+                p.stars = p.stars.saturating_sub(1);
+            }
+            (removed, p.clone())
+        };
+        self.sync_hot_entry(society, suspect, &updated);
         removed
     }
 
     /// Record the last 3D coordinates where a witness or officer actually
     /// observed the suspect (never called without real line-of-sight).
     pub fn report_position(&mut self, society: &str, suspect: &str, pos: [f32; 3], tick: u64) {
-        let p = self.profile_mut(society, suspect);
-        p.last_seen_pos = Some(pos);
-        p.last_seen_tick = tick;
+        let updated = {
+            let p = self.profile_mut(society, suspect);
+            p.last_seen_pos = Some(pos);
+            p.last_seen_tick = tick;
+            p.clone()
+        };
+        self.sync_hot_entry(society, suspect, &updated);
     }
 
     /// Enforcer gains direct line of sight: if any active clue matches what the
     /// suspect currently wears/drives, escalate to `Pursuit`!
     pub fn sight_contact(&mut self, society: &str, suspect: &str, visible_clues: &[ClueKind]) -> WantedState {
-        let p = self.profile_mut(society, suspect);
-        if p.stars == 0 {
-            return WantedState::Clear;
-        }
-        let matched = visible_clues.iter().any(|c| p.known_clues.contains(c));
-        if matched {
-            p.state = WantedState::Pursuit;
-            p.time_unseen_secs = 0.0;
-        }
-        p.state
+        let (state, updated) = {
+            let p = self.profile_mut(society, suspect);
+            if p.stars == 0 {
+                return WantedState::Clear;
+            }
+            let matched = visible_clues.iter().any(|c| p.known_clues.contains(c));
+            if matched {
+                p.state = WantedState::Pursuit;
+                p.time_unseen_secs = 0.0;
+            }
+            (p.state, p.clone())
+        };
+        self.sync_hot_entry(society, suspect, &updated);
+        state
     }
 
     /// Advance witness countdowns, real-time station dispatch ETAs, and unseen cooldowns.
     pub fn tick(&mut self, dt_secs: f32, default_enforcer: EnforcerKind, station_travel_secs: f32) -> Vec<DispatchOrder> {
+        self.sync_hot_if_needed();
         let dt = dt_secs.max(0.0);
         let mut completed_reports = Vec::new();
         for w in &mut self.pending_witnesses {
@@ -322,16 +419,20 @@ impl WantedWorld {
 
         let mut new_dispatches = Vec::new();
         for rep in completed_reports {
-            let p = self.profile_mut(&rep.society, &rep.suspect);
-            p.stars = p.stars.max(rep.severity_stars).min(6);
-            for c in &rep.clues_seen {
-                p.known_clues.insert(*c);
-            }
-            p.state = if p.known_clues.is_empty() {
-                WantedState::Investigating
-            } else {
-                p.state.max(WantedState::ActiveSearch)
+            let updated = {
+                let p = self.profile_mut(&rep.society, &rep.suspect);
+                p.stars = p.stars.max(rep.severity_stars).min(6);
+                for c in &rep.clues_seen {
+                    p.known_clues.insert(*c);
+                }
+                p.state = if p.known_clues.is_empty() {
+                    WantedState::Investigating
+                } else {
+                    p.state.max(WantedState::ActiveSearch)
+                };
+                p.clone()
             };
+            self.sync_hot_entry(&rep.society, &rep.suspect, &updated);
             let id = self.alloc();
             let order = DispatchOrder {
                 id,
@@ -357,21 +458,10 @@ impl WantedWorld {
         }
 
         for p in self.profiles.values_mut() {
-            if p.state != WantedState::Clear {
-                p.time_unseen_secs += dt;
-                if p.state == WantedState::Pursuit && p.time_unseen_secs >= 20.0 {
-                    p.state = WantedState::ActiveSearch;
-                    p.time_unseen_secs = 0.0;
-                } else if p.state == WantedState::ActiveSearch && p.time_unseen_secs >= 35.0 {
-                    p.state = WantedState::Investigating;
-                    p.stars = p.stars.saturating_sub(1);
-                    p.time_unseen_secs = 0.0;
-                } else if p.state == WantedState::Investigating && p.time_unseen_secs >= 45.0 {
-                    p.state = WantedState::Clear;
-                    p.stars = 0;
-                    p.last_seen_pos = None;
-                }
-            }
+            Self::decay_profile(p, dt);
+        }
+        for p in self.hot_profiles.values_mut() {
+            Self::decay_profile(p, dt);
         }
 
         new_dispatches
@@ -426,5 +516,25 @@ mod tests {
         w.clear_suspect("town", "player");
         assert_eq!(w.stars_of("town", "player"), 0);
         assert_eq!(w.profile("town", "player").state, WantedState::Clear);
+    }
+
+    #[test]
+    fn wanted_world_sym_index_matches_profiles_after_serde_roundtrip() {
+        let mut w = WantedWorld::default();
+        w.witness_crime("Clerk", "town", "actor_7", 3, vec![ClueKind::Clothing], 1.0);
+        let _ = w.tick(2.0, EnforcerKind::TownPolice, 10.0);
+        assert_eq!(w.stars_of("town", "actor_7"), 3);
+
+        let json = serde_json::to_string(&w).expect("serialize wanted world");
+        let mut reloaded: WantedWorld = serde_json::from_str(&json).expect("deserialize wanted world");
+        assert_eq!(w, reloaded);
+        // Zero-alloc fallback works before first tick, then tick warms the SymInterner index.
+        assert_eq!(reloaded.stars_of("town", "actor_7"), 3);
+        let _ = reloaded.tick(0.5, EnforcerKind::TownPolice, 10.0);
+        assert_eq!(reloaded.profile("town", "actor_7").stars, 3);
+        assert_eq!(reloaded.reduce_stars("town", "actor_7", 1), 2);
+        assert_eq!(reloaded.stars_of("town", "actor_7"), 2);
+        reloaded.clear_suspect("town", "actor_7");
+        assert_eq!(reloaded.stars_of("town", "actor_7"), 0);
     }
 }
