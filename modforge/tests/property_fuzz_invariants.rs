@@ -4,18 +4,24 @@
 //! randomized operation streams, extreme boundary/NaN inputs, and truncated/corrupt byte
 //! slices so edge-case panics and conservation leaks are caught automatically.
 
+use std::collections::{BTreeMap, BTreeSet};
+
 use modforge::combat::BodyArea;
 use modforge::craft_engine::{
     MaterialSample, ProcessKind, ProcessParams, ToolingTier, run_process,
 };
+use modforge::craft_feel::{ComfortItem, GatherFlow, compute_comfort};
 use modforge::env_hazards::{ElementTag, resolve_combo};
 use modforge::gun_feel::GunFlow;
 use modforge::item::{
     Armor, BASE_INVENTORY_SLOTS, Equipment, Inventory, ItemDef, ItemKind, ItemRegistry, ItemStack,
     MAX_INVENTORY_SLOTS,
 };
+use modforge::loot_juice::fanfare_for_tier;
 use modforge::movement_feel::MovementFlow;
+use modforge::npc_finances::ShopKind;
 use modforge::parry_block::GuardFlow;
+use modforge::rules::{RuleGraph, Trigger};
 use modforge::stealth_takedown::{DistractionLure, is_behind_target, lure_attracts_guard};
 use modforge::style_meter::StyleMeter;
 use modforge::kernels::advanced::{
@@ -648,6 +654,102 @@ proptest! {
             prop_assert!(combo.damage.is_finite() && combo.damage >= 0.0);
             prop_assert!(combo.knockback.is_finite());
         }
+    }
+
+    #[test]
+    fn prop_loot_juice_fanfare_monotonic_height_and_ascending_chimes(
+        t1 in 0u8..=10u8,
+        t2 in 0u8..=10u8,
+    ) {
+        let (lo, hi) = if t1 <= t2 { (t1, t2) } else { (t2, t1) };
+        let f_lo = fanfare_for_tier(lo);
+        let f_hi = fanfare_for_tier(hi);
+        prop_assert!(f_lo.beam_height_m <= f_hi.beam_height_m);
+        for f in [&f_lo, &f_hi] {
+            for c in f.beam_rgb {
+                prop_assert!(c.is_finite() && (0.0..=1.0).contains(&c));
+            }
+            for w in f.chime_chord_hz.windows(2) {
+                prop_assert!(w[0].is_finite() && w[1].is_finite() && w[0] < w[1]);
+            }
+        }
+    }
+
+    #[test]
+    fn prop_craft_feel_gather_weakspot_and_valheim_comfort_monotonic(
+        hits in prop::collection::vec((any::<bool>(), any::<bool>()), 1..40),
+        item_mask in any::<u8>(),
+    ) {
+        let mut gf = GatherFlow::default();
+        for (weakspot, finished) in hits {
+            let s = gf.on_gather_hit(weakspot, finished);
+            prop_assert!(s.yield_mult.is_finite() && s.yield_mult >= 1.0);
+            prop_assert!(s.streak <= 6);
+            prop_assert!(s.chime_hz.is_finite() && s.chime_hz > 0.0);
+        }
+
+        let all_items = [
+            ComfortItem::ShelterRoof,
+            ComfortItem::Bed,
+            ComfortItem::HearthOrFurnace,
+            ComfortItem::Workbench,
+            ComfortItem::Rug,
+            ComfortItem::TableAndChair,
+            ComfortItem::ArtOrTrophy,
+            ComfortItem::Television,
+        ];
+        let mut set = BTreeSet::new();
+        for (bit, &item) in all_items.iter().enumerate() {
+            if (item_mask & (1u8 << bit)) != 0 {
+                set.insert(item);
+            }
+        }
+        let base = compute_comfort(&set);
+        prop_assert!(base.duration_secs.is_finite() && base.duration_secs >= 0.0);
+        prop_assert!(base.stamina_regen_mult.is_finite() && base.stamina_regen_mult >= 1.0);
+        prop_assert!(base.health_regen_per_min.is_finite() && base.health_regen_per_min >= 0.0);
+
+        set.insert(ComfortItem::Bed);
+        let with_bed = compute_comfort(&set);
+        prop_assert!(with_bed.comfort_score >= base.comfort_score);
+        prop_assert!(with_bed.duration_secs >= base.duration_secs);
+    }
+
+    #[test]
+    fn prop_rule_graph_generate_mutate_combine_and_depth_bounded_fire(
+        seed_a in any::<u64>(),
+        seed_b in any::<u64>(),
+        count in 1usize..12usize,
+        trig_idx in 0usize..13usize,
+        max_depth in 0usize..6usize,
+    ) {
+        let trig = Trigger::ALL[trig_idx];
+        let g1 = RuleGraph::generate(seed_a, count);
+        let g2 = RuleGraph::generate(seed_a, count);
+        prop_assert_eq!(g1.fire(trig, max_depth), g2.fire(trig, max_depth));
+
+        let other = RuleGraph::generate(seed_b, count);
+        let mut combined = g1.combine(&other);
+        combined.mutate(seed_a ^ seed_b);
+        let _ = combined.fire(trig, max_depth);
+    }
+
+    #[test]
+    fn prop_npc_finances_shop_lot_and_service_pricing_deterministic_and_positive(
+        seed in any::<u64>(),
+        x in -500i32..500i32,
+        z in -500i32..500i32,
+        bread_price in 1.0f32..100.0f32,
+    ) {
+        let s1 = ShopKind::for_lot(seed, x, z);
+        let s2 = ShopKind::for_lot(seed, x, z);
+        prop_assert_eq!(s1, s2);
+        prop_assert!(!s1.label().is_empty());
+
+        let mut prices = BTreeMap::new();
+        prices.insert("bread".to_string(), bread_price);
+        prices.insert("coffee".to_string(), bread_price * 0.5);
+        prop_assert!(s1.service_price(&prices) >= 1);
     }
 }
 
