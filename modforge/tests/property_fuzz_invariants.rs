@@ -22,8 +22,8 @@ use modforge::kernels::sim::{
 };
 use modforge::ram_index::town_goap::default_town_goap_actions;
 use modforge::ram_index::{
-    DEFAULT_ZSTD_LEVEL, ReusableGoapPlanner, UniformGrid, WorldIndex, decode_compressed_snapshot,
-    encode_compressed_snapshot,
+    CausalGraph, DEFAULT_ZSTD_LEVEL, ReusableGoapPlanner, UniformGrid, WorldIndex,
+    decode_compressed_snapshot, encode_compressed_snapshot,
 };
 use proptest::prelude::*;
 
@@ -120,7 +120,7 @@ proptest! {
 
     #[test]
     fn prop_conserved_market_arbitrary_ops_never_create_or_destroy_money(
-        ops in prop::collection::vec((0u8..5, 1u64..=6, 1u32..50, 0i64..200), 1..120)
+        ops in prop::collection::vec((0u8..5, 1u64..=6, 0u32..50, 0i64..200), 1..120)
     ) {
         let mut mkt = ConservedMarketEngine::new(50_000);
         for aid in 1..=6u64 {
@@ -532,12 +532,28 @@ fn edge_uniform_grid_nan_and_out_of_bounds_coords_never_panic() {
 }
 
 #[test]
-#[ignore = "BUG: modforge/src/kernels.rs:713 panics on deliver_cargo(qty=0) when item is absent"]
 fn bug_deliver_cargo_zero_qty_must_not_panic() {
     let mut mkt = ConservedMarketEngine::new(10_000);
     mkt.register_actor(1, 2_000);
     mkt.register_actor(2, 2_000);
     let o1 = mkt.found_org(1, "Alpha", 500, 100).unwrap();
     let o2 = mkt.found_org(2, "Beta", 500, 100).unwrap();
-    let _ = mkt.deliver_cargo(o1, o2, "bread", 0, 0);
+    assert!(mkt.deliver_cargo(o1, o2, "bread", 0, 0).is_err());
+    assert!(mkt.retail_buy(1, o1, "bread", 0, 10).is_err());
+}
+
+#[test]
+fn edge_causal_graph_5000_deep_linear_chain_scc_never_overflows_stack() {
+    let mut cg: CausalGraph<u32> = CausalGraph::with_capacity(5_000, 5_001);
+    let nodes: Vec<_> = (0..5_000u32).map(|i| cg.add_event(i)).collect();
+    for i in 0..4_999usize {
+        cg.link(nodes[i], nodes[i + 1], 1.0);
+    }
+    // 10-node cycle at the bottom of a 5,000-deep straight chain.
+    cg.link(nodes[4_999], nodes[4_990], 1.0);
+    let sccs = cg.strongly_connected_components();
+    assert!(
+        sccs.iter().any(|c| c.len() == 10),
+        "iterative Tarjan SCC must detect 10-node cycle at depth 5,000 without stack overflow"
+    );
 }

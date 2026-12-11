@@ -400,8 +400,19 @@ fn concept_bounded_graph_propagation_and_cycle_safety() {
     cg.link(nodes[105], nodes[100], 1.0);
 
     let mut out = Vec::with_capacity(32);
+    // Warm up thread-local generation-stamped BFS scratch once, then assert 0 heap allocations.
     cg.descendants_within_hops(nodes[0], 6, &mut out);
     assert_eq!(out.len(), 7, "6-hop BFS on chain must visit exactly 7 nodes");
+
+    let bfs_sum = common::assert_zero_allocs("CausalGraph 6-hop BFS after warmup", || {
+        let mut sum = 0usize;
+        for i in 0..100usize {
+            cg.descendants_within_hops(nodes[(i * 10) % 5_000], 6, &mut out);
+            sum += out.len();
+        }
+        sum
+    });
+    black_box(bfs_sum);
 
     let sccs = cg.strongly_connected_components();
     let has_cycle = sccs.iter().any(|c| c.len() == 11);
