@@ -4,8 +4,10 @@
 //! place leads and at what cost, and how far a place is from the goal;
 //! the search is plain data and bounded.
 
-use std::collections::{BinaryHeap, HashMap};
+use std::collections::BinaryHeap;
 use std::hash::Hash;
+
+use rustc_hash::FxHashMap;
 
 /// A cell of a grid, column and row.
 pub type Cell = (i32, i32);
@@ -52,8 +54,8 @@ pub fn search<N: Copy + Eq + Hash>(
     is_goal: impl Fn(N) -> bool,
     limit: usize,
 ) -> Option<(Vec<N>, f32)> {
-    let mut best: HashMap<N, f32> = HashMap::new();
-    let mut came: HashMap<N, N> = HashMap::new();
+    let mut best: FxHashMap<N, f32> = FxHashMap::default();
+    let mut came: FxHashMap<N, N> = FxHashMap::default();
     let mut open = BinaryHeap::new();
     best.insert(start, 0.0);
     open.push(Open(estimate(start), start));
