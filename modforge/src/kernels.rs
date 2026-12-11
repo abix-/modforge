@@ -357,6 +357,7 @@ mod tests {
 }
 
 // --- Folded N-th Degree Simulation & Advanced Kernel Primitives (Kernel-Dedupe 1) ---
+pub use petgraph::graph::NodeIndex;
 pub use self::sim::{
     ActorId, BioResponse, BiochemistryDef, BiochemistryTable, CaseFile, ClueKind,
     ConservedMarketEngine, CropBatch, DvrRecording, EpistemicLawEngine, EpistemicSocialEngine,
