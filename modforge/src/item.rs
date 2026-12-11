@@ -820,6 +820,75 @@ impl Inventory {
     pub fn drain_all(&mut self) -> Vec<ItemStack> {
         self.slots.iter_mut().filter_map(|s| s.take()).collect()
     }
+
+    /// Auto-merge partial stacks up to `max_stack_of` and sort occupied slots alphabetically (`OP-Polish 4`).
+    pub fn compact_and_sort(&mut self, max_stack_of: impl Fn(&str) -> u32) {
+        let cap = self.slots.len();
+        let mut merged: Vec<ItemStack> = Vec::with_capacity(cap);
+        for stack in self.drain_all() {
+            let mut rem = stack;
+            let max = max_stack_of(&rem.item).max(1);
+            for dst in &mut merged {
+                if rem.count == 0 {
+                    break;
+                }
+                if rem.stacks_with(dst) && dst.count < max {
+                    let add = rem.count.min(max - dst.count);
+                    dst.count += add;
+                    rem.count -= add;
+                }
+            }
+            if rem.count > 0 {
+                merged.push(rem);
+            }
+        }
+        merged.sort_by(|a, b| a.item.cmp(&b.item).then_with(|| b.count.cmp(&a.count)));
+        for (slot, stack) in self.slots.iter_mut().zip(merged.into_iter()) {
+            *slot = Some(stack);
+        }
+    }
+}
+
+/// Return exact human-readable missing ingredient labels across pockets and optional nearby storage (`OP-Polish 4`).
+pub fn missing_recipe_inputs(
+    inv: &Inventory,
+    nearby: Option<&Inventory>,
+    inputs: &[(String, u32)],
+) -> Vec<String> {
+    let mut missing = Vec::new();
+    for (item, need) in inputs {
+        let have = inv.count_of(item) + nearby.map_or(0, |n| n.count_of(item));
+        if have < *need {
+            missing.push(format!("missing {}x {item}", need - have));
+        }
+    }
+    missing
+}
+
+/// Atomically consume recipe inputs from pockets first, drawing any remainder from nearby storage (`OP-Polish 4`).
+pub fn consume_from_inventory_and_nearby(
+    inv: &mut Inventory,
+    mut nearby: Option<&mut Inventory>,
+    inputs: &[(String, u32)],
+) -> bool {
+    for (item, need) in inputs {
+        let have = inv.count_of(item) + nearby.as_deref().map_or(0, |n| n.count_of(item));
+        if have < *need {
+            return false;
+        }
+    }
+    for (item, need) in inputs {
+        let mut rem = *need;
+        while rem > 0 && inv.take_one(item) {
+            rem -= 1;
+        }
+        if let Some(near) = nearby.as_deref_mut() {
+            while rem > 0 && near.take_one(item) {
+                rem -= 1;
+            }
+        }
+    }
+    true
 }
 
 /// Everything a dead actor leaves behind: its inventory, its hotbar,
@@ -1291,5 +1360,30 @@ mod tests {
         let overflow = inv.sync_capacity(gear.effective_inventory_slots(&reg));
         assert_eq!(inv.slots.len(), BASE_INVENTORY_SLOTS);
         assert_eq!(overflow.len(), 10 - BASE_INVENTORY_SLOTS);
+    }
+
+    #[test]
+    fn op_polish_4_compact_sort_missing_inputs_and_craft_from_nearby_storage() {
+        let mut pockets = Inventory::new(6);
+        pockets.slots[2] = Some(create(&def("wood"), 2, &[], 0.0, 1));
+        pockets.slots[4] = Some(create(&def("scrap"), 1, &[], 0.0, 2));
+        pockets.slots[5] = Some(create(&def("wood"), 3, &[], 0.0, 3));
+        pockets.compact_and_sort(|_| 20);
+        assert_eq!(pockets.slots[0].as_ref().map(|s| (s.item.as_str(), s.count)), Some(("scrap", 1)));
+        assert_eq!(pockets.slots[1].as_ref().map(|s| (s.item.as_str(), s.count)), Some(("wood", 5)));
+        assert!(pockets.slots[2].is_none());
+
+        let mut chest = Inventory::new(6);
+        chest.slots[0] = Some(create(&def("scrap"), 3, &[], 0.0, 4));
+        let req = vec![("scrap".to_string(), 3), ("wood".to_string(), 4)];
+        assert!(missing_recipe_inputs(&pockets, Some(&chest), &req).is_empty());
+        assert_eq!(
+            missing_recipe_inputs(&pockets, None, &req),
+            vec!["missing 2x scrap".to_string()]
+        );
+        assert!(consume_from_inventory_and_nearby(&mut pockets, Some(&mut chest), &req));
+        assert_eq!(pockets.count_of("scrap"), 0);
+        assert_eq!(chest.count_of("scrap"), 1);
+        assert_eq!(pockets.count_of("wood"), 1);
     }
 }

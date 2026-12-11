@@ -64,6 +64,82 @@ impl CausalBus {
     }
 }
 
+/// Concise 1-line human-readable causal explanation for any `WorldImpulse` (`OP-Polish 3`).
+pub fn explain_impulse(imp: &WorldImpulse) -> String {
+    match imp {
+        WorldImpulse::CropWiped { district, crop, .. } => format!("{crop} crop wiped in {district}"),
+        WorldImpulse::PriceSpike { commodity, ratio } => format!("{commodity} prices jumped {ratio:.1}x"),
+        WorldImpulse::WithdrawalCrime { actor, district, substance } => {
+            format!("{actor} acted desperately over {substance} in {district}")
+        }
+        WorldImpulse::LabRaided { owner, district, .. } => format!("{owner} site raided in {district}"),
+        WorldImpulse::ForensicsSolved { society, suspect } => format!("{society} forensics traced {suspect}"),
+        WorldImpulse::ExposePublished { target_faction, topic } => format!("Press exposed {target_faction} on {topic}"),
+        WorldImpulse::RefugeeInflux { origin, headcount } => format!("{headcount} newcomers arrived from {origin}"),
+        WorldImpulse::PoacherDemand { substance, .. } => format!("Surging demand for {substance}"),
+        WorldImpulse::BankInsolvent { branch, district } => format!("{branch} insolvent in {district}"),
+        WorldImpulse::MutinyTriggered { company, .. } => format!("Workers walked out at {company}"),
+        WorldImpulse::RainConductedArc { location, .. } => format!("Rain shorted {location}"),
+        WorldImpulse::PowerOutage { district } => format!("Substation breaker tripped in {district}"),
+        WorldImpulse::AcousticAlert { kind, .. } => format!("Loud {kind} startled nearby citizens"),
+        WorldImpulse::SealedRoomOxygenLow { room, .. } => format!("Low oxygen in sealed {room}"),
+    }
+}
+
+/// Live 1-line causal tooltip explaining why a station or shop is offline or empty (`OP-Polish 3`).
+pub fn explain_station_state(
+    station: &str,
+    grid_powered: bool,
+    stock_qty: Option<u32>,
+    latest_impulse: Option<&WorldImpulse>,
+) -> Option<String> {
+    if !grid_powered {
+        let extra = latest_impulse
+            .filter(|i| matches!(i, WorldImpulse::PowerOutage { .. } | WorldImpulse::RainConductedArc { .. }))
+            .map(explain_impulse);
+        return Some(match extra {
+            Some(why) => format!("{station} Offline: {why}"),
+            None => format!("{station} Offline: Substation Breaker Tripped"),
+        });
+    }
+    if stock_qty == Some(0) {
+        return Some(format!("{station} Empty: Waiting on Conserved Supply Delivery"));
+    }
+    None
+}
+
+/// Category for a fair exact-cause failure recap (`OP-Polish 3`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FailureKind {
+    Death,
+    Arrest,
+    PowerOutage,
+}
+
+/// Build a clear, fair causal failure recap from the immediate cause plus up to 2 recent impulses (`OP-Polish 3`).
+pub fn build_failure_recap(
+    kind: FailureKind,
+    immediate_cause: &str,
+    recent: &[(u32, WorldImpulse)],
+) -> String {
+    let header = match kind {
+        FailureKind::Death => "Fallen",
+        FailureKind::Arrest => "Detained",
+        FailureKind::PowerOutage => "Grid Outage",
+    };
+    let tail: Vec<String> = recent
+        .iter()
+        .rev()
+        .take(2)
+        .map(|(_, imp)| explain_impulse(imp))
+        .collect();
+    if tail.is_empty() {
+        format!("{header}: {immediate_cause}")
+    } else {
+        format!("{header}: {immediate_cause} (Chain: {})", tail.join(" -> "))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -90,5 +166,29 @@ mod tests {
         assert_eq!(bus.history.len(), 256);
         assert_eq!(bus.latest().map(|(d, _)| *d), Some(305));
         assert_eq!(bus.history.front().map(|(d, _)| *d), Some(50));
+    }
+
+    #[test]
+    fn op_polish_3_causal_tooltips_and_failure_recaps_are_legible() {
+        let arc = WorldImpulse::RainConductedArc {
+            district: "town".into(),
+            location: "Plaza Transformer".into(),
+        };
+        let why = explain_station_state("Bakery Oven", false, Some(4), Some(&arc))
+            .expect("offline explanation");
+        assert!(why.contains("Bakery Oven Offline"));
+        assert!(why.contains("Plaza Transformer"));
+
+        let empty = explain_station_state("Market", true, Some(0), None).expect("empty explanation");
+        assert!(empty.contains("Waiting on Conserved Supply"));
+        assert!(explain_station_state("Market", true, Some(5), None).is_none());
+
+        let recap = build_failure_recap(
+            FailureKind::PowerOutage,
+            "Basement purifier lost watts",
+            &[(1, arc)],
+        );
+        assert!(recap.contains("Grid Outage"));
+        assert!(recap.contains("Plaza Transformer"));
     }
 }
