@@ -62,6 +62,7 @@ noise = "0.9"
 # Fast-in-RAM indexed world storage, sparse graphs, and compressed saves
 # (benchmarked winners already present in topside's Cargo.lock. Zero net-new deps).
 slotmap = { version = "1.1", features = ["serde"] }
+fixedbitset = "0.5"
 rustc-hash = "2.1"
 foldhash = "0.2"
 petgraph = { version = "0.8", features = ["serde-1"] }

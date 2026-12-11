@@ -326,16 +326,16 @@ impl PartDef {
 /// lowest point at y = 0, so it can be placed anywhere and turned
 /// about a sensible pivot.
 pub fn group_nearby(parts: &[PartDef], radius: f32, min: usize, max: usize) -> Vec<Vec<PartDef>> {
-    let mut taken = vec![false; parts.len()];
+    let mut taken = fixedbitset::FixedBitSet::with_capacity(parts.len());
     let mut out = Vec::new();
     for i in 0..parts.len() {
-        if taken[i] {
+        if taken.contains(i) {
             continue;
         }
         let seed = &parts[i];
         let mut members: Vec<usize> = Vec::new();
         for (j, other) in parts.iter().enumerate() {
-            if taken[j] {
+            if taken.contains(j) {
                 continue;
             }
             let dx = other.offset.x - seed.offset.x;
@@ -350,7 +350,7 @@ pub fn group_nearby(parts: &[PartDef], radius: f32, min: usize, max: usize) -> V
         if members.len() < min || members.len() > max {
             // Mark only the seed: the others may still group with
             // something else.
-            taken[i] = true;
+            taken.insert(i);
             continue;
         }
         let n = members.len() as f32;
@@ -367,7 +367,7 @@ pub fn group_nearby(parts: &[PartDef], radius: f32, min: usize, max: usize) -> V
                 offset: parts[j].offset - Vec3::new(cx, base_y, cz),
                 ..parts[j].clone()
             });
-            taken[j] = true;
+            taken.insert(j);
         }
         out.push(group);
     }

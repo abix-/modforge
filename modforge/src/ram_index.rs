@@ -833,7 +833,7 @@ impl<E> CausalGraph<E> {
         let mut index_counter: u32 = 0;
         let mut indices = vec![u32::MAX; n];
         let mut lowlink = vec![0u32; n];
-        let mut on_stack = vec![false; n];
+        let mut on_stack = fixedbitset::FixedBitSet::with_capacity(n);
         let mut tarjan_stack: Vec<usize> = Vec::with_capacity(n.min(256));
         let mut sccs: Vec<Vec<EventNode>> = Vec::new();
 
@@ -848,7 +848,7 @@ impl<E> CausalGraph<E> {
             lowlink[start] = index_counter;
             index_counter += 1;
             tarjan_stack.push(start);
-            on_stack[start] = true;
+            on_stack.insert(start);
             work.push((start, self.graph.neighbors(NodeIndex::new(start))));
 
             while let Some((v, iter)) = work.last_mut() {
@@ -860,16 +860,16 @@ impl<E> CausalGraph<E> {
                         lowlink[w] = index_counter;
                         index_counter += 1;
                         tarjan_stack.push(w);
-                        on_stack[w] = true;
+                        on_stack.insert(w);
                         work.push((w, self.graph.neighbors(w_node)));
-                    } else if on_stack[w] && indices[w] < lowlink[v] {
+                    } else if on_stack.contains(w) && indices[w] < lowlink[v] {
                         lowlink[v] = indices[w];
                     }
                 } else {
                     if lowlink[v] == indices[v] {
                         let mut comp = Vec::new();
                         while let Some(w) = tarjan_stack.pop() {
-                            on_stack[w] = false;
+                            on_stack.set(w, false);
                             comp.push(NodeIndex::new(w));
                             if w == v {
                                 break;

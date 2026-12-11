@@ -1843,21 +1843,21 @@ impl StructuralGraph {
 
         // BFS from all intact foundations to find every piece still structurally supported
         let n = self.graph.node_count();
-        let mut supported = vec![false; n];
+        let mut supported = fixedbitset::FixedBitSet::with_capacity(n);
         let mut queue = VecDeque::new();
         for i in 0..n {
             let idx = NodeIndex::new(i);
             let p = &self.graph[idx];
             if p.intact && p.is_foundation {
-                supported[i] = true;
+                supported.insert(i);
                 queue.push_back(idx);
             }
         }
         while let Some(u) = queue.pop_front() {
             for nb in self.graph.neighbors(u) {
                 let j = nb.index();
-                if !supported[j] && self.graph[nb].intact {
-                    supported[j] = true;
+                if !supported.contains(j) && self.graph[nb].intact {
+                    supported.insert(j);
                     queue.push_back(nb);
                 }
             }
@@ -1865,7 +1865,7 @@ impl StructuralGraph {
 
         for i in 0..n {
             let idx = NodeIndex::new(i);
-            if self.graph[idx].intact && !supported[i] {
+            if self.graph[idx].intact && !supported.contains(i) {
                 self.graph[idx].intact = false;
                 self.graph[idx].hp = 0.0;
                 collapsed.push(idx);
@@ -1898,9 +1898,9 @@ impl StructuralGraph {
         if !check(&self.graph[start]) || !check(&self.graph[goal]) {
             return false;
         }
-        let mut visited = vec![false; n];
+        let mut visited = fixedbitset::FixedBitSet::with_capacity(n);
         let mut queue = VecDeque::new();
-        visited[start.index()] = true;
+        visited.insert(start.index());
         queue.push_back(start);
         while let Some(u) = queue.pop_front() {
             if u == goal {
@@ -1908,8 +1908,8 @@ impl StructuralGraph {
             }
             for nb in self.graph.neighbors_undirected(u) {
                 let j = nb.index();
-                if !visited[j] && check(&self.graph[nb]) {
-                    visited[j] = true;
+                if !visited.contains(j) && check(&self.graph[nb]) {
+                    visited.insert(j);
                     queue.push_back(nb);
                 }
             }
