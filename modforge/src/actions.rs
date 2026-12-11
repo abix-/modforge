@@ -108,6 +108,9 @@ pub enum Said {
     Line { line: u64, key: u64 },
 }
 
+const _: () = assert!(std::mem::size_of::<Said>() <= 24);
+const _: () = assert!(std::mem::size_of::<Action>() <= 40);
+
 /// A key or button, by the name a binding file uses. The consumer
 /// maps its engine's codes to these names once.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
