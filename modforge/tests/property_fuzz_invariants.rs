@@ -6,6 +6,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use modforge::banking::BankingSystem;
 use modforge::causal_bus::{CausalBus, WorldImpulse};
 use modforge::combat::BodyArea;
 use modforge::craft_engine::{
@@ -31,6 +32,9 @@ use modforge::loot_juice::fanfare_for_tier;
 use modforge::movement_feel::MovementFlow;
 use modforge::npc_finances::ShopKind;
 use modforge::parry_block::GuardFlow;
+use modforge::power::{MunicipalGrid, share as power_share};
+use modforge::prison::{InmateStatus, PrisonSystem};
+use modforge::property::{ParcelBounds, PropertyKind, PropertyLedger};
 use modforge::rituals::active_ritual;
 use modforge::rules::{RuleGraph, Trigger};
 use modforge::stealth_takedown::{DistractionLure, is_behind_target, lure_attracts_guard};
@@ -1008,6 +1012,114 @@ proptest! {
         let r1 = active_ritual(hour);
         let r2 = active_ritual(hour);
         prop_assert_eq!(r1, r2);
+    }
+
+    #[test]
+    fn prop_power_share_never_exceeds_supply_and_municipal_grid_trip_kills_all(
+        supply in 0.0f32..200.0f32,
+        draws in prop::collection::vec(0.1f32..50.0f32, 0..20),
+    ) {
+        let powered = power_share(supply, &draws);
+        prop_assert_eq!(powered.len(), draws.len());
+        let used: f32 = draws
+            .iter()
+            .zip(powered.iter())
+            .filter_map(|(&d, &on)| if on { Some(d) } else { None })
+            .sum();
+        prop_assert!(used <= supply + 1e-3, "power_share drew {used} > supply {supply}");
+
+        let mut grid = MunicipalGrid::default();
+        grid.trip_breaker();
+        prop_assert!(!grid.grid_powered());
+        grid.restore_breaker();
+        prop_assert!(grid.grid_powered());
+    }
+
+    #[test]
+    fn prop_banking_system_vault_heist_and_withdrawals_never_underflow_or_create_cash(
+        reserve in 0u32..500,
+        dep in 1u32..500,
+        rob in 0u32..1_000,
+        withdraw in 0u32..1_000,
+    ) {
+        let mut bank = BankingSystem::default();
+        bank.open_branch("Main", "town", reserve, 0.01);
+        prop_assert!(bank.deposit("Main", "alice", dep));
+        let stolen = bank.rob_vault("Main", rob);
+        prop_assert!(stolen <= reserve + dep);
+        let vault_after_rob = bank.branches["Main"].vault_cash;
+
+        let paid = bank.withdraw("Main", "alice", withdraw);
+        prop_assert!(paid <= dep);
+        prop_assert!(paid <= vault_after_rob);
+        if paid < withdraw.min(dep) {
+            prop_assert!(bank.branches["Main"].insolvent);
+        }
+    }
+
+    #[test]
+    fn prop_prison_system_detain_trial_escape_and_release_stay_consistent(
+        sentence in 0u32..10,
+        bail in -50i64..500,
+        security in -1.0f32..2.0f32,
+        lawyer in 0.0f32..1.5f32,
+        evidence in 0.0f32..1.5f32,
+    ) {
+        let mut prison = PrisonSystem::default();
+        prison.register_facility("CountyJail", security);
+        prison.detain("inmate", "CountyJail", "town", sentence, bail);
+
+        let rec = &prison.inmates["inmate"];
+        prop_assert!(rec.days_remaining >= 1);
+        prop_assert!(rec.bail_amount >= 0);
+        prop_assert_eq!(rec.status, InmateStatus::Detained);
+
+        let _ = prison.hold_trial("inmate", lawyer, evidence);
+        let _ = prison.attempt_escape("inmate", 0.5, false);
+        for _ in 0..15 {
+            let _ = prison.step_day();
+        }
+        let rec_end = &prison.inmates["inmate"];
+        prop_assert!(rec_end.escape_progress.is_finite());
+        if rec_end.status != InmateStatus::Detained {
+            prop_assert!(!prison.smuggle_contraband("inmate", "lockpick"));
+        }
+    }
+
+    #[test]
+    fn prop_property_ledger_parcel_bounds_and_rent_step_day_conserve_credits(
+        x1 in -100.0f32..100.0f32,
+        z1 in -100.0f32..100.0f32,
+        w in 1.0f32..50.0f32,
+        h in 1.0f32..50.0f32,
+        rent in 1i64..100,
+        tenant_cash in 0u32..200,
+    ) {
+        let bounds = ParcelBounds {
+            min_x: x1,
+            min_z: z1,
+            max_x: x1 + w,
+            max_z: z1 + h,
+        };
+        prop_assert!(bounds.area() > 0.0);
+        prop_assert!(bounds.contains(x1 + w * 0.5, z1 + h * 0.5));
+        prop_assert!(!bounds.contains(x1 - 1.0, z1));
+
+        let mut ledger = PropertyLedger::default();
+        let deed_id = ledger.list_property("Shop", "plaza", PropertyKind::Storefront, "landlord", 500);
+        prop_assert!(ledger.lease_to_tenant(deed_id, "tenant", rent));
+
+        let mut credits = BTreeMap::new();
+        credits.insert("landlord".to_string(), 100u32);
+        credits.insert("tenant".to_string(), tenant_cash);
+        let initial_sum = 100u32 + tenant_cash;
+
+        let _ = ledger.step_day(&mut credits);
+        prop_assert_eq!(
+            credits["landlord"] + credits["tenant"],
+            initial_sum,
+            "daily rent collection must conserve credits"
+        );
     }
 }
 
