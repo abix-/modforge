@@ -336,7 +336,11 @@ impl Town {
             rest.sort();
             over.extend(rest.into_iter().take(bunkers.saturating_sub(1) as usize).map(|(_, i)| i));
         }
-        let middle = over.first().map_or(Vec2::ZERO, |&i| lots[i].at + bunker_offset());
+        let middle = over.first().map_or(Vec2::ZERO, |&i| {
+            let off = (0..quarters_for(lots[i].front))
+                .fold(bunker_offset(), |p, _| Vec2::new(-p.y, p.x));
+            lots[i].at + off
+        });
         let shift = (home - middle).round();
         for l in &mut lots {
             l.at += shift;

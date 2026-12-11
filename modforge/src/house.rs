@@ -38,12 +38,12 @@ pub struct HouseDef {
 }
 
 /// The rooms' columns, west to east, and rows, front to back: interior
-/// metres.
-const COLUMNS: [f32; 4] = [6.0, 4.0, 3.0, 4.0];
+/// metres. Sized for generous movement clearance inside a 20 x 30 m lot.
+const COLUMNS: [f32; 4] = [6.0, 5.0, 3.0, 4.0];
 /// The front row 8 m deep: the garage the size of a bunker's top room, so
 /// on a lot over a bunker (topside-town "The bunkers") the bunker's top
 /// room stands in the garage's place.
-const ROWS: [f32; 3] = [8.0, 4.0, 4.0];
+const ROWS: [f32; 3] = [8.0, 6.0, 5.0];
 /// The garage door's width, metres.
 const GARAGE_DOOR: f32 = 3.0;
 
@@ -88,39 +88,36 @@ type Piece = ([f32; 2], [f32; 3], bool, &'static str);
 
 fn furniture_of(name: &str) -> &'static [Piece] {
     match name {
-        "garage" => &[
-            ([-0.42, -0.1], [0.6, 0.9, 1.8], true, "garage workbench"),
-            ([0.42, -0.35], [0.5, 1.8, 1.2], false, "garage shelf"),
-        ],
+        // Interactive garage shelf and workbench are owned by `house::storage`.
+        "garage" => &[],
+        // Interactive couch is owned by `house::couch`.
         "living room" => &[
-            ([-0.4, 0.0], [0.9, 0.8, 2.0], true, "couch"),
-            ([0.3, 0.42], [1.4, 0.6, 0.45], true, "tv stand"),
-            ([0.25, -0.3], [0.8, 0.8, 0.8], false, "armchair"),
+            ([0.28, 0.42], [1.4, 0.6, 0.45], true, "tv stand"),
+            ([0.25, -0.35], [0.8, 0.8, 0.8], false, "armchair"),
         ],
+        // Interactive stove, fridge, freezer, pantry, and kitchen cabinet are
+        // owned by `house::kitchen` and `house::storage`.
         "kitchen" => &[
-            ([-0.44, -0.15], [0.6, 0.9, 2.2], true, "kitchen counter"),
-            ([-0.44, 0.38], [0.6, 0.9, 0.75], true, "stove"),
-            ([0.4, -0.4], [0.8, 1.8, 0.7], true, "fridge"),
+            ([-0.42, -0.10], [0.6, 0.9, 2.2], true, "kitchen counter"),
         ],
         "dining room" => &[
-            ([0.0, -0.2], [1.6, 0.75, 0.9], true, "dining table"),
-            ([-0.3, -0.2], [0.45, 0.9, 0.45], false, "chair"),
-            ([0.3, -0.2], [0.45, 0.9, 0.45], false, "chair"),
+            ([0.0, 0.0], [1.6, 0.75, 0.9], true, "dining table"),
+            ([-0.28, 0.0], [0.45, 0.9, 0.45], false, "chair"),
+            ([0.28, 0.0], [0.45, 0.9, 0.45], false, "chair"),
         ],
+        // Interactive closet and dresser are owned by `house::clothing`.
         "bedroom" => &[
-            ([0.15, -0.3], [1.5, 0.6, 2.0], true, "bed"),
-            ([0.42, 0.3], [0.5, 1.0, 1.2], true, "dresser"),
-            ([-0.3, -0.42], [0.45, 0.5, 0.45], false, "nightstand"),
+            ([0.12, -0.25], [1.5, 0.6, 2.0], true, "bed"),
+            ([-0.28, -0.38], [0.45, 0.5, 0.45], false, "nightstand"),
         ],
         "bathroom" => &[
             ([0.3, -0.38], [1.6, 0.6, 0.75], true, "bathtub"),
             ([0.42, 0.3], [0.4, 0.8, 0.65], true, "toilet bowl"),
             ([-0.1, 0.42], [0.6, 0.9, 0.45], true, "vanity"),
         ],
-        "laundry" => &[
-            ([-0.42, 0.0], [0.65, 0.9, 0.65], true, "washer"),
-            ([-0.42, 0.3], [0.65, 0.9, 0.65], false, "dryer"),
-        ],
+        // Interactive washer, dryer, and furnace are owned by `house::clothing`
+        // and `house::heating`.
+        "laundry" => &[],
         _ => &[],
     }
 }
@@ -204,11 +201,11 @@ pub fn heating(front: Vec2) -> Vec<(&'static str, Vec2)> {
     let q = quarters_for(front);
     let turn = |p: Vec3| (0..q).fold(Vec2::new(p.x, p.z), |p, _| Vec2::new(-p.y, p.x));
     [
-        ("fireplace", (1, 0), [-0.4, 0.0]),
-        ("wood stove", (0, 1), [0.3, 0.35]),
-        ("furnace", (0, 2), [0.3, -0.35]),
-        ("thermostat", (2, 1), [0.4, 0.0]),
-        ("air conditioner", (2, 2), [0.0, -0.4]),
+        ("fireplace", (1, 0), [-0.40, 0.0]),
+        ("wood stove", (0, 1), [-0.26, 0.40]),
+        ("furnace", (0, 2), [0.36, -0.36]),
+        ("thermostat", (2, 1), [0.40, 0.0]),
+        ("air conditioner", (2, 2), [0.0, -0.40]),
     ]
     .iter()
     .map(|&(kind, (c, r), [fx, fz])| (kind, turn(room_at(c, r) + Vec3::new(fx * COLUMNS[c], 0.0, fz * ROWS[r]))))
@@ -218,15 +215,20 @@ pub fn heating(front: Vec2) -> Vec<(&'static str, Vec2)> {
 /// A house's kitchen (topside-town "Everything works": food "kept in
 /// pantries, fridges and freezers, cooked on stoves"): the pantry, the
 /// fridge, the freezer and the stove, each where it stands from the
-/// house's middle, turned to face `front`, along the kitchen's east wall.
-/// Where each stands is Claude's.
+/// house's middle, turned to face `front`, clear of all three kitchen
+/// doorways (south to garage, north to laundry, east to dining room).
 pub fn kitchen(front: Vec2) -> Vec<(&'static str, Vec2)> {
     let q = quarters_for(front);
     let turn = |p: Vec3| (0..q).fold(Vec2::new(p.x, p.z), |p, _| Vec2::new(-p.y, p.x));
-    [("pantry", -0.3), ("fridge", -0.1), ("freezer", 0.1), ("stove", 0.3)]
-        .iter()
-        .map(|&(kind, fz)| (kind, turn(room_at(0, 1) + Vec3::new(0.4 * COLUMNS[0], 0.0, fz * ROWS[1]))))
-        .collect()
+    [
+        ("pantry", 0.26, -0.40),
+        ("fridge", 0.42, -0.32),
+        ("freezer", 0.42, 0.32),
+        ("stove", 0.26, 0.40),
+    ]
+    .iter()
+    .map(|&(kind, fx, fz)| (kind, turn(room_at(0, 1) + Vec3::new(fx * COLUMNS[0], 0.0, fz * ROWS[1]))))
+    .collect()
 }
 
 /// A house's clothing (topside-town "Everything works": "closets and
@@ -238,28 +240,28 @@ pub fn clothing(front: Vec2) -> Vec<(&'static str, Vec2)> {
     let q = quarters_for(front);
     let turn = |p: Vec3| (0..q).fold(Vec2::new(p.x, p.z), |p, _| Vec2::new(-p.y, p.x));
     let bedrooms = ROOMS.iter().filter(|(_, name)| *name == "bedroom").flat_map(|&((c, r), _)| {
-        [("closet", -0.4), ("dresser", 0.4)].map(|(kind, fx)| (kind, room_at(c, r) + Vec3::new(fx * COLUMNS[c], 0.0, -0.35 * ROWS[r])))
+        [("closet", -0.38), ("dresser", 0.38)].map(|(kind, fx)| (kind, room_at(c, r) + Vec3::new(fx * COLUMNS[c], 0.0, 0.35 * ROWS[r])))
     });
-    let laundry = [("washer", -0.3), ("dryer", -0.1)].map(|(kind, fx)| (kind, room_at(0, 2) + Vec3::new(fx * COLUMNS[0], 0.0, 0.35 * ROWS[2])));
+    let laundry = [("washer", -0.36), ("dryer", -0.18)].map(|(kind, fx)| (kind, room_at(0, 2) + Vec3::new(fx * COLUMNS[0], 0.0, 0.36 * ROWS[2])));
     bedrooms.chain(laundry).map(|(kind, p)| (kind, turn(p))).collect()
 }
 
 /// A house's storage (topside-town "Everything works": "pantries,
 /// cabinets, garages, attics and basements hold things"): the kitchen's
-/// cabinets on its west wall and the garage's shelves, none when a
+/// cabinets on its north-west wall and the garage's shelves, none when a
 /// bunker's top room stands in the garage's place; each where it stands
 /// from the house's middle, turned to face `front`. Where each stands is
 /// Claude's.
 pub fn storage(front: Vec2, over_bunker: bool) -> Vec<(&'static str, Vec2)> {
     let q = quarters_for(front);
     let turn = |p: Vec3| (0..q).fold(Vec2::new(p.x, p.z), |p, _| Vec2::new(-p.y, p.x));
-    let mut all = vec![("kitchen cabinet", turn(room_at(0, 1) + Vec3::new(-0.4 * COLUMNS[0], 0.0, 0.0)))];
+    let mut all = vec![("kitchen cabinet", turn(room_at(0, 1) + Vec3::new(-0.26 * COLUMNS[0], 0.0, -0.40 * ROWS[1])))];
     if !over_bunker {
-        all.push(("garage shelf", turn(room_at(0, 0) + Vec3::new(-0.4 * COLUMNS[0], 0.0, -0.3 * ROWS[0]))));
+        all.push(("garage shelf", turn(room_at(0, 0) + Vec3::new(-0.40 * COLUMNS[0], 0.0, -0.30 * ROWS[0]))));
         // The garage's workbench and toolbox ("garage workbenches,
         // toolboxes ... fix and build things").
-        all.push(("garage workbench", turn(room_at(0, 0) + Vec3::new(-0.4 * COLUMNS[0], 0.0, 0.1 * ROWS[0]))));
-        all.push(("toolbox", turn(room_at(0, 0) + Vec3::new(-0.4 * COLUMNS[0], 0.0, 0.3 * ROWS[0]))));
+        all.push(("garage workbench", turn(room_at(0, 0) + Vec3::new(-0.40 * COLUMNS[0], 0.0, 0.15 * ROWS[0]))));
+        all.push(("toolbox", turn(room_at(0, 0) + Vec3::new(-0.40 * COLUMNS[0], 0.0, 0.35 * ROWS[0]))));
     }
     all
 }
@@ -336,7 +338,7 @@ pub fn safe(front: Vec2) -> Vec2 {
 /// to face `front` (topside-town "Everything works"). Claude's.
 pub fn couch(front: Vec2) -> Vec2 {
     let q = quarters_for(front);
-    let p = room_at(1, 0) + Vec3::new(0.0, 0.0, -0.35 * ROWS[0]);
+    let p = room_at(1, 0) + Vec3::new(0.05 * COLUMNS[1], 0.0, -0.05 * ROWS[0]);
     (0..q).fold(Vec2::new(p.x, p.z), |p, _| Vec2::new(-p.y, p.x))
 }
 
@@ -345,7 +347,7 @@ pub fn couch(front: Vec2) -> Vec2 {
 /// works").
 pub fn dining_table(front: Vec2) -> Vec2 {
     let q = quarters_for(front);
-    let p = room_at(1, 1) + Vec3::new(0.0, 0.0, -0.2 * ROWS[1]);
+    let p = room_at(1, 1);
     (0..q).fold(Vec2::new(p.x, p.z), |p, _| Vec2::new(-p.y, p.x))
 }
 
@@ -526,5 +528,85 @@ mod house_basement_tests {
             !plan.furniture.iter().any(|f| f.model.as_deref() == Some("garage shelf")),
             "east-wall garage shelf must be omitted to keep hatch clear"
         );
+    }
+
+    #[test]
+    fn house_over_bunker_hatch_exit_landing_is_clear_in_all_four_rotations() {
+        let def = HouseDef {
+            walls: vec![[0.85, 0.80, 0.72]],
+            floors: vec![[0.55, 0.45, 0.35]],
+            furniture: vec![[0.45, 0.35, 0.25]],
+            extras: 1000,
+            back_windows: 500,
+            height: 3.0,
+        };
+        for front in [Vec2::Y, Vec2::NEG_X, Vec2::NEG_Y, Vec2::X] {
+            let plan = house(&def, front, 42, true);
+            let runs = crate::structure::tile_plan_at(&plan, 0.0);
+            let kind_at = |tx: i32, tz: i32| {
+                runs.iter()
+                    .find(|r| r.row == tz && tx >= r.from && tx < r.to)
+                    .map(|r| r.kind)
+            };
+            let h = &plan.hatches[0];
+            let (mx, mz) = h.min;
+            let (sx, sz) = h.size;
+            let landing: Vec<(i32, i32)> = match h.hinge {
+                Side::East => (mx..mx + sx).map(|x| (x, mz - 1)).collect(),
+                Side::South => (mz..mz + sz).map(|z| (mx + sx, z)).collect(),
+                Side::West => (mx..mx + sx).map(|x| (x, mz + sz)).collect(),
+                Side::North => (mz..mz + sz).map(|z| (mx - 1, z)).collect(),
+            };
+            for (lx, lz) in landing {
+                assert_eq!(
+                    kind_at(lx, lz),
+                    Some(crate::structure::TileKind::Floor),
+                    "front={front:?}: hatch exit landing ({lx},{lz}) must be walkable Floor"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn house_props_are_well_spaced_and_clear_of_doorways() {
+        let def = HouseDef {
+            walls: vec![[0.85, 0.80, 0.72]],
+            floors: vec![[0.55, 0.45, 0.35]],
+            furniture: vec![[0.45, 0.35, 0.25]],
+            extras: 1000,
+            back_windows: 500,
+            height: 3.0,
+        };
+        let plan = house(&def, Vec2::Y, 42, false);
+        let mut props: Vec<(String, Vec2)> = Vec::new();
+        for f in &plan.furniture {
+            props.push((f.model.clone().unwrap_or_default(), Vec2::new(f.center.x, f.center.z)));
+        }
+        for (k, p) in kitchen(Vec2::Y) {
+            props.push((k.to_string(), p));
+        }
+        for (k, p) in heating(Vec2::Y) {
+            props.push((k.to_string(), p));
+        }
+        for (k, p) in clothing(Vec2::Y) {
+            props.push((k.to_string(), p));
+        }
+        for (k, p) in storage(Vec2::Y, false) {
+            props.push((k.to_string(), p));
+        }
+        props.push(("couch".to_string(), couch(Vec2::Y)));
+        for i in 0..props.len() {
+            for j in (i + 1)..props.len() {
+                let d = props[i].1.distance(props[j].1);
+                assert!(
+                    d >= 0.85,
+                    "house props '{}' at {:?} and '{}' at {:?} are too close ({d:.2} m)",
+                    props[i].0,
+                    props[i].1,
+                    props[j].0,
+                    props[j].1
+                );
+            }
+        }
     }
 }

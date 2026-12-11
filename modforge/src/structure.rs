@@ -1206,6 +1206,7 @@ pub fn tile_plan_at(def: &StructureDef, level: f32) -> Vec<TileRun> {
         }
     }
     // A hatch in this level's floor: its hole, no floor.
+    let mut hatch_landings: Vec<(i32, i32)> = Vec::new();
     for hatch in def.hatches.iter().filter(|h| (h.level - level).abs() < 0.5) {
         for (x, z) in hatch.tiles() {
             put(
@@ -1217,12 +1218,54 @@ pub fn tile_plan_at(def: &StructureDef, level: f32) -> Vec<TileRun> {
                 TileKind::Hatch.rank(),
             );
         }
+        // Keep the 1-tile landing strip on the stairwell exit side clear of
+        // adjacent-room snapped walls and furniture so players always walk out.
+        let (mx, mz) = hatch.min;
+        let (sx, sz) = hatch.size;
+        match hatch.hinge {
+            Side::East => {
+                for x in mx..mx + sx {
+                    hatch_landings.push((x, mz - 1));
+                }
+            }
+            Side::South => {
+                for z in mz..mz + sz {
+                    hatch_landings.push((mx + sx, z));
+                }
+            }
+            Side::West => {
+                for x in mx..mx + sx {
+                    hatch_landings.push((x, mz + sz));
+                }
+            }
+            Side::North => {
+                for z in mz..mz + sz {
+                    hatch_landings.push((mx - 1, z));
+                }
+            }
+        }
     }
     // A doorway is usable: the tile on each side of it is kept clear, and
     // where another room's wall stands right behind it (the two rooms'
     // walls on two rows once rounded to tiles), the doorway goes through
     // that wall too; both rooms authored it.
     let mut keep_clear = rustc_hash::FxHashSet::default();
+    for n in hatch_landings {
+        if tiles
+            .get(&n)
+            .is_some_and(|(k, _, r)| *k == TileKind::Wall && *r < DOORWAY)
+        {
+            put(
+                &mut tiles,
+                n.0,
+                n.1,
+                TileKind::Floor,
+                def.floor_color,
+                DOORWAY,
+            );
+        }
+        keep_clear.insert(n);
+    }
     for (t, (dx, dz)) in &doorways {
         keep_clear.insert(*t);
         for s in [-1, 1] {
