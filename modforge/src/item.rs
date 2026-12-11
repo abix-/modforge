@@ -151,6 +151,19 @@ pub struct ItemDef {
     /// None for everything that holds no water.
     #[serde(default)]
     pub holds_litres: Option<f32>,
+    /// Bonus inventory slots granted while worn in Equipment (LOTJ-style
+    /// slot-based carry capacity: worn items may grant stats, carry slots,
+    /// or both; strictly slot-based, never weight-based).
+    #[serde(default)]
+    pub carry_slots: usize,
+}
+
+impl ItemDef {
+    /// True when this item can be equipped in an `Equipment` slot: it grants
+    /// armor/stats, bonus carry slots, or both.
+    pub fn is_wearable(&self) -> bool {
+        self.armor.is_some() || self.carry_slots > 0
+    }
 }
 
 /// One, an item's `max_stack` and `quality_siblings` when its content
@@ -692,6 +705,11 @@ impl Inventory {
     }
 }
 
+/// Base inventory slots every actor has even with no worn bags or pockets.
+pub const BASE_INVENTORY_SLOTS: usize = 6;
+/// Maximum inventory slots an actor can reach from worn bags, vests, and rigs.
+pub const MAX_INVENTORY_SLOTS: usize = 36;
+
 /// How many slots an actor's equipment has: one row of plain slots, as
 /// Rust's inventory screen shows under the character (topside design.md).
 pub const EQUIPMENT_SLOTS: usize = 7;
@@ -752,9 +770,51 @@ impl Equipment {
             self.slots.swap(a, b);
         }
     }
+
+    /// Total bonus inventory slots contributed by all worn equipment items.
+    pub fn carry_slots(&self, registry: &ItemRegistry) -> usize {
+        self.items()
+            .filter_map(|s| registry.def(&s.item))
+            .map(|d| d.carry_slots)
+            .sum()
+    }
+
+    /// Effective slot-based inventory capacity for an actor wearing this gear:
+    /// `BASE_INVENTORY_SLOTS + sum(worn.carry_slots)`, clamped to `MAX_INVENTORY_SLOTS`.
+    pub fn effective_inventory_slots(&self, registry: &ItemRegistry) -> usize {
+        BASE_INVENTORY_SLOTS
+            .saturating_add(self.carry_slots(registry))
+            .clamp(BASE_INVENTORY_SLOTS, MAX_INVENTORY_SLOTS)
+    }
 }
 
 impl Inventory {
+    /// Resize this inventory to `target_slots` cleanly without silently losing items.
+    /// When shrinking, existing stacks are compacted leftward into `0..target_slots`
+    /// first, and only stacks that genuinely do not fit are returned as overflow.
+    pub fn sync_capacity(&mut self, target_slots: usize) -> Vec<ItemStack> {
+        let target = target_slots.max(1);
+        if self.slots.len() == target {
+            return Vec::new();
+        }
+        if target > self.slots.len() {
+            self.slots.resize(target, None);
+            return Vec::new();
+        }
+        let mut overflow = Vec::new();
+        for idx in target..self.slots.len() {
+            if let Some(stack) = self.slots[idx].take() {
+                if let Some(free) = self.slots[..target].iter_mut().find(|s| s.is_none()) {
+                    *free = Some(stack);
+                } else {
+                    overflow.push(stack);
+                }
+            }
+        }
+        self.slots.truncate(target);
+        overflow
+    }
+
     /// Take every stack, leaving every slot empty.
     pub fn drain_all(&mut self) -> Vec<ItemStack> {
         self.slots.iter_mut().filter_map(|s| s.take()).collect()
@@ -836,6 +896,7 @@ mod tests {
             layer_slots: Vec::new(),
             breaks_when_struck: false,
             holds_litres: None,
+            carry_slots: 0,
         }
     }
 
@@ -1169,5 +1230,65 @@ mod tests {
             long.damage, "shotgun pellet",
             "a part without damage keeps the gun's"
         );
+    }
+
+    #[test]
+    fn lotj_equipment_slot_based_carry_capacity_stats_container_or_both() {
+        let mut reg = ItemRegistry::default();
+        // 1. Stats-only wearable (helmet: armor, 0 carry_slots)
+        let helmet = ItemDef {
+            armor: Some(Armor {
+                amount: 40.0,
+                area: crate::combat::BodyArea::Head,
+            }),
+            ..def("helmet")
+        };
+        // 2. Container-only wearable (daypack: no armor, +6 carry_slots)
+        let daypack = ItemDef {
+            carry_slots: 6,
+            ..def("daypack")
+        };
+        // 3. Hybrid wearable (tactical rig: armor + 8 carry_slots)
+        let rig = ItemDef {
+            armor: Some(Armor {
+                amount: 25.0,
+                area: crate::combat::BodyArea::Chest,
+            }),
+            carry_slots: 8,
+            ..def("tactical rig")
+        };
+        assert!(helmet.is_wearable());
+        assert!(daypack.is_wearable());
+        assert!(rig.is_wearable());
+        assert!(!def("scrap").is_wearable());
+        reg.register(helmet.clone()).unwrap();
+        reg.register(daypack.clone()).unwrap();
+        reg.register(rig.clone()).unwrap();
+        reg.register(def("scrap")).unwrap();
+
+        let mut gear = Equipment::default();
+        assert_eq!(gear.effective_inventory_slots(&reg), BASE_INVENTORY_SLOTS);
+
+        gear.wear(create(&helmet, 1, &[], 0.0, 1)).unwrap();
+        assert_eq!(gear.effective_inventory_slots(&reg), BASE_INVENTORY_SLOTS);
+
+        gear.wear(create(&daypack, 1, &[], 0.0, 2)).unwrap();
+        assert_eq!(gear.effective_inventory_slots(&reg), BASE_INVENTORY_SLOTS + 6);
+
+        gear.wear(create(&rig, 1, &[], 0.0, 3)).unwrap();
+        assert_eq!(gear.effective_inventory_slots(&reg), BASE_INVENTORY_SLOTS + 14);
+
+        // Grow inventory dynamically, fill 10 slots, then unequip both bags and verify lossless overflow.
+        let mut inv = Inventory::new(BASE_INVENTORY_SLOTS);
+        assert!(inv.sync_capacity(gear.effective_inventory_slots(&reg)).is_empty());
+        assert_eq!(inv.slots.len(), BASE_INVENTORY_SLOTS + 14);
+        for i in 0..10 {
+            inv.slots[i] = Some(create(&def("scrap"), 1, &[], 0.0, 100 + i as u64));
+        }
+        gear.take_off(1);
+        gear.take_off(2);
+        let overflow = inv.sync_capacity(gear.effective_inventory_slots(&reg));
+        assert_eq!(inv.slots.len(), BASE_INVENTORY_SLOTS);
+        assert_eq!(overflow.len(), 10 - BASE_INVENTORY_SLOTS);
     }
 }

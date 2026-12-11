@@ -536,6 +536,7 @@ mod tests {
                 layer_slots: Vec::new(),
                 breaks_when_struck: false,
                 holds_litres: None,
+                carry_slots: 0,
             })
             .unwrap();
         let mut memory = Memory::default();
@@ -585,6 +586,7 @@ mod tests {
                 layer_slots: Vec::new(),
                 breaks_when_struck: false,
                 holds_litres: None,
+                carry_slots: 0,
             })
             .unwrap();
         let mut memory = Memory::default();
@@ -641,6 +643,7 @@ mod tests {
                 layer_slots: Vec::new(),
                 breaks_when_struck: false,
                 holds_litres: None,
+                carry_slots: 0,
             })
             .unwrap();
         // Two people, one day, 100 hunger and 200 thirst each a day: four

@@ -833,6 +833,7 @@ mod tests {
                     layer_slots: Vec::new(),
                     breaks_when_struck: false,
                     holds_litres: None,
+                    carry_slots: 0,
                 })
                 .unwrap();
         }

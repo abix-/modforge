@@ -125,6 +125,7 @@ mod tests {
             layer_slots: Vec::new(),
             breaks_when_struck: false,
             holds_litres: Some(size),
+            carry_slots: 0,
         };
         items.register(container("5 L water bottle", 5.0)).unwrap();
         items.register(container("water barrel", 200.0)).unwrap();

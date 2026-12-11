@@ -480,7 +480,7 @@ impl Holders<'_> {
         };
         if slot
             .as_ref()
-            .is_none_or(|s| registry.def(&s.item).is_some_and(|d| d.armor.is_some()))
+            .is_none_or(|s| registry.def(&s.item).is_some_and(crate::item::ItemDef::is_wearable))
         {
             // Two borrows of self: the slot above, then the equipment.
             let mut taken = slot.take();
@@ -789,7 +789,7 @@ pub fn use_slot(
     let Some(def) = registry.def(&stack.item) else {
         return Err(SurvivalError::Unregistered(stack.item.clone()));
     };
-    if def.armor.is_some() {
+    if def.is_wearable() {
         // On, into a free equipment slot; with every slot full it stays
         // where it was.
         let Some(worn) = inv.slots[slot].take() else {
@@ -1193,6 +1193,7 @@ mod tests {
                 layer_slots: Vec::new(),
                 breaks_when_struck: false,
                 holds_litres: None,
+                carry_slots: 0,
             })
             .unwrap();
         }
@@ -1284,6 +1285,7 @@ mod tests {
             layer_slots: Vec::new(),
             breaks_when_struck: false,
             holds_litres: None,
+            carry_slots: 0,
         })
         .unwrap();
         let mut state = HudState::new();
@@ -1495,6 +1497,7 @@ mod tests {
             layer_slots: Vec::new(),
             breaks_when_struck: false,
             holds_litres: None,
+            carry_slots: 0,
         })
         .unwrap();
         reg.register(crate::item::ItemDef {
@@ -1513,6 +1516,7 @@ mod tests {
             layer_slots: Vec::new(),
             breaks_when_struck: false,
             holds_litres: None,
+            carry_slots: 0,
         })
         .unwrap();
         let mut stats = crate::survival::SurvivalStats::default();
