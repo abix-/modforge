@@ -37,7 +37,6 @@ crossbeam-channel = "0.5"
 region = "4"
 smallvec = "1"
 fastrand = "2"
-parry3d-f64 = "=0.27.0"
 # retour: cross-platform detour library, Rust port of MS Detours.
 # Handles RIP-relative rewrites, NOP padding, >2GB JMP relays.
 # Used by the horsey-mod D1 / D5 detours. See

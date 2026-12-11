@@ -316,6 +316,44 @@ mod tests {
         assert!(hit.evidence.contains("plaza"));
         assert!(law_eng.evaluate_act_audited("woods", "theft", 900).is_none());
     }
+
+    #[test]
+    fn room_atmos_flat_network_updates_edges_and_conserves_heat_and_o2() {
+        let mut net = RoomAtmosNetwork::with_capacity(4, 4, 10_000.0, 500.0);
+        let a = net.add_room(RoomAtmos::ambient("a"));
+        let b = net.add_room(RoomAtmos::ambient("b"));
+        let c = net.add_room(RoomAtmos::ambient("c"));
+        net.connect_rooms(a, b, 0.2);
+        // Updating the same undirected pair in reverse order must overwrite conductance cleanly.
+        net.connect_rooms(b, a, 0.8);
+        net.connect_rooms(b, c, 0.6);
+
+        net.room_mut(a).expect("room a").temp_c = 120.0;
+        net.room_mut(a).expect("room a").oxygen_frac = 0.25;
+        net.room_mut(c).expect("room c").oxygen_frac = 0.17;
+
+        let init_temp = net.room(a).expect("a").temp_c
+            + net.room(b).expect("b").temp_c
+            + net.room(c).expect("c").temp_c;
+        let init_o2 = net.room(a).expect("a").oxygen_frac
+            + net.room(b).expect("b").oxygen_frac
+            + net.room(c).expect("c").oxygen_frac;
+
+        for _ in 0..10 {
+            let _ = net.step_conduction(1.0);
+        }
+
+        let end_temp = net.room(a).expect("a").temp_c
+            + net.room(b).expect("b").temp_c
+            + net.room(c).expect("c").temp_c;
+        let end_o2 = net.room(a).expect("a").oxygen_frac
+            + net.room(b).expect("b").oxygen_frac
+            + net.room(c).expect("c").oxygen_frac;
+
+        assert!((end_temp - init_temp).abs() < 1e-3);
+        assert!((end_o2 - init_o2).abs() < 1e-4);
+        assert!(net.room(b).expect("b").temp_c > 25.0);
+    }
 }
 
 // --- Folded N-th Degree Simulation & Advanced Kernel Primitives (Kernel-Dedupe 1) ---
@@ -339,9 +377,10 @@ pub mod sim {
 use std::collections::HashMap;
 
 use foldhash::fast::RandomState as FoldRandomState;
-use petgraph::graph::{DiGraph, NodeIndex};
+use petgraph::graph::NodeIndex;
 use rustc_hash::FxHashMap;
 use serde::{Deserialize, Serialize};
+use smallvec::SmallVec;
 
 /// Universal actor identifier shared identically by player, NPCs, rival factions, and aliens.
 pub type ActorId = u64;
@@ -423,27 +462,45 @@ pub enum PhysVerb {
 
 /// Directed/undirected room-to-room atmospheric & utility conduction network.
 pub struct RoomAtmosNetwork {
-    graph: DiGraph<RoomAtmos, f32>,
+    rooms: Vec<RoomAtmos>,
+    /// Canonical undirected edges `(lo, hi, conductance)` with `lo < hi`.
+    edges: Vec<(u32, u32, f32)>,
+    /// Per-room outgoing edge indices where `lo == room_idx` (inline up to 4 for grid/building layouts).
+    adj: Vec<SmallVec<[u32; 4]>>,
     pub grid_supply_watts: f32,
     pub water_tower_liters: f32,
-    d_temp: Vec<f32>,
-    d_o2: Vec<f32>,
-    d_smoke: Vec<f32>,
-    d_tox: Vec<f32>,
+    /// Single contiguous `[d_temp, d_o2, d_smoke, d_tox]` scratch buffer per room (0 allocs after warmup).
+    deltas: Vec<[f32; 4]>,
     events_buf: Vec<PhysEvent>,
 }
 
 impl RoomAtmosNetwork {
     pub fn new(grid_supply_watts: f32, water_tower_liters: f32) -> Self {
         Self {
-            graph: DiGraph::new(),
+            rooms: Vec::new(),
+            edges: Vec::new(),
+            adj: Vec::new(),
             grid_supply_watts,
             water_tower_liters,
-            d_temp: Vec::new(),
-            d_o2: Vec::new(),
-            d_smoke: Vec::new(),
-            d_tox: Vec::new(),
+            deltas: Vec::new(),
             events_buf: Vec::new(),
+        }
+    }
+
+    pub fn with_capacity(
+        room_cap: usize,
+        edge_cap: usize,
+        grid_supply_watts: f32,
+        water_tower_liters: f32,
+    ) -> Self {
+        Self {
+            rooms: Vec::with_capacity(room_cap),
+            edges: Vec::with_capacity(edge_cap),
+            adj: Vec::with_capacity(room_cap),
+            grid_supply_watts,
+            water_tower_liters,
+            deltas: Vec::with_capacity(room_cap),
+            events_buf: Vec::with_capacity(room_cap.min(64)),
         }
     }
 
@@ -455,8 +512,7 @@ impl RoomAtmosNetwork {
     /// Apply a shared `FlowNetwork`'s breaker/supply state onto matching rooms (`Cohesion-1`).
     pub fn apply_flow_network(&mut self, flow: &super::FlowNetwork) {
         let alloc = flow.propagate_conserved_flow();
-        for idx in self.graph.node_indices() {
-            let room = &mut self.graph[idx];
+        for room in &mut self.rooms {
             if let Some(&watts) = alloc.get(&room.name) {
                 let req = flow.demand.get(&room.name).copied().unwrap_or(0.0);
                 let ok = req <= 0.0 || watts + 1e-4 >= req;
@@ -472,22 +528,42 @@ impl RoomAtmosNetwork {
     }
 
     pub fn add_room(&mut self, room: RoomAtmos) -> NodeIndex {
-        self.graph.add_node(room)
+        let idx = self.rooms.len();
+        self.rooms.push(room);
+        self.adj.push(SmallVec::new());
+        NodeIndex::new(idx)
     }
 
     /// Connect two rooms via a door/window/vent with `conductance` in `0.0..=1.0`.
     pub fn connect_rooms(&mut self, a: NodeIndex, b: NodeIndex, conductance: f32) {
+        let (ia, ib) = (a.index(), b.index());
+        if ia == ib || ia >= self.rooms.len() || ib >= self.rooms.len() {
+            return;
+        }
+        let (lo, hi) = if ia < ib {
+            (ia as u32, ib as u32)
+        } else {
+            (ib as u32, ia as u32)
+        };
         let c = conductance.clamp(0.0, 1.0);
-        self.graph.update_edge(a, b, c);
-        self.graph.update_edge(b, a, c);
+        for &edge_idx in &self.adj[lo as usize] {
+            let e = &mut self.edges[edge_idx as usize];
+            if e.1 == hi {
+                e.2 = c;
+                return;
+            }
+        }
+        let edge_idx = self.edges.len() as u32;
+        self.edges.push((lo, hi, c));
+        self.adj[lo as usize].push(edge_idx);
     }
 
     pub fn room(&self, idx: NodeIndex) -> Option<&RoomAtmos> {
-        self.graph.node_weight(idx)
+        self.rooms.get(idx.index())
     }
 
     pub fn room_mut(&mut self, idx: NodeIndex) -> Option<&mut RoomAtmos> {
-        self.graph.node_weight_mut(idx)
+        self.rooms.get_mut(idx.index())
     }
 
     /// 100% ActorId-symmetric physical manipulation of rooms, fires, vents, and utilities.
@@ -506,8 +582,8 @@ impl RoomAtmosNetwork {
                 }
                 self.water_tower_liters -= available;
                 let room = self
-                    .graph
-                    .node_weight_mut(room_idx)
+                    .rooms
+                    .get_mut(room_idx.index())
                     .ok_or_else(|| "invalid room".to_string())?;
                 room.wetness = (room.wetness + available * 0.05).min(1.0);
                 room.temp_c = (room.temp_c - available * 12.0).max(20.0);
@@ -526,8 +602,8 @@ impl RoomAtmosNetwork {
                     return Err("repair requires real scrap parts".to_string());
                 }
                 let room = self
-                    .graph
-                    .node_weight_mut(room_idx)
+                    .rooms
+                    .get_mut(room_idx.index())
                     .ok_or_else(|| "invalid room".to_string())?;
                 room.breaker_closed = true;
                 room.exposed_voltage_v = 0.0;
@@ -539,8 +615,8 @@ impl RoomAtmosNetwork {
             }
             PhysVerb::CutBreaker => {
                 let room = self
-                    .graph
-                    .node_weight_mut(room_idx)
+                    .rooms
+                    .get_mut(room_idx.index())
                     .ok_or_else(|| "invalid room".to_string())?;
                 room.breaker_closed = false;
                 room.watts_supplied = 0.0;
@@ -559,8 +635,8 @@ impl RoomAtmosNetwork {
             }
             PhysVerb::WireBackupGenerator { watts, fuel_liters } => {
                 let room = self
-                    .graph
-                    .node_weight_mut(room_idx)
+                    .rooms
+                    .get_mut(room_idx.index())
                     .ok_or_else(|| "invalid room".to_string())?;
                 room.backup_watts += watts.max(0.0);
                 room.fuel_liters += fuel_liters.max(0.0);
@@ -574,23 +650,19 @@ impl RoomAtmosNetwork {
     pub fn step_conduction(&mut self, dt_secs: f32) -> &[PhysEvent] {
         let dt = dt_secs.clamp(0.0, 5.0);
         let Self {
-            graph,
+            rooms,
+            edges,
             grid_supply_watts,
-            d_temp,
-            d_o2,
-            d_smoke,
-            d_tox,
+            deltas,
             events_buf,
             ..
         } = self;
-        let n = graph.node_count();
+        let n = rooms.len();
         events_buf.clear();
 
         // 1. Conserved electrical supply distribution (main grid + local fueled backups)
         let mut remaining_grid = grid_supply_watts.max(0.0);
-        for i in 0..n {
-            let idx = NodeIndex::new(i);
-            let r = &mut graph[idx];
+        for (i, r) in rooms.iter_mut().enumerate() {
             let local_backup = if r.backup_watts > 0.0 && r.fuel_liters > 0.0 {
                 let burn = (dt * 0.02).min(r.fuel_liters);
                 r.fuel_liters -= burn;
@@ -656,60 +728,42 @@ impl RoomAtmosNetwork {
             }
         }
 
-        // 2. Pairwise room-to-room diffusion along open/vented edges (conserved exchange, 0 heap allocs after warmup)
-        if d_temp.len() < n {
-            d_temp.resize(n, 0.0);
+        // 2. Pairwise room-to-room diffusion along flat undirected edges (conserved exchange, 0 heap allocs after warmup)
+        if deltas.len() < n {
+            deltas.resize(n, [0.0; 4]);
         }
-        if d_o2.len() < n {
-            d_o2.resize(n, 0.0);
-        }
-        if d_smoke.len() < n {
-            d_smoke.resize(n, 0.0);
-        }
-        if d_tox.len() < n {
-            d_tox.resize(n, 0.0);
-        }
-        d_temp[..n].fill(0.0);
-        d_o2[..n].fill(0.0);
-        d_smoke[..n].fill(0.0);
-        d_tox[..n].fill(0.0);
+        let delta_s = &mut deltas[..n];
+        delta_s.fill([0.0; 4]);
 
-        for i in 0..n {
-            let u = NodeIndex::new(i);
-            let ru = &graph[u];
-            for edge in graph.edges(u) {
-                let v = petgraph::visit::EdgeRef::target(&edge);
-                let j = v.index();
-                if j <= i {
-                    continue;
-                }
-                let cond = (*edge.weight() * dt * 0.25).clamp(0.0, 0.45);
-                if cond <= 0.0 {
-                    continue;
-                }
-                let rv = &graph[v];
-                let ft = (rv.temp_c - ru.temp_c) * cond;
-                let fo = (rv.oxygen_frac - ru.oxygen_frac) * cond;
-                let fs = (rv.smoke_density - ru.smoke_density) * cond;
-                let fx = (rv.toxicity - ru.toxicity) * cond;
-                d_temp[i] += ft;
-                d_temp[j] -= ft;
-                d_o2[i] += fo;
-                d_o2[j] -= fo;
-                d_smoke[i] += fs;
-                d_smoke[j] -= fs;
-                d_tox[i] += fx;
-                d_tox[j] -= fx;
+        for &(u_idx, v_idx, weight) in edges.iter() {
+            let cond = (weight * dt * 0.25).clamp(0.0, 0.45);
+            if cond <= 0.0 {
+                continue;
             }
+            let (i, j) = (u_idx as usize, v_idx as usize);
+            let ru = &rooms[i];
+            let rv = &rooms[j];
+            let ft = (rv.temp_c - ru.temp_c) * cond;
+            let fo = (rv.oxygen_frac - ru.oxygen_frac) * cond;
+            let fs = (rv.smoke_density - ru.smoke_density) * cond;
+            let fx = (rv.toxicity - ru.toxicity) * cond;
+            let du = &mut delta_s[i];
+            du[0] += ft;
+            du[1] += fo;
+            du[2] += fs;
+            du[3] += fx;
+            let dv = &mut delta_s[j];
+            dv[0] -= ft;
+            dv[1] -= fo;
+            dv[2] -= fs;
+            dv[3] -= fx;
         }
 
-        let (dt_s, do2_s, dsm_s, dtx_s) = (&d_temp[..n], &d_o2[..n], &d_smoke[..n], &d_tox[..n]);
-        for i in 0..n {
-            let r = &mut graph[NodeIndex::new(i)];
-            r.temp_c += dt_s[i];
-            r.oxygen_frac = (r.oxygen_frac + do2_s[i]).clamp(0.0, 0.30);
-            r.smoke_density = (r.smoke_density + dsm_s[i]).clamp(0.0, 1.0);
-            r.toxicity = (r.toxicity + dtx_s[i]).clamp(0.0, 1.0);
+        for (r, d) in rooms.iter_mut().zip(delta_s.iter()) {
+            r.temp_c += d[0];
+            r.oxygen_frac = (r.oxygen_frac + d[1]).clamp(0.0, 0.30);
+            r.smoke_density = (r.smoke_density + d[2]).clamp(0.0, 1.0);
+            r.toxicity = (r.toxicity + d[3]).clamp(0.0, 1.0);
         }
 
         events_buf.as_slice()

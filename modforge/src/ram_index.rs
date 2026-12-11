@@ -1823,7 +1823,7 @@ impl SharedHubFlowField {
         F: Fn(i32, i32) -> bool,
     {
         let total = width.saturating_mul(height);
-        let mut dirs = vec![FLOW_UNREACHABLE; total];
+        let dirs = vec![FLOW_UNREACHABLE; total];
         let mut field = Self {
             origin,
             width,
