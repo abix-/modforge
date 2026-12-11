@@ -173,6 +173,234 @@ pub enum WorldRoleSource {
     },
 }
 
+/// Sharp action-driving traits rolled per actor (2-3 non-contradictory traits, never beige
+/// averaged sliders; `NPC-Individuality 1`). Identical rules for every citizen, rival, and alien.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+pub enum SharpTrait {
+    EarlyRiser,
+    NightOwl,
+    Gossip,
+    Hoarder,
+    Protector,
+    Daredevil,
+    Perfectionist,
+    Skeptic,
+    Generous,
+    Frugal,
+    HotHeaded,
+    CalmUnderFire,
+}
+
+impl SharpTrait {
+    pub const ALL: [Self; 12] = [
+        Self::EarlyRiser,
+        Self::NightOwl,
+        Self::Gossip,
+        Self::Hoarder,
+        Self::Protector,
+        Self::Daredevil,
+        Self::Perfectionist,
+        Self::Skeptic,
+        Self::Generous,
+        Self::Frugal,
+        Self::HotHeaded,
+        Self::CalmUnderFire,
+    ];
+
+    pub const fn contradicts(self, other: Self) -> bool {
+        matches!(
+            (self, other),
+            (Self::EarlyRiser, Self::NightOwl)
+                | (Self::NightOwl, Self::EarlyRiser)
+                | (Self::Generous, Self::Frugal)
+                | (Self::Frugal, Self::Generous)
+                | (Self::HotHeaded, Self::CalmUnderFire)
+                | (Self::CalmUnderFire, Self::HotHeaded)
+                | (Self::Hoarder, Self::Generous)
+                | (Self::Generous, Self::Hoarder)
+        )
+    }
+}
+
+/// Action-driving crisis response shaping how an actor reacts to storms, fires, and raids (`NPC-Individuality 1`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+pub enum CrisisReaction {
+    #[default]
+    FleeToShelter,
+    SpreadGossip,
+    StandAndFight,
+    LootAndScavenge,
+    HoardSupplies,
+    HelpNeighbors,
+}
+
+/// Long-term personal ambition coloring an actor's routine and dialogue (`NPC-Individuality 1`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+pub enum Ambition {
+    #[default]
+    LiveQuietly,
+    MasterCraft,
+    OpenShop,
+    KeepThePeace,
+    MapTheTown,
+    BuildFortress,
+    CollectStories,
+    GetRich,
+}
+
+/// Everyday carried prop differentiating actor silhouettes at 15m (`NPC-Individuality 1`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+pub enum CarryProp {
+    #[default]
+    None,
+    ToolPouch,
+    MarketBasket,
+    CoffeeThermos,
+    SurveyClipboard,
+    WrenchBelt,
+    Lantern,
+    Satchel,
+}
+
+/// Universal silhouette and lived-in wear spec derived for every actor (`NPC-Individuality 1`).
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct SilhouetteSpec {
+    pub height_scale: f32,
+    pub shoulder_scale: f32,
+    pub posture_lean_rad: f32,
+    pub headwear_tint: [f32; 3],
+    pub wear_factor: f32,
+    pub prop: CarryProp,
+}
+
+/// Complete universal individuality profile for any living actor (zero VIP tiers, zero heap allocs; `NPC-Individuality 1`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct IndividualityProfile {
+    pub traits: [SharpTrait; 3],
+    pub trait_count: u8,
+    pub quirk: &'static str,
+    pub ambition: Ambition,
+    pub crisis: CrisisReaction,
+    pub silhouette: SilhouetteSpec,
+}
+
+impl IndividualityProfile {
+    const QUIRKS: [&'static str; 10] = [
+        "taps pocket watch twice before answering",
+        "always checks the roofline for wind",
+        "counts change out loud to the cent",
+        "hums half a bar of morning radio",
+        "keeps one bootlace knotted twice",
+        "squints down Main Street before crossing",
+        "pats tools at the belt when thinking",
+        "remembers everyone's favorite coffee order",
+        "folds receipts into neat squares",
+        "tilts chin toward every distant siren",
+    ];
+
+    const HEADWEAR_TINTS: [[f32; 3]; 6] = [
+        [0.82, 0.72, 0.52],
+        [0.26, 0.34, 0.46],
+        [0.64, 0.34, 0.24],
+        [0.34, 0.48, 0.36],
+        [0.44, 0.36, 0.30],
+        [0.74, 0.62, 0.30],
+    ];
+
+    /// Deterministically derive a sharp, recognizable individuality profile for any actor.
+    pub fn derive(id: ActorId, seed: u64, p: &Personality) -> Self {
+        let mix = seed
+            ^ id.0.wrapping_mul(0x9E37_79B9_7F4A_7C15)
+            ^ ((p.get(Axis::Courage).to_bits() as u64) << 7);
+
+        let trait_count: u8 = if (mix & 1) == 0 { 2 } else { 3 };
+        let mut traits = [SharpTrait::EarlyRiser; 3];
+        let mut filled = 0usize;
+        let mut cursor = crate::roll::salted_index(mix, 71, SharpTrait::ALL.len());
+        let mut guard = 0usize;
+        while filled < usize::from(trait_count) && guard < 24 {
+            let cand = SharpTrait::ALL[cursor % SharpTrait::ALL.len()];
+            let conflict = traits[..filled]
+                .iter()
+                .any(|&existing| existing == cand || existing.contradicts(cand));
+            if !conflict {
+                traits[filled] = cand;
+                filled += 1;
+            }
+            cursor = cursor.wrapping_add(3 + ((mix >> (guard % 24)) as usize & 3));
+            guard += 1;
+        }
+
+        let quirk = Self::QUIRKS[crate::roll::salted_index(mix, 73, Self::QUIRKS.len())];
+        let ambition = match crate::roll::salted_index(mix, 79, 8) {
+            0 => Ambition::MasterCraft,
+            1 => Ambition::OpenShop,
+            2 => Ambition::KeepThePeace,
+            3 => Ambition::MapTheTown,
+            4 => Ambition::BuildFortress,
+            5 => Ambition::CollectStories,
+            6 => Ambition::GetRich,
+            _ => Ambition::LiveQuietly,
+        };
+
+        let active = &traits[..filled];
+        let has = |t: SharpTrait| active.contains(&t);
+        let crisis = if has(SharpTrait::Protector) {
+            CrisisReaction::HelpNeighbors
+        } else if has(SharpTrait::Gossip) {
+            CrisisReaction::SpreadGossip
+        } else if has(SharpTrait::Hoarder) {
+            CrisisReaction::HoardSupplies
+        } else if has(SharpTrait::HotHeaded) || has(SharpTrait::Daredevil) || p.get(Axis::Courage) > 0.72 {
+            CrisisReaction::StandAndFight
+        } else if p.get(Axis::Ferocity) > 0.62 {
+            CrisisReaction::LootAndScavenge
+        } else {
+            CrisisReaction::FleeToShelter
+        };
+
+        let h_u8 = ((mix >> 12) & 0xFF) as f32 / 255.0;
+        let w_u8 = ((mix >> 20) & 0xFF) as f32 / 255.0;
+        let lean_u8 = ((mix >> 28) & 0xFF) as f32 / 255.0;
+        let wear_u8 = ((mix >> 36) & 0xFF) as f32 / 255.0;
+        let prop = match crate::roll::salted_index(mix, 83, 8) {
+            0 => CarryProp::ToolPouch,
+            1 => CarryProp::MarketBasket,
+            2 => CarryProp::CoffeeThermos,
+            3 => CarryProp::SurveyClipboard,
+            4 => CarryProp::WrenchBelt,
+            5 => CarryProp::Lantern,
+            6 => CarryProp::Satchel,
+            _ => CarryProp::None,
+        };
+        let silhouette = SilhouetteSpec {
+            height_scale: 0.90 + h_u8 * 0.20,
+            shoulder_scale: 0.89 + w_u8 * 0.22,
+            posture_lean_rad: (lean_u8 - 0.5) * 0.08,
+            headwear_tint: Self::HEADWEAR_TINTS[crate::roll::salted_index(mix, 89, Self::HEADWEAR_TINTS.len())],
+            wear_factor: wear_u8 * 0.22,
+            prop,
+        };
+
+        Self {
+            traits,
+            trait_count: filled as u8,
+            quirk,
+            ambition,
+            crisis,
+            silhouette,
+        }
+    }
+
+    pub fn active_traits(&self) -> &[SharpTrait] {
+        &self.traits[..usize::from(self.trait_count).min(3)]
+    }
+
+    pub fn has_trait(&self, t: SharpTrait) -> bool {
+        self.active_traits().contains(&t)
+    }
+}
+
 /// Capabilities gated purely by `Sentience` and `intelligence` (0.0..=1.0).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Capability {
@@ -1422,5 +1650,30 @@ mod tests {
         assert_eq!(alien_judge.species, "vakkex");
         assert!(alien_judge.skin_colour.is_some());
         assert!(alien_judge.max_health > baker.max_health);
+    }
+
+    #[test]
+    fn npc_individuality_profile_derives_diverse_non_contradictory_citizens_with_zero_vip_tiers() {
+        let mut heights = std::collections::BTreeSet::new();
+        let mut crises = std::collections::BTreeSet::new();
+        let mut props = std::collections::BTreeSet::new();
+        for id in 1..=64u64 {
+            let pers = Personality::roll(ActorId(id), 4242);
+            let prof = IndividualityProfile::derive(ActorId(id), 4242, &pers);
+            let active = prof.active_traits();
+            assert!((2..=3).contains(&active.len()), "each citizen must have 2-3 sharp traits");
+            for (i, &a) in active.iter().enumerate() {
+                for &b in &active[i + 1..] {
+                    assert_ne!(a, b, "duplicate trait on actor {id}");
+                    assert!(!a.contradicts(b), "contradictory traits {a:?} & {b:?} on actor {id}");
+                }
+            }
+            heights.insert((prof.silhouette.height_scale * 100.0) as i32);
+            crises.insert(prof.crisis as u8);
+            props.insert(prof.silhouette.prop as u8);
+        }
+        assert!(heights.len() >= 10, "expected diverse heights across 64 citizens");
+        assert!(crises.len() >= 4, "expected diverse crisis reactions across 64 citizens");
+        assert!(props.len() >= 5, "expected diverse carried props across 64 citizens");
     }
 }

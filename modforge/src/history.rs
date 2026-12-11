@@ -124,3 +124,92 @@ pub fn ends_at(figures: &[Figure], events: &[Event]) -> Vec<usize> {
         })
         .collect()
 }
+
+/// Relationship category derived purely from calculated 7-day history events (`NPC-Individuality 1`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TieKind {
+    Neighbor,
+    Rival,
+    CoWorker,
+    SharedCrisis,
+}
+
+/// One real historical tie connecting two figures from calculated pre-wake events (`NPC-Individuality 1`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SocialTie {
+    pub other: u64,
+    pub day: u32,
+    pub place: usize,
+    pub kind: TieKind,
+}
+
+/// Derive real social ties and shared memories for every figure directly from `history::roll` events.
+pub fn derive_social_ties(figures: &[Figure], events: &[Event]) -> Vec<(u64, SocialTie)> {
+    let mut ties = Vec::new();
+    for (i, a) in figures.iter().enumerate() {
+        for b in &figures[i + 1..] {
+            if a.home == b.home {
+                ties.push((a.id, SocialTie { other: b.id, day: 0, place: a.home, kind: TieKind::Neighbor }));
+                ties.push((b.id, SocialTie { other: a.id, day: 0, place: a.home, kind: TieKind::Neighbor }));
+            }
+        }
+    }
+    let mut visited: Vec<(u32, usize, u64)> = Vec::new();
+    for ev in events {
+        match *ev {
+            Event::Fought { day, who, with, at } => {
+                ties.push((who, SocialTie { other: with, day, place: at, kind: TieKind::Rival }));
+                ties.push((with, SocialTie { other: who, day, place: at, kind: TieKind::Rival }));
+            }
+            Event::Died { day, who, by, at } => {
+                ties.push((by, SocialTie { other: who, day, place: at, kind: TieKind::SharedCrisis }));
+            }
+            Event::Moved { day, who, to } => {
+                for &(prev_day, prev_to, prev_who) in &visited {
+                    if prev_day == day && prev_to == to && prev_who != who {
+                        ties.push((who, SocialTie { other: prev_who, day, place: to, kind: TieKind::CoWorker }));
+                        ties.push((prev_who, SocialTie { other: who, day, place: to, kind: TieKind::CoWorker }));
+                    }
+                }
+                visited.push((day, to, who));
+            }
+            Event::Took { .. } => {}
+        }
+    }
+    ties
+}
+
+/// Render a short diegetic memory clause from a calculated `SocialTie` for dialogue voice injection.
+pub fn summarize_tie_memory(tie: &SocialTie) -> String {
+    match tie.kind {
+        TieKind::Neighbor => format!("lived on the same block at lot {}", tie.place),
+        TieKind::Rival => format!("still sore after a scuffle at lot {} on day {}", tie.place, tie.day + 1),
+        TieKind::CoWorker => format!("crossed paths at lot {} on day {}", tie.place, tie.day + 1),
+        TieKind::SharedCrisis => format!("saw trouble at lot {} on day {}", tie.place, tie.day + 1),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn derive_social_ties_extracts_neighbors_rivals_and_coworkers_from_history() {
+        let figs = vec![
+            Figure { id: 1, kind: "citizen".into(), group: Some("town".into()), home: 0 },
+            Figure { id: 2, kind: "citizen".into(), group: Some("town".into()), home: 0 },
+            Figure { id: 3, kind: "raider".into(), group: Some("raiders".into()), home: 2 },
+        ];
+        let events = vec![
+            Event::Moved { day: 1, who: 1, to: 1 },
+            Event::Moved { day: 1, who: 2, to: 1 },
+            Event::Fought { day: 2, who: 1, with: 3, at: 1 },
+        ];
+        let ties = derive_social_ties(&figs, &events);
+        assert!(ties.iter().any(|(a, t)| *a == 1 && t.kind == TieKind::Neighbor && t.other == 2));
+        assert!(ties.iter().any(|(a, t)| *a == 1 && t.kind == TieKind::CoWorker && t.other == 2));
+        assert!(ties.iter().any(|(a, t)| *a == 1 && t.kind == TieKind::Rival && t.other == 3));
+        let summary = summarize_tie_memory(&SocialTie { other: 3, day: 2, place: 1, kind: TieKind::Rival });
+        assert!(summary.contains("day 3"));
+    }
+}

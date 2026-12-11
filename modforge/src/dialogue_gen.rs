@@ -500,6 +500,99 @@ pub fn compose_memory_greeting(
     )
 }
 
+/// Flavor any composed speech line with the speaker's sharp traits and optional 7-day
+/// history tie memory (`NPC-Individuality 1`). Works identically for every citizen.
+pub fn apply_individual_voice(
+    line: &str,
+    profile: &crate::actor::IndividualityProfile,
+    history_tie: Option<&str>,
+    seed: u64,
+) -> String {
+    use crate::actor::SharpTrait;
+    let tag = if profile.has_trait(SharpTrait::Gossip) {
+        pick(
+            &[
+                "Keep this between us, though.",
+                "Heard half the plaza talking about it already.",
+                "You did not hear that from me.",
+            ],
+            seed,
+            101,
+        )
+    } else if profile.has_trait(SharpTrait::Skeptic) {
+        pick(
+            &[
+                "Something about the numbers never quite adds up.",
+                "I will believe it when I see it with my own eyes.",
+                "Too quiet around here if you ask me.",
+            ],
+            seed,
+            102,
+        )
+    } else if profile.has_trait(SharpTrait::Protector) {
+        pick(
+            &[
+                "Look out for your neighbors today.",
+                "Sing out if anybody gives you trouble.",
+                "We keep this street safe together.",
+            ],
+            seed,
+            103,
+        )
+    } else if profile.has_trait(SharpTrait::Frugal) || profile.has_trait(SharpTrait::Hoarder) {
+        pick(
+            &[
+                "Every bolt and canned peach counts.",
+                "Save what you can while shelves are full.",
+                "Prices never stay friendly for long.",
+            ],
+            seed,
+            104,
+        )
+    } else if profile.has_trait(SharpTrait::EarlyRiser) {
+        pick(
+            &[
+                "Best hours are right after dawn.",
+                "Already had two cups before sunrise.",
+            ],
+            seed,
+            105,
+        )
+    } else if profile.has_trait(SharpTrait::NightOwl) {
+        pick(
+            &[
+                "Town only really breathes after sundown.",
+                "Still waking up, honestly.",
+            ],
+            seed,
+            106,
+        )
+    } else if profile.has_trait(SharpTrait::HotHeaded) {
+        pick(
+            &[
+                "Do not waste my time with nonsense.",
+                "Say what you mean and move on.",
+            ],
+            seed,
+            107,
+        )
+    } else {
+        pick(
+            &[
+                "Take it steady out there.",
+                "Good to see a familiar face.",
+            ],
+            seed,
+            108,
+        )
+    };
+
+    match history_tie {
+        Some(tie) if !tie.is_empty() => format!("{line} {tag} ({tie})"),
+        _ => format!("{line} {tag}"),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -554,5 +647,17 @@ mod tests {
         assert!(arc.title.contains("Turf Flashpoint"));
         assert!(arc.featured_org.is_some());
         assert!(arc.climax_beat.contains("storm"));
+    }
+
+    #[test]
+    fn individual_voice_differentiates_citizens_and_weaves_history_ties() {
+        let p1 = Personality::roll(crate::actor::ActorId(1), 99);
+        let p2 = Personality::roll(crate::actor::ActorId(17), 99);
+        let prof1 = crate::actor::IndividualityProfile::derive(crate::actor::ActorId(1), 99, &p1);
+        let prof2 = crate::actor::IndividualityProfile::derive(crate::actor::ActorId(17), 99, &p2);
+        let v1 = apply_individual_voice("Morning!", &prof1, Some("worked beside you on day 3"), 11);
+        let v2 = apply_individual_voice("Morning!", &prof2, None, 29);
+        assert!(v1.contains("worked beside you on day 3"));
+        assert_ne!(v1, v2);
     }
 }

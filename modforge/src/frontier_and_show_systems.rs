@@ -2811,6 +2811,35 @@ impl DiscoveryClueBoard {
     pub fn discovered_count_for(&self, actor_id: u64) -> usize {
         self.discovered.get(&actor_id).map_or(0, BTreeSet::len)
     }
+
+    /// Outer-Wilds-style pull-based rumor/clue thread web (`First-Hour 2`):
+    /// returns empty when an actor stays cozy (0 or 1 clues) and links sequential
+    /// discovered clues only when the actor actively investigates 2+ anomalies.
+    pub fn connected_threads(&self, actor_id: u64) -> Vec<(&str, &str)> {
+        let Some(found) = self.discovered.get(&actor_id) else {
+            return Vec::new();
+        };
+        if found.len() < 2 {
+            return Vec::new();
+        }
+        let ordered: Vec<&str> = self
+            .defs
+            .iter()
+            .filter(|d| found.contains(&d.id))
+            .map(|d| d.id.as_str())
+            .collect();
+        ordered.windows(2).map(|w| (w[0], w[1])).collect()
+    }
+}
+
+/// Cozy-vs-Chaos pacing curve (`First-Hour 3`): returns 0.0 (warm & peaceful) when
+/// playing inside town rules, escalating smoothly 0.0..=1.0 when breaking rules,
+/// pushing Icarus risk, or letting audience ratings flatline.
+pub fn cozy_chaos_escalation(wanted_stars: u8, icarus_risk: f32, ratings_flatline: bool) -> f32 {
+    let crime = (f32::from(wanted_stars) * 0.22).clamp(0.0, 0.70);
+    let risk = (icarus_risk - 0.10).max(0.0) * 0.60;
+    let flatline = if ratings_flatline { 0.25 } else { 0.0 };
+    (crime + risk + flatline).clamp(0.0, 1.0)
 }
 
 /// YAML-driven equilibrium and tension tuning parameters (`First-Hour 3`).
@@ -3361,6 +3390,9 @@ mod tests {
         assert!(ledger.knows_society("player", "anomaly_radio_timecode"));
         assert!(board.discover("radio_941_bleed", 1, "player", &mut ledger).is_none());
         assert_eq!(board.discovered_count_for(1), 1);
+        assert!(board.connected_threads(1).is_empty(), "single clue stays unlinked");
+        assert_eq!(cozy_chaos_escalation(0, 0.0, false), 0.0);
+        assert!(cozy_chaos_escalation(2, 0.5, true) > 0.5);
     }
 
     #[test]
