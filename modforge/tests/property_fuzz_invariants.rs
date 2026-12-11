@@ -6,12 +6,18 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use modforge::causal_bus::{CausalBus, WorldImpulse};
 use modforge::combat::BodyArea;
 use modforge::craft_engine::{
     MaterialSample, ProcessKind, ProcessParams, ToolingTier, run_process,
 };
 use modforge::craft_feel::{ComfortItem, GatherFlow, compute_comfort};
+use modforge::dialogue_gen::{
+    SpeakerTone, SpeechIntent, WorldContext as DialogueWorldContext, compose_line,
+};
 use modforge::env_hazards::{ElementTag, resolve_combo};
+use modforge::espionage_tech::{PatentOffice, TheftOutcome};
+use modforge::forensics::{ForensicsLab, TraceKind};
 use modforge::gun_feel::GunFlow;
 use modforge::item::{
     Armor, BASE_INVENTORY_SLOTS, Equipment, Inventory, ItemDef, ItemKind, ItemRegistry, ItemStack,
@@ -750,6 +756,152 @@ proptest! {
         prices.insert("bread".to_string(), bread_price);
         prices.insert("coffee".to_string(), bread_price * 0.5);
         prop_assert!(s1.service_price(&prices) >= 1);
+    }
+
+    #[test]
+    fn prop_causal_bus_history_strictly_capped_at_256_and_pending_drains(
+        days in 1u32..12u32,
+        per_day in 1usize..60usize,
+    ) {
+        let mut bus = CausalBus::default();
+        for d in 1..=days {
+            for i in 0..per_day {
+                bus.emit(WorldImpulse::PowerOutage {
+                    district: format!("d_{d}_{i}"),
+                });
+            }
+            let drained = bus.drain_for_day(d);
+            prop_assert_eq!(drained.len(), per_day);
+            prop_assert!(bus.pending.is_empty());
+            prop_assert!(bus.history.len() <= 256);
+        }
+    }
+
+    #[test]
+    fn prop_forensics_lab_scrub_prevents_solve_and_unscrubbed_solves(
+        trace_count in 1usize..6usize,
+        lab_skill in 0.2f32..1.5f32,
+        scrub in any::<bool>(),
+    ) {
+        let kinds = [
+            TraceKind::Ballistics,
+            TraceKind::BiologicalTrace,
+            TraceKind::Toolmarks,
+            TraceKind::BootPrint,
+            TraceKind::ChemResidue,
+        ];
+        let traces: Vec<TraceKind> = (0..trace_count).map(|i| kinds[i % kinds.len()].clone()).collect();
+        let mut lab = ForensicsLab::default();
+        let id = lab.record_scene("town", "suspect", traces);
+
+        if scrub {
+            prop_assert!(lab.scrub_scene(id));
+            for _ in 0..20 {
+                let solved = lab.step_day(lab_skill);
+                prop_assert!(solved.is_empty());
+            }
+            prop_assert!(!lab.scenes[&id].solved);
+        } else {
+            let mut solved_any = Vec::new();
+            for _ in 0..25 {
+                solved_any.extend(lab.step_day(lab_skill));
+                if !solved_any.is_empty() {
+                    break;
+                }
+            }
+            prop_assert_eq!(solved_any, vec![("town".to_string(), "suspect".to_string())]);
+            prop_assert!(lab.scenes[&id].solved);
+            prop_assert!(!lab.scrub_scene(id), "already-solved scene must not be scrubbable");
+        }
+    }
+
+    #[test]
+    fn prop_espionage_patent_office_conserves_credits_and_honeypot_triggers(
+        royalty in 0u32..100u32,
+        start_cash in 0u32..250u32,
+        honeypot in any::<bool>(),
+        days in 1usize..8usize,
+    ) {
+        let mut office = PatentOffice::default();
+        office.register_patent("arc_coil", "owner", royalty, honeypot);
+        prop_assert!(office.license("arc_coil", "rival"));
+
+        let theft = office.steal_blueprint("arc_coil");
+        if honeypot {
+            prop_assert_eq!(theft, TheftOutcome::TriggerHoneypotSabotage("arc_coil".into()));
+        } else {
+            prop_assert_eq!(theft, TheftOutcome::StolenClean("arc_coil".into()));
+        }
+
+        let mut credits = BTreeMap::new();
+        credits.insert("owner".to_string(), 100u32);
+        credits.insert("rival".to_string(), start_cash);
+        let initial_sum = 100u32 + start_cash;
+
+        for _ in 0..days {
+            let _ = office.step_day(&mut credits);
+            let now_sum = credits["owner"] + credits["rival"];
+            prop_assert_eq!(now_sum, initial_sum, "patent royalties must conserve credits");
+        }
+    }
+
+    #[test]
+    fn prop_dialogue_gen_compose_line_deterministic_nonempty_and_bounded(
+        seed in any::<u64>(),
+        hour in 0u8..24u8,
+        storm in any::<bool>(),
+        tone_idx in 0usize..6usize,
+        intent_idx in 0usize..6usize,
+    ) {
+        let tones = [
+            SpeakerTone::Warm,
+            SpeakerTone::Formal,
+            SpeakerTone::Bold,
+            SpeakerTone::Abrasive,
+            SpeakerTone::Nervous,
+            SpeakerTone::Weary,
+        ];
+        let intents = [
+            SpeechIntent::SocialGreeting {
+                listener_name: "Alex".into(),
+                affinity: 40,
+            },
+            SpeechIntent::PoliceHalt {
+                officer_name: "Deputy".into(),
+                stars: 2,
+                suspect_armed: false,
+            },
+            SpeechIntent::PolicePursuit {
+                officer_name: "Deputy".into(),
+                stars: 3,
+                suspect_armed: true,
+            },
+            SpeechIntent::WitnessCallout {
+                witness_name: "Mara".into(),
+                crime_label: "theft".into(),
+                stars: 1,
+            },
+            SpeechIntent::ShopPitch {
+                shop_name: "Bakery".into(),
+                item_name: "bread".into(),
+                price: 12,
+            },
+            SpeechIntent::RumorShare {
+                subject_name: "Dell".into(),
+                org_name: "Mill".into(),
+            },
+        ];
+        let ctx = DialogueWorldContext {
+            sim_hour: hour,
+            storm_warning: storm,
+            pleasure: 0.6,
+            town_unrest: 0.2,
+        };
+        let line1 = compose_line(&intents[intent_idx], tones[tone_idx], &ctx, seed);
+        let line2 = compose_line(&intents[intent_idx], tones[tone_idx], &ctx, seed);
+        prop_assert_eq!(&line1, &line2);
+        prop_assert!(!line1.trim().is_empty());
+        prop_assert!(!line1.contains('{') && !line1.contains('}'));
     }
 }
 
