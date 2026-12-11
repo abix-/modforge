@@ -15,9 +15,13 @@ use modforge::craft_feel::{ComfortItem, GatherFlow, compute_comfort};
 use modforge::dialogue_gen::{
     SpeakerTone, SpeechIntent, WorldContext as DialogueWorldContext, compose_line,
 };
+use modforge::economy::{FenceNetwork, MarketBoard};
+use modforge::ecosystem::{EcoPopulation, EcosystemWorld};
 use modforge::env_hazards::{ElementTag, resolve_combo};
 use modforge::espionage_tech::{PatentOffice, TheftOutcome};
+use modforge::flourishing::{CozyVerb, FlourishingBoard, hobby_of};
 use modforge::forensics::{ForensicsLab, TraceKind};
+use modforge::gen_world::EcoNiche;
 use modforge::gun_feel::GunFlow;
 use modforge::item::{
     Armor, BASE_INVENTORY_SLOTS, Equipment, Inventory, ItemDef, ItemKind, ItemRegistry, ItemStack,
@@ -27,6 +31,7 @@ use modforge::loot_juice::fanfare_for_tier;
 use modforge::movement_feel::MovementFlow;
 use modforge::npc_finances::ShopKind;
 use modforge::parry_block::GuardFlow;
+use modforge::rituals::active_ritual;
 use modforge::rules::{RuleGraph, Trigger};
 use modforge::stealth_takedown::{DistractionLure, is_behind_target, lure_attracts_guard};
 use modforge::style_meter::StyleMeter;
@@ -902,6 +907,107 @@ proptest! {
         prop_assert_eq!(&line1, &line2);
         prop_assert!(!line1.trim().is_empty());
         prop_assert!(!line1.contains('{') && !line1.contains('}'));
+    }
+
+    #[test]
+    fn prop_market_board_prices_stay_bounded_and_fence_contraband_premium(
+        steps in prop::collection::vec((0u32..500, 0u32..500), 1..25),
+        base_val in 10u32..10_000u32,
+        cut in 0.0f32..0.9f32,
+    ) {
+        let mut board = MarketBoard::default();
+        for (sup, dem) in steps {
+            board.record_supply("bread", sup);
+            board.record_demand("bread", dem);
+            board.step_prices();
+            let p = board.price_of("bread");
+            prop_assert!(p.is_finite() && (2.0..=500.0).contains(&p));
+        }
+
+        let mut f_legal = FenceNetwork {
+            cut_fraction: cut,
+            total_fenced_credits: 0,
+        };
+        let mut f_contra = FenceNetwork {
+            cut_fraction: cut,
+            total_fenced_credits: 0,
+        };
+        let legal_pay = f_legal.fence_goods(base_val, false);
+        let contra_pay = f_contra.fence_goods(base_val, true);
+        prop_assert!(contra_pay >= legal_pay);
+    }
+
+    #[test]
+    fn prop_ecosystem_poach_domesticate_and_bakery_supply_never_underflow(
+        init_count in 0u32..100,
+        poach_qty in 0u32..150,
+        dom_qty in 0u32..150,
+        milk_req in 0u32..40,
+        egg_req in 0u32..40,
+        storm_mort in 0.0f32..1.0f32,
+    ) {
+        let mut eco = EcosystemWorld::default();
+        eco.populations.insert(
+            "deer".into(),
+            EcoPopulation {
+                species: "deer".into(),
+                niche: EcoNiche::Grazer,
+                count: init_count,
+                carrying_capacity: 120,
+                domesticated: 0,
+                hunger_pressure: 0.1,
+            },
+        );
+        let poached = eco.poach("deer", poach_qty);
+        prop_assert!(poached <= init_count);
+        let _ = eco.domesticate("deer", dom_qty);
+        let _ = eco.step_day(storm_mort);
+        eco.produce_farm_day();
+        let _ = eco.consume_bakery_ingredients(milk_req, egg_req);
+        prop_assert!(eco.populations["deer"].hunger_pressure.is_finite());
+    }
+
+    #[test]
+    fn prop_flourishing_cozy_verbs_symmetric_for_player_and_npc_and_clamped(
+        verbs in prop::collection::vec(0usize..6usize, 1..25),
+        seed in any::<u64>(),
+    ) {
+        let all_verbs = [
+            CozyVerb::Sit,
+            CozyVerb::Coffee,
+            CozyVerb::Fish,
+            CozyVerb::Greet,
+            CozyVerb::Gift,
+            CozyVerb::PetAnimal,
+        ];
+        let mut board = FlourishingBoard::default();
+        for (i, v_idx) in verbs.into_iter().enumerate() {
+            let v = all_verbs[v_idx];
+            board.apply_cozy_verb(1, v, Some(99), i as u64);
+            board.apply_cozy_verb(42, v, Some(99), i as u64);
+        }
+        let d_player = board.drives_of(1);
+        let d_npc = board.drives_of(42);
+        prop_assert_eq!(d_player, d_npc, "Player #1 and NPC #42 must have identical flourishing drives");
+        for val in [
+            d_player.rest,
+            d_player.community,
+            d_player.pleasure,
+            d_player.purpose,
+            d_player.wellbeing(),
+        ] {
+            prop_assert!(val.is_finite() && (0.0..=1.0).contains(&val));
+        }
+        prop_assert_eq!(hobby_of(seed, 1), hobby_of(seed, 1));
+    }
+
+    #[test]
+    fn prop_town_rituals_active_ritual_handles_any_hour_without_panic(
+        hour in -10.0f32..40.0f32,
+    ) {
+        let r1 = active_ritual(hour);
+        let r2 = active_ritual(hour);
+        prop_assert_eq!(r1, r2);
     }
 }
 
