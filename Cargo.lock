@@ -1934,6 +1934,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "nomanshome-mod"
+version = "0.1.0"
+dependencies = [
+ "modforge",
+ "serde",
+ "serde_json",
+ "unityforge",
+]
+
+[[package]]
 name = "nuclearepoch-mod"
 version = "0.1.0"
 dependencies = [
