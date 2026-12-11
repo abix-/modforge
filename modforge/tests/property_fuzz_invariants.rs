@@ -4,8 +4,13 @@
 //! randomized operation streams, extreme boundary/NaN inputs, and truncated/corrupt byte
 //! slices so edge-case panics and conservation leaks are caught automatically.
 
+use modforge::combat::BodyArea;
 use modforge::craft_engine::{
     MaterialSample, ProcessKind, ProcessParams, ToolingTier, run_process,
+};
+use modforge::item::{
+    Armor, BASE_INVENTORY_SLOTS, Equipment, Inventory, ItemDef, ItemKind, ItemRegistry, ItemStack,
+    MAX_INVENTORY_SLOTS,
 };
 use modforge::kernels::advanced::{
     FactionKind, MetaSymmetryEngine, PatentAndFactoryEngine, StructuralGraph, StructuralPiece,
@@ -415,6 +420,102 @@ proptest! {
         prop_assert_eq!(r1.quality, r2.quality);
         prop_assert!(r1.sample.mass_kg.is_finite() && r1.sample.mass_kg > 0.0);
         prop_assert!(r1.sample.structural.purity.is_finite());
+    }
+
+    #[test]
+    fn prop_lotj_equipment_carry_slots_and_lossless_sync_capacity(
+        ops in prop::collection::vec((0u8..5, 0usize..7, 1u32..10), 1..80)
+    ) {
+        let make_def = |name: &str, armor: Option<Armor>, carry_slots: usize| ItemDef {
+            name: name.to_string(),
+            description: String::new(),
+            unique: false,
+            kind: ItemKind::Tool,
+            max_stack: 20,
+            quality_siblings: 3,
+            combat: None,
+            food: None,
+            storage: None,
+            armor,
+            good_for: Default::default(),
+            picture: None,
+            layer_slots: Vec::new(),
+            breaks_when_struck: false,
+            holds_litres: None,
+            carry_slots,
+        };
+        let make_stack = |name: &str, count: u32| ItemStack {
+            item: name.to_string(),
+            count,
+            quality: None,
+            note: None,
+            layers: Vec::new(),
+            litres: 0.0,
+            affixes: Vec::new(),
+            made_day: 0.0,
+            sockets: Default::default(),
+        };
+
+        let plain_def = make_def("scrap", None, 0);
+        let helmet_def = make_def("helmet", Some(Armor { amount: 40.0, area: BodyArea::Head }), 0);
+        let bag_def = make_def("daypack", None, 6);
+        let hybrid_def = make_def("cargo_vest", Some(Armor { amount: 15.0, area: BodyArea::Chest }), 8);
+
+        prop_assert!(!plain_def.is_wearable());
+        prop_assert!(helmet_def.is_wearable());
+        prop_assert!(bag_def.is_wearable());
+        prop_assert!(hybrid_def.is_wearable());
+
+        let mut reg = ItemRegistry::default();
+        for d in [plain_def, helmet_def, bag_def, hybrid_def] {
+            reg.register(d).unwrap();
+        }
+
+        let mut eq = Equipment::default();
+        let mut inv = Inventory::new(BASE_INVENTORY_SLOTS);
+        let gear_names = ["helmet", "daypack", "cargo_vest"];
+
+        for (kind, slot_idx, qty) in ops {
+            match kind {
+                0 => {
+                    let g = gear_names[slot_idx % gear_names.len()];
+                    let _ = eq.wear(make_stack(g, 1));
+                }
+                1 => {
+                    let _ = eq.take_off(slot_idx);
+                }
+                2 => {
+                    let _ = inv.add(make_stack(&format!("item_{slot_idx}"), qty), 20);
+                }
+                _ => {
+                    let target = eq.effective_inventory_slots(&reg);
+                    prop_assert!((BASE_INVENTORY_SLOTS..=MAX_INVENTORY_SLOTS).contains(&target));
+
+                    let occupied_before = inv.slots.iter().filter(|s| s.is_some()).count();
+                    let total_before: u64 = inv
+                        .slots
+                        .iter()
+                        .flatten()
+                        .map(|s| s.count as u64)
+                        .sum();
+
+                    let overflow = inv.sync_capacity(target);
+                    let total_after: u64 = inv
+                        .slots
+                        .iter()
+                        .flatten()
+                        .map(|s| s.count as u64)
+                        .sum::<u64>()
+                        + overflow.iter().map(|s| s.count as u64).sum::<u64>();
+
+                    prop_assert_eq!(inv.slots.len(), target);
+                    prop_assert_eq!(total_after, total_before, "sync_capacity lost or duplicated items");
+                    if occupied_before <= target {
+                        prop_assert!(overflow.is_empty(), "sync_capacity overflowed despite free slots");
+                    }
+                }
+            }
+        }
     }
 }
 
