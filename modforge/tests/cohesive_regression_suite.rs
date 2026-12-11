@@ -4,9 +4,10 @@
 //! conservation, and parameterized ActorId symmetry (Player #1 == NPC #42 == Rival #901)
 //! across every canonical `modforge::kernels` & `modforge::ram_index` subsystem.
 
-use std::alloc::{GlobalAlloc, Layout, System};
+#[allow(dead_code)]
+mod common;
+
 use std::hint::black_box;
-use std::sync::atomic::{AtomicUsize, Ordering};
 
 use modforge::kernels::advanced::*;
 use modforge::kernels::sim::*;
@@ -17,30 +18,8 @@ use modforge::ram_index::{
 };
 use serde::{Deserialize, Serialize};
 
-struct CountingAlloc;
-static ALLOC_COUNT: AtomicUsize = AtomicUsize::new(0);
-
-unsafe impl GlobalAlloc for CountingAlloc {
-    unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
-        ALLOC_COUNT.fetch_add(1, Ordering::Relaxed);
-        // SAFETY: delegates directly to std::alloc::System with identical layout invariants.
-        unsafe { System.alloc(layout) }
-    }
-
-    unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {
-        // SAFETY: delegates directly to std::alloc::System with identical pointer/layout invariants.
-        unsafe { System.dealloc(ptr, layout) }
-    }
-
-    unsafe fn realloc(&self, ptr: *mut u8, layout: Layout, new_size: usize) -> *mut u8 {
-        ALLOC_COUNT.fetch_add(1, Ordering::Relaxed);
-        // SAFETY: delegates directly to std::alloc::System with identical pointer/layout invariants.
-        unsafe { System.realloc(ptr, layout, new_size) }
-    }
-}
-
 #[global_allocator]
-static GLOBAL: CountingAlloc = CountingAlloc;
+static GLOBAL: common::CountingAlloc = common::CountingAlloc;
 
 #[test]
 fn domino_phys_arch_audio_window_breach_wet_arc_conduction_and_repair() {
@@ -173,17 +152,17 @@ fn domino_ram_index_goap_spatial_bio_transit_and_meta_symmetry() {
     let actions = default_town_goap_actions();
     let mut planner = ReusableGoapPlanner::with_capacity(512);
     let _ = planner.plan(&actions, F_SHOP_OPEN, F_GRID_ON | F_HEALTHY, 2, 3, 4_000);
-    let before = ALLOC_COUNT.load(Ordering::Relaxed);
-    let mut cost_sum = 0u64;
-    for _ in 0..50 {
-        let (_, c) = planner
-            .plan(&actions, F_SHOP_OPEN, F_GRID_ON | F_HEALTHY, 2, 3, 4_000)
-            .unwrap();
-        cost_sum += c as u64;
-    }
-    let after = ALLOC_COUNT.load(Ordering::Relaxed);
+    let cost_sum = common::assert_zero_allocs("GOAP planner after warmup", || {
+        let mut sum = 0u64;
+        for _ in 0..50 {
+            let (_, c) = planner
+                .plan(&actions, F_SHOP_OPEN, F_GRID_ON | F_HEALTHY, 2, 3, 4_000)
+                .unwrap();
+            sum += c as u64;
+        }
+        sum
+    });
     black_box(cost_sum);
-    assert_eq!(after - before, 0, "GOAP planner allocated after warmup");
 
     // 3. UniformGrid exact agreement with linear scan after point moves
     let mut grid = UniformGrid::new(0.0, 0.0, 200.0, 200.0, 16.0);

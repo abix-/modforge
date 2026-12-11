@@ -12,9 +12,10 @@
 //! Run with `--test-threads=1` so the global `CountingAlloc` atomic counter is isolated:
 //!   cargo test --manifest-path c:\code\modforge\modforge\Cargo.toml --target-dir c:\code\modforge\target_craft --test perf_concepts_regression -- --test-threads=1 --nocapture
 
-use std::alloc::{GlobalAlloc, Layout, System};
+#[allow(dead_code)]
+mod common;
+
 use std::hint::black_box;
-use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Instant;
 
 use modforge::kernels::advanced::*;
@@ -26,30 +27,8 @@ use modforge::ram_index::{
 };
 use serde::{Deserialize, Serialize};
 
-struct CountingAlloc;
-static ALLOC_COUNT: AtomicUsize = AtomicUsize::new(0);
-
-unsafe impl GlobalAlloc for CountingAlloc {
-    unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
-        ALLOC_COUNT.fetch_add(1, Ordering::Relaxed);
-        // SAFETY: delegates directly to std::alloc::System with identical layout invariants.
-        unsafe { System.alloc(layout) }
-    }
-
-    unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {
-        // SAFETY: delegates directly to std::alloc::System with identical pointer/layout invariants.
-        unsafe { System.dealloc(ptr, layout) }
-    }
-
-    unsafe fn realloc(&self, ptr: *mut u8, layout: Layout, new_size: usize) -> *mut u8 {
-        ALLOC_COUNT.fetch_add(1, Ordering::Relaxed);
-        // SAFETY: delegates directly to std::alloc::System with identical pointer/layout invariants.
-        unsafe { System.realloc(ptr, layout, new_size) }
-    }
-}
-
 #[global_allocator]
-static GLOBAL: CountingAlloc = CountingAlloc;
+static GLOBAL: common::CountingAlloc = common::CountingAlloc;
 
 // ===========================================================================
 // Concept 1: Zero-Allocation Hot Spatial Queries & Incremental Updates
@@ -73,42 +52,37 @@ fn concept_zero_alloc_spatial_queries_and_incremental_updates() {
     grid.query_radius([100.0, 100.0], 24.0, &mut out_rad);
     grid.query_knn([100.0, 100.0], 5, &mut out_knn);
 
-    let before = ALLOC_COUNT.load(Ordering::Relaxed);
-    let mut checksum = 0usize;
+    let checksum = common::assert_zero_allocs("UniformGrid hot queries/moves/rebuilds", || {
+        let mut sum = 0usize;
+        for q in 0..200u32 {
+            let cx = ((q * 23) % 180) as f32 + 10.0;
+            let cz = ((q * 41) % 180) as f32 + 10.0;
+            grid.query_radius([cx, cz], 20.0, &mut out_rad);
+            sum += out_rad.len();
+            grid.query_knn([cx, cz], 5, &mut out_knn);
+            sum += out_knn.len();
+        }
 
-    for q in 0..200u32 {
-        let cx = ((q * 23) % 180) as f32 + 10.0;
-        let cz = ((q * 41) % 180) as f32 + 10.0;
-        grid.query_radius([cx, cz], 20.0, &mut out_rad);
-        checksum += out_rad.len();
-        grid.query_knn([cx, cz], 5, &mut out_knn);
-        checksum += out_knn.len();
-    }
+        // Intra-cell micro-movements must mutate in place with zero heap allocations.
+        for p in &mut pts {
+            let old = p.1;
+            let cell_base_x = (old[0] / 16.0).floor() * 16.0;
+            let cell_base_z = (old[1] / 16.0).floor() * 16.0;
+            let new = [
+                (old[0] + 0.25).min(cell_base_x + 15.5),
+                (old[1] + 0.25).min(cell_base_z + 15.5),
+            ];
+            grid.move_point(p.0, old, new);
+            p.1 = new;
+        }
 
-    // Intra-cell micro-movements must mutate in place with zero heap allocations.
-    for p in &mut pts {
-        let old = p.1;
-        let cell_base_x = (old[0] / 16.0).floor() * 16.0;
-        let cell_base_z = (old[1] / 16.0).floor() * 16.0;
-        let new = [
-            (old[0] + 0.25).min(cell_base_x + 15.5),
-            (old[1] + 0.25).min(cell_base_z + 15.5),
-        ];
-        grid.move_point(p.0, old, new);
-        p.1 = new;
-    }
-
-    // Rebuilding with identical cell distribution reuses cleared cell Vec capacities.
-    for _ in 0..5 {
-        grid.rebuild(&pts);
-    }
-
-    let allocs = ALLOC_COUNT.load(Ordering::Relaxed) - before;
+        // Rebuilding with identical cell distribution reuses cleared cell Vec capacities.
+        for _ in 0..5 {
+            grid.rebuild(&pts);
+        }
+        sum
+    });
     black_box(checksum);
-    assert_eq!(
-        allocs, 0,
-        "Concept 1 REGRESSION: hot UniformGrid queries/intra-cell moves/rebuilds allocated {allocs} times"
-    );
 }
 
 // ===========================================================================
@@ -199,20 +173,17 @@ fn concept_zero_alloc_goap_and_bounded_expansion_cap() {
         let _ = planner.plan(&actions, start, goal, 2, 3, 4_000);
     }
 
-    let before = ALLOC_COUNT.load(Ordering::Relaxed);
-    let mut total_cost = 0u64;
-    for i in 0..100 {
-        let (start, goal) = scenarios[i % scenarios.len()];
-        if let Some((plan, cost)) = planner.plan(&actions, start, goal, 2, 3, 4_000) {
-            total_cost += cost as u64 + plan.len() as u64;
+    let total_cost = common::assert_zero_allocs("ReusableGoapPlanner after warmup", || {
+        let mut sum = 0u64;
+        for i in 0..100 {
+            let (start, goal) = scenarios[i % scenarios.len()];
+            if let Some((plan, cost)) = planner.plan(&actions, start, goal, 2, 3, 4_000) {
+                sum += cost as u64 + plan.len() as u64;
+            }
         }
-    }
-    let allocs = ALLOC_COUNT.load(Ordering::Relaxed) - before;
+        sum
+    });
     black_box(total_cost);
-    assert_eq!(
-        allocs, 0,
-        "Concept 3 REGRESSION: ReusableGoapPlanner allocated {allocs} times after warmup"
-    );
 
     // Adversarial cap test: unreachable goal bit must halt within max_expansions quickly.
     let t0 = Instant::now();
@@ -271,20 +242,17 @@ fn concept_o1_generational_fk_zero_leak_and_zero_alloc_reads() {
     }
 
     // Hot reads across live actors + reverse indexes must perform 0 heap allocations.
-    let before = ALLOC_COUNT.load(Ordering::Relaxed);
-    let mut acc = 0usize;
-    for i in 0..5_000usize {
-        let ak = live_actors[i % live_actors.len()];
-        acc += *wi.actor(ak).unwrap() as usize;
-        acc += wi.items_of(ak).len();
-        acc += wi.memories_of(ak).len();
-    }
-    let allocs = ALLOC_COUNT.load(Ordering::Relaxed) - before;
+    let acc = common::assert_zero_allocs("WorldIndex hot reads", || {
+        let mut sum = 0usize;
+        for i in 0..5_000usize {
+            let ak = live_actors[i % live_actors.len()];
+            sum += *wi.actor(ak).unwrap() as usize;
+            sum += wi.items_of(ak).len();
+            sum += wi.memories_of(ak).len();
+        }
+        sum
+    });
     black_box(acc);
-    assert_eq!(
-        allocs, 0,
-        "Concept 4 REGRESSION: WorldIndex hot reads allocated {allocs} times"
-    );
 }
 
 // ===========================================================================
@@ -445,7 +413,7 @@ fn concept_bounded_graph_propagation_and_cycle_safety() {
 // ===========================================================================
 
 #[test]
-fn concept_sustained_soak_conservation_and_no_quadratic_drift() {
+fn concept_sustained_endurance_conservation_and_no_quadratic_drift() {
     let mut mkt = ConservedMarketEngine::new(100_000);
     for id in 1..=20u64 {
         mkt.register_actor(id, 5_000);
@@ -485,7 +453,7 @@ fn concept_sustained_soak_conservation_and_no_quadratic_drift() {
     assert_eq!(
         mkt.total_money_supply(),
         supply0,
-        "Concept 7 REGRESSION: money conservation drifted after 400-tick soak"
+        "Concept 7 REGRESSION: money conservation drifted after 400-tick endurance run"
     );
     assert!(
         (late_us + 2_000) < (early_us + 2_000) * 6,
