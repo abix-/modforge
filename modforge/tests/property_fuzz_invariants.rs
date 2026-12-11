@@ -4,8 +4,17 @@
 //! randomized operation streams, extreme boundary/NaN inputs, and truncated/corrupt byte
 //! slices so edge-case panics and conservation leaks are caught automatically.
 
-use modforge::kernels::advanced::{StructuralGraph, StructuralPiece};
-use modforge::kernels::sim::{ConservedMarketEngine, RoomAtmos, RoomAtmosNetwork};
+use modforge::craft_engine::{
+    MaterialSample, ProcessKind, ProcessParams, ToolingTier, run_process,
+};
+use modforge::kernels::advanced::{
+    FactionKind, MetaSymmetryEngine, PatentAndFactoryEngine, StructuralGraph, StructuralPiece,
+    SurfaceMaterial, TransitEngine, VehicleMode, compute_occluded_sound,
+};
+use modforge::kernels::sim::{
+    ChemVector, ClueKind, ConservedMarketEngine, EpistemicLawEngine, EpistemicSocialEngine,
+    FoodWebState, RoomAtmos, RoomAtmosNetwork, ScopedLaw, SpeciesKind, evaluate_biochemistry,
+};
 use modforge::ram_index::town_goap::default_town_goap_actions;
 use modforge::ram_index::{
     DEFAULT_ZSTD_LEVEL, ReusableGoapPlanner, UniformGrid, WorldIndex, decode_compressed_snapshot,
@@ -215,6 +224,197 @@ proptest! {
         let p = sg.add_piece(StructuralPiece::new("p", 1, false, 100.0, true, true));
         sg.add_support(f, p);
         let _ = sg.apply_breach_damage(1, p, breach_dmg);
+    }
+
+    #[test]
+    fn prop_epistemic_law_dvr_wipe_and_cold_case_never_leak_or_panic(
+        suspect in 1u64..100u64,
+        detective in 101u64..200u64,
+        tick in 1u32..10_000u32,
+        shed_clue in any::<bool>(),
+    ) {
+        let mut law = EpistemicLawEngine::default();
+        law.enact_law(ScopedLaw {
+            zone: "plaza".into(),
+            prohibited_act: "theft".into(),
+            fine: 100,
+            jail_days: 1,
+            enacted_by: detective,
+        });
+        let dvr = law
+            .record_dvr("plaza", suspect, "theft", tick, true, false)
+            .unwrap();
+        if shed_clue {
+            law.shed_clue(ClueKind::ToolMarkBatch, suspect, Some("B-1".into()), "plaza", tick);
+        }
+        prop_assert!(law.wipe_dvr(suspect, dvr));
+        let case = law.investigate_zone(detective, "plaza", "theft");
+        if shed_clue {
+            let cid = case.expect("clue must still convict after DVR wipe");
+            prop_assert_eq!(law.cases[cid].suspect, suspect);
+        } else {
+            prop_assert!(case.is_none(), "wiped DVR with 0 clues must never leak omnisciently");
+        }
+    }
+
+    #[test]
+    fn prop_epistemic_social_gossip_spin_and_elections_never_leak_or_nan(
+        stories in prop::collection::vec((1u64..=6, -1.0f32..=1.0f32, any::<bool>()), 1..40),
+        unknown_rumor in 500u64..1_000u64,
+    ) {
+        let mut soc = EpistemicSocialEngine::default();
+        // Sharing an unknown rumor ID must always be blocked.
+        prop_assert!(!soc.share_gossip(1, 2, unknown_rumor, 0.2));
+        for (target, delta, verified) in stories {
+            soc.publish_story(1, target, delta, verified);
+        }
+        let candidates = [1u64, 2, 3, 4, 5, 6];
+        let winner = soc.run_election(&candidates).expect("non-empty candidates must yield winner");
+        prop_assert!(candidates.contains(&winner));
+        prop_assert!(soc.run_election(&[]).is_none());
+    }
+
+    #[test]
+    fn prop_patent_factory_and_piracy_forensics_conserve_scrap_and_royalties(
+        owner in 1u64..50u64,
+        royalty in 1i64..50i64,
+        qty in 1u32..10u32,
+        scrap_per_unit in 1u32..4u32,
+    ) {
+        let mut pf = PatentAndFactoryEngine::default();
+        let bp = pf.register_blueprint(owner, "Widget", scrap_per_unit, 0.85);
+        prop_assert!(pf.file_patent(owner, bp, royalty));
+        let needed = scrap_per_unit * qty;
+        pf.org_scrap_stock.insert(10, needed);
+        pf.org_scrap_stock.insert(20, needed);
+
+        let legit = pf.produce_factory_batch(10, bp, qty, true).unwrap();
+        let pirated = pf.produce_factory_batch(20, bp, qty, false).unwrap();
+        prop_assert_eq!(pf.patents[&bp].total_royalties_earned, royalty * (qty as i64));
+        prop_assert_eq!(pf.org_scrap_stock[&10], 0);
+        prop_assert_eq!(pf.org_scrap_stock[&20], 0);
+        prop_assert!(pf.audit_piracy_forensics(&legit[0]).is_none());
+        prop_assert_eq!(pf.audit_piracy_forensics(&pirated[0]), Some(owner));
+    }
+
+    #[test]
+    fn prop_transit_fuel_conservation_blackout_stall_and_convoy_raid(
+        owner in 1u64..50u64,
+        raider in 51u64..100u64,
+        qty in 1u32..100u32,
+        dist in 0.1f32..25.0f32,
+    ) {
+        let mut tr = TransitEngine::default();
+        let tram = tr.spawn_vehicle(VehicleMode::GridTram, None);
+        prop_assert!(tr.drive_distance(tram, dist, false).is_err(), "GridTram must stall when grid is off");
+
+        let car = tr.spawn_vehicle(VehicleMode::Car, Some(owner));
+        let loaded = tr.load_cargo(owner, car, "crate", qty).is_ok();
+        let _ = tr.drive_distance(car, dist, true);
+        let seized = tr.intercept_convoy(raider, car).unwrap();
+        let expected = if loaded { qty } else { 0 };
+        prop_assert_eq!(seized.get("crate").copied().unwrap_or(0), expected);
+    }
+
+    #[test]
+    fn prop_bio_chemistry_and_food_web_stay_finite_across_all_species(
+        caffeine in 0.0f32..2.0f32,
+        nutrients in 0.0f32..2.0f32,
+        alcohol in 0.0f32..2.0f32,
+        toxins in 0.0f32..2.0f32,
+        actor in 1u64..50u64,
+    ) {
+        let chem = ChemVector {
+            caffeine,
+            nutrients,
+            ethanol: alcohol,
+            heavy_metal: toxins,
+            ..Default::default()
+        };
+        for sp in [SpeciesKind::Human, SpeciesKind::AlienGrey] {
+            let eff = evaluate_biochemistry(sp, chem);
+            prop_assert!(eff.energy_delta.is_finite());
+            prop_assert!(eff.health_delta.is_finite());
+        }
+        let mut web = FoodWebState::default();
+        let harvest = web.harvest_crop(actor, "terrace");
+        prop_assert!(harvest.units > 0);
+    }
+
+    #[test]
+    fn prop_audio_occlusion_is_monotonic_with_walls_doors_and_distance(
+        loudness in 10.0f32..130.0f32,
+        dist in 1.0f32..60.0f32,
+        extra_dist in 0.0f32..40.0f32,
+        doors in 0u32..4u32,
+        walls in 0u32..4u32,
+    ) {
+        let base = compute_occluded_sound(SurfaceMaterial::Glass, loudness, dist, doors, walls, 35.0);
+        let more_walls = compute_occluded_sound(SurfaceMaterial::Glass, loudness, dist, doors, walls + 1, 35.0);
+        let farther = compute_occluded_sound(SurfaceMaterial::Glass, loudness, dist + extra_dist, doors, walls, 35.0);
+
+        prop_assert!(base.attenuated_db.is_finite());
+        prop_assert!(more_walls.attenuated_db <= base.attenuated_db + 1e-4);
+        prop_assert!(farther.attenuated_db <= base.attenuated_db + 1e-4);
+    }
+
+    #[test]
+    fn prop_meta_symmetry_extinction_and_wall_breach_deterrence(
+        members in prop::collection::vec(10u64..200u64, 1..8),
+        breaches in 1usize..5usize,
+    ) {
+        let mut uniq: Vec<u64> = members;
+        uniq.sort_unstable();
+        uniq.dedup();
+        let mut meta = MetaSymmetryEngine::default();
+        meta.register_faction(2, FactionKind::RivalHumanBunker, uniq.clone());
+        meta.register_faction(3, FactionKind::AlienBroadcast, vec![900]);
+
+        for b in 0..breaches {
+            let _ = meta.breach_perimeter_wall(2);
+            prop_assert!(meta.factions[&3].alien_deterrence_level >= (b as u32 + 1).min(1));
+        }
+
+        for (i, &m) in uniq.iter().enumerate() {
+            let next = meta.record_death_and_succeed(2, m);
+            let is_last = i + 1 == uniq.len();
+            prop_assert_eq!(next.is_none(), is_last);
+            prop_assert_eq!(meta.factions[&2].extinct, is_last);
+        }
+    }
+
+    #[test]
+    fn prop_craft_engine_run_process_is_deterministic_and_finite(
+        seed in any::<u64>(),
+        temp_c in 20.0f32..1400.0f32,
+        duration_mins in 1.0f32..180.0f32,
+        kind_idx in 0usize..7usize,
+        day in 1u32..365u32,
+    ) {
+        let kinds = [
+            ProcessKind::HeatSmelt,
+            ProcessKind::MixAlloy,
+            ProcessKind::ShapeMachine,
+            ProcessKind::JoinFasten,
+            ProcessKind::FermentDistill,
+            ProcessKind::WireCircuit,
+            ProcessKind::ExposeImbue,
+        ];
+        let s1 = MaterialSample::sample_from_origin(seed, "copper", "ridge", day, 1);
+        let s2 = MaterialSample::sample_from_origin(seed.wrapping_add(7), "fulgurite", "crater", day, 2);
+        let params = ProcessParams {
+            kind: kinds[kind_idx],
+            temperature_c: temp_c,
+            duration_mins,
+            tooling: ToolingTier::BenchJigs,
+            ventilated: true,
+        };
+        let r1 = run_process(&[s1.clone(), s2.clone()], params, 42, day).unwrap();
+        let r2 = run_process(&[s1, s2], params, 42, day).unwrap();
+        prop_assert_eq!(r1.discovered_signature, r2.discovered_signature);
+        prop_assert_eq!(r1.quality, r2.quality);
+        prop_assert!(r1.sample.mass_kg.is_finite() && r1.sample.mass_kg > 0.0);
+        prop_assert!(r1.sample.structural.purity.is_finite());
     }
 }
 
