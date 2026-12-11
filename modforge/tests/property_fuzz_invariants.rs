@@ -4,6 +4,7 @@
 //! randomized operation streams, extreme boundary/NaN inputs, and truncated/corrupt byte
 //! slices so edge-case panics and conservation leaks are caught automatically.
 
+use modforge::chemistry::{AcousticBarrier, MatterProps, attenuate_sound};
 use modforge::combat::BodyArea;
 use modforge::craft_engine::{
     MaterialSample, ProcessKind, ProcessParams, ToolingTier, run_process,
@@ -12,6 +13,11 @@ use modforge::item::{
     Armor, BASE_INVENTORY_SLOTS, Equipment, Inventory, ItemDef, ItemKind, ItemRegistry, ItemStack,
     MAX_INVENTORY_SLOTS,
 };
+use modforge::monument::Roll;
+use modforge::parry_block::GuardFlow;
+use modforge::storm::GeneratedStorm;
+use modforge::style_meter::StyleMeter;
+use modforge::worldgen::carve_maze;
 use modforge::kernels::advanced::{
     FactionKind, MetaSymmetryEngine, PatentAndFactoryEngine, StructuralGraph, StructuralPiece,
     SurfaceMaterial, TransitEngine, VehicleMode, compute_occluded_sound,
@@ -516,6 +522,83 @@ proptest! {
                 }
             }
         }
+    }
+
+    #[test]
+    fn prop_chemistry_matter_props_and_sound_attenuation_stay_finite_and_monotonic(
+        rate in 0.0f32..1.0f32,
+        dt in 0.01f32..5.0f32,
+        base_r in 5.0f32..100.0f32,
+        sealed in any::<bool>(),
+    ) {
+        let mut a = MatterProps::electronics();
+        let mut b = MatterProps::water();
+        MatterProps::conduct_between(&mut a, &mut b, rate);
+        let _ = a.tick(dt, sealed);
+        let _ = b.tick(dt, sealed);
+        prop_assert!(a.temperature_c.is_finite() && b.temperature_c.is_finite());
+        prop_assert!(a.wetness.is_finite() && b.wetness.is_finite());
+        prop_assert!(a.oxygen.is_finite() && b.oxygen.is_finite());
+
+        let (r0, _) = attenuate_sound(base_r, &[]);
+        let (r1, _) = attenuate_sound(base_r, &[AcousticBarrier::ClosedDoor]);
+        let (r2, _) = attenuate_sound(
+            base_r,
+            &[AcousticBarrier::ClosedDoor, AcousticBarrier::ClosedDoor],
+        );
+        prop_assert!(r0.is_finite() && r1.is_finite() && r2.is_finite());
+        prop_assert!(r1 <= r0 + 1e-4);
+        prop_assert!(r2 <= r1 + 1e-4);
+    }
+
+    #[test]
+    fn prop_storm_generated_roll_is_deterministic_with_valid_rgb_and_intensity(
+        seed in any::<u64>(),
+        storm_num in 1u32..50u32,
+        elapsed in 0.0f32..600.0f32,
+        rods in 0usize..10usize,
+    ) {
+        let s1 = GeneratedStorm::roll(seed, storm_num);
+        let s2 = GeneratedStorm::roll(seed, storm_num);
+        prop_assert_eq!(s1.sky_rgb(), s2.sky_rgb());
+        prop_assert_eq!(s1.wipes_topside(), s2.wipes_topside());
+        prop_assert_eq!(s1.harvestable_kw(rods), s2.harvestable_kw(rods));
+        for ch in s1.sky_rgb() {
+            prop_assert!(ch.is_finite() && (0.0..=1.0).contains(&ch));
+        }
+        let intensity = s1.intensity_at(elapsed, [10.0, 0.0, 10.0], true);
+        prop_assert!(intensity.is_finite() && intensity >= 0.0);
+    }
+
+    #[test]
+    fn prop_combat_guard_flow_and_style_meter_stay_finite_and_bounded(
+        events in prop::collection::vec((any::<bool>(), 0.0f32..80.0f32, any::<bool>()), 1..40)
+    ) {
+        let mut guard = GuardFlow::default();
+        let mut style = StyleMeter::default();
+        for (blocking, dmg, is_kill) in events {
+            guard.set_blocking(blocking);
+            guard.tick();
+            let _ = guard.on_incoming_hit(dmg);
+            let _ = style.record_event("HIT", dmg, is_kill);
+            style.tick(0.25);
+            let mult = style.viewer_hype_mult();
+            prop_assert!(mult.is_finite() && mult >= 1.0);
+        }
+    }
+
+    #[test]
+    fn prop_worldgen_carve_maze_is_deterministic_and_bounded(
+        seed in any::<u64>(),
+        n in 3usize..=12usize,
+    ) {
+        let clearing = vec![false; n * n];
+        let mut r1 = Roll::new(seed);
+        let mut r2 = Roll::new(seed);
+        let m1 = carve_maze(n, &clearing, &mut r1);
+        let m2 = carve_maze(n, &clearing, &mut r2);
+        prop_assert_eq!(m1.len(), n * n);
+        prop_assert_eq!(m1, m2);
     }
 }
 
