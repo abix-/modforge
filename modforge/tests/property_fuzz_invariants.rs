@@ -6,6 +6,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use glam::Vec2;
 use modforge::banking::BankingSystem;
 use modforge::causal_bus::{CausalBus, WorldImpulse};
 use modforge::combat::BodyArea;
@@ -16,10 +17,13 @@ use modforge::craft_feel::{ComfortItem, GatherFlow, compute_comfort};
 use modforge::dialogue_gen::{
     SpeakerTone, SpeechIntent, WorldContext as DialogueWorldContext, compose_line,
 };
+use modforge::drug_economy::{ChemVector as DrugChemVector, DrugEconomy, SpeciesBiology};
 use modforge::economy::{FenceNetwork, MarketBoard};
 use modforge::ecosystem::{EcoPopulation, EcosystemWorld};
 use modforge::env_hazards::{ElementTag, resolve_combo};
 use modforge::espionage_tech::{PatentOffice, TheftOutcome};
+use modforge::faction::EnforcerKind;
+use modforge::fire::{Fire, FireDef, put_out as fire_put_out, sounds as fire_sounds};
 use modforge::flourishing::{CozyVerb, FlourishingBoard, hobby_of};
 use modforge::forensics::{ForensicsLab, TraceKind};
 use modforge::gen_world::EcoNiche;
@@ -31,6 +35,9 @@ use modforge::item::{
 use modforge::loot_juice::fanfare_for_tier;
 use modforge::movement_feel::MovementFlow;
 use modforge::npc_finances::ShopKind;
+use modforge::organizations::{
+    DiplomaticStance, OrgKind, OrganizationLedger, generate_org_identity,
+};
 use modforge::parry_block::GuardFlow;
 use modforge::power::{MunicipalGrid, share as power_share};
 use modforge::prison::{InmateStatus, PrisonSystem};
@@ -39,6 +46,7 @@ use modforge::rituals::active_ritual;
 use modforge::rules::{RuleGraph, Trigger};
 use modforge::stealth_takedown::{DistractionLure, is_behind_target, lure_attracts_guard};
 use modforge::style_meter::StyleMeter;
+use modforge::wanted::{ClueKind as WantedClueKind, WantedState, WantedWorld};
 use modforge::kernels::advanced::{
     FactionKind, MetaSymmetryEngine, PatentAndFactoryEngine, StructuralGraph, StructuralPiece,
     SurfaceMaterial, TransitEngine, VehicleMode, compute_occluded_sound,
@@ -1120,6 +1128,173 @@ proptest! {
             initial_sum,
             "daily rent collection must conserve credits"
         );
+    }
+
+    #[test]
+    fn prop_fire_spread_burn_detector_and_extinguisher_distance_monotonic(
+        spread_after in 1.0f32..30.0,
+        extra_burn in 1.0f32..60.0,
+        spread_reach in 0.5f32..10.0,
+        smoke_reach in 1.0f32..25.0,
+        dt1 in 0.1f32..15.0,
+        dt2 in 0.1f32..80.0,
+        fx in -40.0f32..40.0,
+        fy in -40.0f32..40.0,
+        ext_reach in 0.5f32..20.0,
+    ) {
+        let def = FireDef {
+            spread_after,
+            spread_reach,
+            burns_for: spread_after + extra_burn,
+            smoke_reach,
+        };
+        let mut fire = Fire::default();
+        prop_assert!(!fire.catches(&def, 0.0), "brand-new fire must not spread before spread_after");
+        let done1 = fire.burn(&def, dt1);
+        prop_assert_eq!(done1, fire.burnt >= def.burns_for);
+        if fire.burnt >= def.spread_after {
+            prop_assert!(fire.catches(&def, spread_reach * 0.5));
+            prop_assert!(!fire.catches(&def, spread_reach + 0.5));
+        }
+        let done2 = fire.burn(&def, dt2);
+        if done1 {
+            prop_assert!(done2, "once burned away, fire must remain burned away");
+        }
+
+        let fires = [Vec2::new(fx, fy), Vec2::new(fx + 100.0, fy + 100.0)];
+        let d0 = fires[0].distance(Vec2::ZERO);
+        let d1 = fires[1].distance(Vec2::ZERO);
+        prop_assert_eq!(
+            fire_sounds(&def, Vec2::ZERO, fires),
+            d0 <= smoke_reach || d1 <= smoke_reach
+        );
+        let small = fire_put_out(Vec2::ZERO, ext_reach, &fires);
+        let larger = fire_put_out(Vec2::ZERO, ext_reach + 10.0, &fires);
+        prop_assert!(
+            small.len() <= larger.len(),
+            "wider extinguisher reach must put out at least as many fires"
+        );
+    }
+
+    #[test]
+    fn prop_wanted_world_stopped_witness_and_blackout_cctv_never_dispatch(
+        severity in 0u8..12,
+        delay in -5.0f32..20.0,
+        tick_dt in 0.1f32..40.0,
+        station_eta in -2.0f32..30.0,
+        is_cloud in any::<bool>(),
+    ) {
+        let mut w = WantedWorld::default();
+        let wid = w.witness_crime(
+            "Clerk",
+            "town",
+            "player",
+            severity,
+            vec![WantedClueKind::Clothing],
+            delay,
+        );
+        prop_assert!(w.stop_witness(wid), "stopping an active witness must succeed");
+        prop_assert!(!w.stop_witness(wid), "stopping the same witness twice must return false");
+
+        let dispatches = w.tick(tick_dt, EnforcerKind::TownPolice, station_eta);
+        prop_assert!(dispatches.is_empty(), "stopped witness must trigger zero dispatches");
+        let prof = w.profile("town", "player");
+        prop_assert_eq!(prof.state, WantedState::Clear);
+        prop_assert_eq!(prof.stars, 0);
+
+        prop_assert!(
+            !w.log_cctv("town", "player", is_cloud, true, severity),
+            "camera blackout must block both local and cloud CCTV"
+        );
+        prop_assert_eq!(w.profile("town", "player").state, WantedState::Clear);
+
+        // Local CCTV can always be wiped; cloud CCTV cannot be shed.
+        prop_assert!(w.log_cctv("town", "player", false, false, severity));
+        prop_assert!(w.profile("town", "player").stars <= 6);
+        prop_assert!(w.wipe_local_cctv("town", "player"));
+        prop_assert!(w.log_cctv("town", "player", true, false, severity));
+        prop_assert!(!w.shed_clue("town", "player", WantedClueKind::CctvCloud));
+    }
+
+    #[test]
+    fn prop_drug_economy_derive_logical_effect_stays_finite_and_non_negative(
+        lipid_need in -1.0f32..2.0,
+        alk_aff in -2.0f32..2.0,
+        horm_aff in -2.0f32..2.0,
+        sulf_aff in -2.0f32..2.0,
+        lipids in 0.0f32..1.5,
+        alkaloids in 0.0f32..1.5,
+        hormones in 0.0f32..1.5,
+        sulfur in 0.0f32..1.5,
+        salts in 0.0f32..1.5,
+    ) {
+        let bio = SpeciesBiology {
+            species: "test_species".to_string(),
+            lipid_need,
+            alkaloid_affinity: alk_aff,
+            hormone_affinity: horm_aff,
+            sulfur_affinity: sulf_aff,
+        };
+        let chem = DrugChemVector {
+            lipids,
+            alkaloids,
+            hormones,
+            sulfur,
+            salts,
+        };
+        let eff = DrugEconomy::derive_logical_effect(&bio, &chem);
+        let eff2 = DrugEconomy::derive_logical_effect(&bio, &chem);
+        prop_assert_eq!(&eff, &eff2, "derive_logical_effect must be deterministic");
+        prop_assert!(eff.potency_mult.is_finite() && eff.potency_mult >= 0.0);
+        prop_assert!(eff.toxicity_mult.is_finite() && eff.toxicity_mult >= 0.0);
+        prop_assert!(eff.addiction_mult.is_finite() && eff.addiction_mult >= 0.0);
+    }
+
+    #[test]
+    fn prop_organization_identity_and_relations_deterministic_and_symmetric(
+        seed_a in any::<u64>(),
+        seed_b in any::<u64>(),
+        kind_a_idx in 0usize..3,
+        kind_b_idx in 0usize..3,
+        stance_idx in 0usize..5,
+        capital_a in 100i64..50_000,
+        capital_b in 100i64..50_000,
+    ) {
+        let kinds = [OrgKind::Company, OrgKind::Gang, OrgKind::Civic];
+        let stances = [
+            DiplomaticStance::Alliance,
+            DiplomaticStance::TradePact,
+            DiplomaticStance::Neutral,
+            DiplomaticStance::Embargo,
+            DiplomaticStance::War,
+        ];
+        let ka = kinds[kind_a_idx];
+        let kb = kinds[kind_b_idx];
+        let stance = stances[stance_idx];
+
+        let (name1, ticker1) = generate_org_identity(seed_a, ka, "Suburb");
+        let (name2, ticker2) = generate_org_identity(seed_a, ka, "Suburb");
+        prop_assert_eq!(name1, name2);
+        prop_assert_eq!(&ticker1, &ticker2);
+        prop_assert_eq!(ticker1.is_some(), ka == OrgKind::Company);
+        if let Some(t) = ticker1 {
+            prop_assert_eq!(t.len(), 4);
+        }
+
+        let mut ledger = OrganizationLedger::default();
+        let mut prices = BTreeMap::new();
+        let a = ledger.found(seed_a, ka, "Suburb", 1, None, capital_a, &mut prices);
+        let b = ledger.found(seed_b, kb, "Downtown", 2, None, capital_b, &mut prices);
+        prop_assert_ne!(a, b);
+        prop_assert_eq!(ledger.relation(a, a), DiplomaticStance::Alliance);
+        prop_assert_eq!(ledger.relation(a, b), DiplomaticStance::Neutral);
+        ledger.set_relation(a, b, stance);
+        prop_assert_eq!(
+            ledger.relation(a, b),
+            ledger.relation(b, a),
+            "inter-org diplomatic stance must be strictly symmetric"
+        );
+        prop_assert_eq!(ledger.relation(a, b), stance);
     }
 }
 
