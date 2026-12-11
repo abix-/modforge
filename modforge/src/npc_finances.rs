@@ -194,7 +194,7 @@ impl NpcFinanceLedger {
         true
     }
 
-    /// Zero-sum conserved cash transfer between two enrolled actors (`Cohesion-2`).
+    /// Zero-sum conserved cash transfer between two enrolled actors (`Cohesion-2` + `DRY-6`).
     pub fn transfer(&mut self, from_actor: u64, to_actor: u64, amount: i64) -> bool {
         if amount < 0 || from_actor == to_actor {
             return false;
@@ -209,6 +209,15 @@ impl NpcFinanceLedger {
             to.cash += amount;
         }
         true
+    }
+
+    /// Project all enrolled actor cash balances into the canonical `kernels::TransferLedger` (`DRY-6`).
+    pub fn to_transfer_ledger(&self) -> crate::kernels::TransferLedger {
+        let mut ledger = crate::kernels::TransferLedger::default();
+        for (&aid, acc) in &self.accounts {
+            ledger.seed(format!("actor:{aid}"), acc.cash.max(0));
+        }
+        ledger
     }
 
     /// Read an actor's pleasure as a normalized `0.0..=1.0` fraction (default `0.5`).

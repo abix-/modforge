@@ -89,6 +89,25 @@ impl ForensicsLab {
         }
         solved
     }
+
+    /// Project solved crime scenes into the canonical `kernels::KnowledgeLedger` (`DRY-6`).
+    pub fn sync_solved_to_knowledge_ledger(
+        &self,
+        ledger: &mut crate::kernels::KnowledgeLedger,
+        observer: &str,
+    ) -> usize {
+        let mut added = 0usize;
+        for s in self.scenes.values() {
+            if !s.solved {
+                continue;
+            }
+            if !ledger.knows_society(observer, &s.society) {
+                ledger.discover_society(observer, &s.society);
+                added += 1;
+            }
+        }
+        added
+    }
 }
 
 #[cfg(test)]
