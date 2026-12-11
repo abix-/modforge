@@ -190,7 +190,8 @@ impl Town {
         // shoulder-to-shoulder inward-facing storefronts and 4 offset pinwheel portals.
         let plaza_half = 20.0_f32;
         let plaza_lot = Vec2::new(24.0, 22.0);
-        let ring_r = 138.0_f32;
+        let lot_step = w.max(20.0);
+        let ring_r = if lot_step > 20.5 { 162.0_f32 } else { 138.0_f32 };
         let portal_end = 44.0_f32;
 
         for q in 0..4u32 {
@@ -246,8 +247,11 @@ impl Town {
                 house: false,
             });
 
-            // Cozy Ring 2 residential lots flanking the collector street (13 per quadrant = 52 total)
-            for cx in [22.0_f32, 42.0, 62.0, 82.0, 102.0, 122.0] {
+            // Cozy Ring 2 residential lots flanking the collector street (spaced by `lot_step` so
+            // full 1:1 houses up to 24x32m sit cleanly with zero lot overlap, Coherence-1).
+            let south_x0 = 12.0 + lot_step * 0.5;
+            for k in 0..6 {
+                let cx = south_x0 + k as f32 * lot_step;
                 lots.push(Lot {
                     part: Part::Residential,
                     at: rot_q(q, Vec2::new(cx, 61.0)),
@@ -256,7 +260,9 @@ impl Town {
                     house: true,
                 });
             }
-            for cx in [2.0_f32, 22.0, 42.0, 62.0, 82.0, 102.0, 122.0] {
+            let north_x0 = -10.0 + lot_step * 0.5;
+            for k in 0..7 {
+                let cx = north_x0 + k as f32 * lot_step;
                 lots.push(Lot {
                     part: Part::Residential,
                     at: rot_q(q, Vec2::new(cx, 103.0)),
@@ -945,6 +951,26 @@ impl Town {
             .collect()
     }
 
+    /// Whether a transit corridor or outdoor path segment `a..=b` stays strictly
+    /// clear of every building lot AABB by at least `margin` metres (Coherence-3).
+    pub fn right_of_way_clear(&self, a: Vec2, b: Vec2, margin: f32) -> bool {
+        let len = a.distance(b);
+        let steps = (len.ceil() as usize).max(1);
+        for i in 0..=steps {
+            let t = i as f32 / steps as f32;
+            let p = a.lerp(b, t);
+            for lot in &self.lots {
+                let d = p - lot.at;
+                let hx = lot.size.x * 0.5 + margin;
+                let hy = lot.size.y * 0.5 + margin;
+                if d.dot(lot.front.perp()).abs() < hx && d.dot(lot.front).abs() < hy {
+                    return false;
+                }
+            }
+        }
+        true
+    }
+
     /// Whether `p` falls inside the paved corridor of any street (plus `pad` m).
     fn on_any_street(&self, p: Vec2, pad: f32) -> bool {
         self.streets.iter().any(|s| {
@@ -1226,6 +1252,25 @@ mod town_zone_tests {
                     town.lots[i].at
                 );
             }
+            // Coherence-3: Plaza promenade ring at +-14.5m is strictly clear of all building lots,
+            // whereas the old hardcoded +-28.0m diamond sliced straight through Plaza storefronts.
+            let c = town.plaza_center();
+            let ring = [
+                c + Vec2::new(-14.5, -14.5),
+                c + Vec2::new(14.5, -14.5),
+                c + Vec2::new(14.5, 14.5),
+                c + Vec2::new(-14.5, 14.5),
+            ];
+            for k in 0..4 {
+                assert!(
+                    town.right_of_way_clear(ring[k], ring[(k + 1) % 4], 1.5),
+                    "seed {seed}: Plaza promenade tram segment {k} must stay clear of all building lots"
+                );
+            }
+            assert!(
+                !town.right_of_way_clear(c + Vec2::new(0.0, -28.0), c + Vec2::new(28.0, 0.0), 1.0),
+                "seed {seed}: old +-28m diamond must be flagged as intersecting Plaza lots"
+            );
         }
         assert_eq!(seen_rotations.len(), 4, "must test all 4 90-degree town rotations");
     }

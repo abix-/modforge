@@ -18,7 +18,7 @@
 
 use glam::{Vec2, Vec3};
 
-use crate::monument::{Roll, WALL, door, spaced, window};
+use crate::monument::{Roll, WALL, door, window};
 use crate::structure::{Hatch, LightDef, Opening, Rgb, RoomDef, Side, SolidDef, StructureDef, turned, validate};
 /// What a house varies by.
 #[derive(Clone, Debug, PartialEq)]
@@ -122,11 +122,25 @@ fn furniture_of(name: &str) -> &'static [Piece] {
     }
 }
 
+/// Space room centres so adjacent rooms share ONE exact 1.0 m tile-grid wall
+/// without eating into any room's clear interior width or depth (Coherence-1).
+fn spaced_tile_walls(extents: &[f32], direction: f32) -> Vec<f32> {
+    let mut out = Vec::with_capacity(extents.len());
+    let mut cursor = 0.0;
+    for (i, &e) in extents.iter().enumerate() {
+        if i > 0 {
+            cursor += direction * (extents[i - 1] / 2.0 + 1.0 + e / 2.0);
+        }
+        out.push(cursor);
+    }
+    out
+}
+
 /// Where a room's middle is, from the plan's middle (the plan unturned,
 /// its front +z).
 fn room_at(c: usize, r: usize) -> Vec3 {
-    let xs = spaced(&COLUMNS, 1.0);
-    let zs = spaced(&ROWS, -1.0);
+    let xs = spaced_tile_walls(&COLUMNS, 1.0);
+    let zs = spaced_tile_walls(&ROWS, -1.0);
     // The middle to a whole metre, so the garage, and a bunker under it,
     // is whole metres from it.
     let mid = Vec3::new((xs[0] + xs[3]) / 2.0, 0.0, (zs[0] + zs[2]) / 2.0).round();
@@ -483,7 +497,7 @@ pub fn house(def: &HouseDef, front: Vec2, seed: u64, over_bunker: bool) -> Struc
         let g = room_at(0, 0);
         hatches.push(Hatch {
             level: 0.0,
-            min: (g.x.round() as i32 + 1, g.z.round() as i32 - 2),
+            min: (g.x.round() as i32 + 1, g.z.round() as i32 - 1),
             size: (2, 4),
             hinge: Side::East,
         });

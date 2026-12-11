@@ -1196,6 +1196,25 @@ impl Personality {
     }
 }
 
+/// Canonical 1:1 human locomotion speed contract (metres per second) shared
+/// by player and every NPC (Coherence-5). Eliminates 20x fast/slow speed
+/// outliers and 89 mph bicycles.
+pub struct LocomotionProfile;
+
+impl LocomotionProfile {
+    pub const STROLL: f32 = 2.1;
+    pub const BRISK: f32 = 3.6;
+    pub const SPRINT: f32 = 5.6;
+    pub const BIKE: f32 = 8.5;
+    pub const TRUCK: f32 = 11.5;
+    pub const CAR: f32 = 14.0;
+
+    /// Tight natural per-person gait variance (+-10% around base speed).
+    pub fn individual_speed_mult(agility: f32) -> f32 {
+        (1.0 + 0.10 * agility).clamp(0.90, 1.10)
+    }
+}
+
 /// Turn rate cap per tick, radians, so an NPC turns like a body and
 /// not a teleport. The brain (crate::brain) turns by this.
 pub const TURN_RATE: f32 = 0.15;

@@ -1062,21 +1062,80 @@ impl DoorBlock {
     }
 }
 
+/// Canonical 1:1 human-scale architectural metrics enforced across buildings
+/// (Coherence-1).
+pub struct ScaleMetrics;
+
+impl ScaleMetrics {
+    pub const MIN_CORRIDOR_M: f32 = 2.5;
+    pub const MIN_ROOM_SPAN_M: f32 = 3.0;
+    pub const MIN_CEILING_M: f32 = 2.8;
+    pub const MIN_LANDING_M: f32 = 2.0;
+}
+
+/// Validate that every room in `def` meets 1:1 human-scale architectural
+/// metrics (minimum ceiling height and walkable span).
+pub fn validate_scale_metrics(def: &StructureDef) -> Result<(), String> {
+    for (idx, room) in def.rooms.iter().enumerate() {
+        if room.interior.y < ScaleMetrics::MIN_CEILING_M {
+            return Err(format!(
+                "structure '{}' room {idx} ceiling {:.2} m < {:.2} m minimum",
+                def.name,
+                room.interior.y,
+                ScaleMetrics::MIN_CEILING_M
+            ));
+        }
+        let span = room.interior.x.min(room.interior.z);
+        if span < ScaleMetrics::MIN_CORRIDOR_M {
+            return Err(format!(
+                "structure '{}' room {idx} clear span {:.2} m < {:.2} m minimum",
+                def.name,
+                span,
+                ScaleMetrics::MIN_CORRIDOR_M
+            ));
+        }
+    }
+    Ok(())
+}
+
 /// Every door of a structure as a door block on the tile grid: one per
 /// opening with `door`, on the tiles `tile_plan_at` cuts for it.
+/// Validates structural attachment against `tile_plan_at` so freestanding
+/// doors in open space without flanking wall jambs are never emitted
+/// (Coherence-2).
 pub fn door_blocks(def: &StructureDef) -> Vec<DoorBlock> {
+    use rustc_hash::FxHashMap;
+    let mut level_tiles: FxHashMap<i32, FxHashMap<(i32, i32), TileKind>> = FxHashMap::default();
     let mut out = Vec::new();
     for room in &def.rooms {
+        let level_key = (room.origin.y * 10.0).round() as i32;
+        let map = level_tiles.entry(level_key).or_insert_with(|| {
+            let mut m = FxHashMap::default();
+            for run in tile_plan_at(def, room.origin.y) {
+                for tx in run.from..run.to {
+                    m.insert((tx, run.row), run.kind);
+                }
+            }
+            m
+        });
         for o in room.openings.iter().filter(|o| o.door) {
             let tiles = opening_tiles(room, o);
-            let (Some(first), Some(last)) = (tiles.first(), tiles.last()) else {
+            let (Some(&first), Some(&last)) = (tiles.first(), tiles.last()) else {
                 continue;
             };
-            let along = if matches!(o.side, Side::North | Side::South) {
-                Vec2::X
+            let (along, step_i) = if matches!(o.side, Side::North | Side::South) {
+                (Vec2::X, (1_i32, 0_i32))
             } else {
-                Vec2::Y
+                (Vec2::Y, (0_i32, 1_i32))
             };
+            let has_door_tile = tiles.iter().any(|t| map.get(t) == Some(&TileKind::Door));
+            let flank_a = (first.0 - step_i.0, first.1 - step_i.1);
+            let flank_b = (last.0 + step_i.0, last.1 + step_i.1);
+            let has_wall_jamb = map.get(&flank_a) == Some(&TileKind::Wall)
+                || map.get(&flank_b) == Some(&TileKind::Wall);
+            if !has_door_tile || !has_wall_jamb {
+                continue;
+            }
             let lo = Vec2::new(first.0 as f32, first.1 as f32);
             let hi = Vec2::new(last.0 as f32, last.1 as f32) + Vec2::ONE;
             out.push(DoorBlock {
