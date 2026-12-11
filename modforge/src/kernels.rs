@@ -2009,8 +2009,8 @@ pub struct AcousticSignal {
     pub material: SurfaceMaterial,
 }
 
-const _: () = assert!(std::mem::size_of::<ChemVector>() <= 20);
-const _: () = assert!(std::mem::size_of::<RoomAtmos>() <= 80);
+const _: () = assert!(std::mem::size_of::<crate::drug_economy::ChemVector>() <= 20);
+const _: () = assert!(std::mem::size_of::<super::sim::RoomAtmos>() <= 80);
 const _: () = assert!(std::mem::size_of::<AcousticSignal>() <= 16);
 
 /// Shared Player & NPC acoustic propagation model: distance falloff + wall/door occlusion.
