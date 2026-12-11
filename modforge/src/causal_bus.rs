@@ -140,6 +140,25 @@ pub fn build_failure_recap(
     }
 }
 
+/// Live 1-line causal tooltip explaining why a reacting NPC is injured, spooked, or alarmed (`OP-Polish 3`).
+pub fn explain_npc_state(
+    name: &str,
+    health_frac: f32,
+    storm_warning: bool,
+    latest_impulse: Option<&WorldImpulse>,
+) -> Option<String> {
+    if health_frac < 0.55 {
+        return Some(format!("{name} Injured: Seeking Medical Aid"));
+    }
+    if storm_warning {
+        return Some(format!("{name} Spooked: Storm Front Approaching"));
+    }
+    if let Some(imp @ WorldImpulse::AcousticAlert { .. }) = latest_impulse {
+        return Some(format!("{name} Alarmed: {}", explain_impulse(imp)));
+    }
+    None
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -190,5 +209,15 @@ mod tests {
         );
         assert!(recap.contains("Grid Outage"));
         assert!(recap.contains("Plaza Transformer"));
+
+        let alert = WorldImpulse::AcousticAlert {
+            source_pos: [0.0, 0.0, 0.0],
+            radius_m: 25.0,
+            kind: "Shattered window glass".into(),
+        };
+        assert!(explain_npc_state("Mara", 1.0, false, Some(&alert)).is_some_and(|s| s.contains("Alarmed")));
+        assert!(explain_npc_state("Mara", 0.3, false, None).is_some_and(|s| s.contains("Injured")));
+        assert!(explain_npc_state("Mara", 1.0, true, None).is_some_and(|s| s.contains("Spooked")));
+        assert!(explain_npc_state("Mara", 1.0, false, None).is_none());
     }
 }
