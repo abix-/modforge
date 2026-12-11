@@ -29,6 +29,8 @@ pub struct GunFlow {
     pub jam_secs: f32,
 }
 
+const _: () = assert!(std::mem::size_of::<GunFlow>() <= 20);
+
 impl GunFlow {
     pub fn start_reload(&mut self) {
         if self.reload_progress.is_none() {

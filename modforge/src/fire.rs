@@ -29,6 +29,9 @@ pub struct Fire {
     pub burnt: f32,
 }
 
+const _: () = assert!(std::mem::size_of::<Fire>() <= 4);
+const _: () = assert!(std::mem::size_of::<FireDef>() <= 16);
+
 impl Fire {
     /// `dt` seconds more of burning; true when it has burned away.
     pub fn burn(&mut self, def: &FireDef, dt: f32) -> bool {

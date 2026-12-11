@@ -37,6 +37,8 @@ pub struct GuardFlow {
     pub posture: f32,
 }
 
+const _: () = assert!(std::mem::size_of::<GuardFlow>() <= 8);
+
 impl Default for GuardFlow {
     fn default() -> Self {
         Self {

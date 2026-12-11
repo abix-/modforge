@@ -24,6 +24,8 @@ pub struct MovementFlow {
     pub momentum_mult: f32,
 }
 
+const _: () = assert!(std::mem::size_of::<MovementFlow>() <= 8);
+
 impl MovementFlow {
     pub const COYOTE_TICKS: u8 = 6;       // 100ms
     pub const JUMP_BUFFER_TICKS: u8 = 8;  // 133ms

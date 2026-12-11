@@ -1931,6 +1931,21 @@ pub enum SurfaceMaterial {
     WaterPuddle,
 }
 
+impl SurfaceMaterial {
+    /// Zero-hash compile-time match jump table mapping surface/material tags (`Perf-44`).
+    #[inline]
+    pub fn from_name(name: &str) -> Self {
+        match name {
+            "glass" | "window" | "pane" => Self::Glass,
+            "metal" | "steel" | "grate" | "iron" | "alloy" => Self::MetalGrate,
+            "wood" | "plank" | "floor" | "porch" => Self::WoodFloor,
+            "water" | "puddle" | "rain" | "sewer" => Self::WaterPuddle,
+            "grass" | "dirt" | "soil" | "mud" | "earth" => Self::GrassDirt,
+            _ => Self::Cobblestone,
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
 pub struct AcousticSignal {
     pub raw_db: f32,
@@ -1938,6 +1953,10 @@ pub struct AcousticSignal {
     pub audible: bool,
     pub material: SurfaceMaterial,
 }
+
+const _: () = assert!(std::mem::size_of::<ChemVector>() <= 20);
+const _: () = assert!(std::mem::size_of::<RoomAtmos>() <= 80);
+const _: () = assert!(std::mem::size_of::<AcousticSignal>() <= 16);
 
 /// Shared Player & NPC acoustic propagation model: distance falloff + wall/door occlusion.
 pub fn compute_occluded_sound(

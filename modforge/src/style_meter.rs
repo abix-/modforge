@@ -29,6 +29,8 @@ pub struct StyleMeter {
     pub last_callout: Option<String>,
 }
 
+const _: () = assert!(std::mem::size_of::<StyleMeter>() <= 40);
+
 impl StyleMeter {
     pub fn rank(&self) -> StyleRank {
         if self.points >= 120.0 {
