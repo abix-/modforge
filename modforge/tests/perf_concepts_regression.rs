@@ -15,16 +15,31 @@
 #[allow(dead_code)]
 mod common;
 
+use std::collections::BTreeMap;
 use std::hint::black_box;
+use std::mem::size_of;
 use std::time::Instant;
 
+use modforge::causal_bus::{CausalBus, WorldImpulse};
+use modforge::faction::EnforcerKind;
+use modforge::fire::{Fire, FireDef};
+use modforge::forensics::{ForensicsLab, TraceKind};
+use modforge::gun_feel::GunFlow;
+use modforge::item::ItemStack;
 use modforge::kernels::advanced::*;
 use modforge::kernels::sim::*;
+use modforge::movement_feel::MovementFlow;
+use modforge::organizations::{OrgKind, OrganizationLedger};
+use modforge::parry_block::GuardFlow;
+use modforge::property::PropertyLedger;
 use modforge::ram_index::town_goap::*;
 use modforge::ram_index::{
     BackgroundSaver, CausalGraph, DEFAULT_ZSTD_LEVEL, ReusableGoapPlanner, UniformGrid, WorldIndex,
     ZSTD_MAGIC, decode_compressed_snapshot,
 };
+use modforge::style_meter::StyleMeter;
+use modforge::universe::UniverseSim;
+use modforge::wanted::{ClueKind as WantedClueKind, WantedProfile, WantedWorld};
 use serde::{Deserialize, Serialize};
 
 #[global_allocator]
@@ -469,5 +484,220 @@ fn concept_sustained_endurance_conservation_and_no_quadratic_drift() {
     assert!(
         (late_us + 2_000) < (early_us + 2_000) * 6,
         "Concept 7 REGRESSION: late 100 ticks degraded quadratically vs early 100 ticks: early={early_us}us, late={late_us}us"
+    );
+}
+
+// ===========================================================================
+// Concept 8: Subquadratic 4x Scaling Gate on Real Subsystems (No Hidden O(N^2))
+// ===========================================================================
+
+#[test]
+fn concept_subquadratic_real_subsystem_scaling_4x_exponent() {
+    // 1. WantedWorld::tick + lookups: N=150 vs 4N=600 profiles
+    let bench_wanted = |n: usize| -> u128 {
+        let mut w = WantedWorld::default();
+        for i in 0..n {
+            let soc = format!("district_{:02}", i % 10);
+            let sub = format!("actor_{i:04}");
+            w.witness_crime("Clerk", &soc, &sub, 2, vec![WantedClueKind::Clothing], 1.0);
+        }
+        w.tick(2.0, EnforcerKind::TownPolice, 10.0);
+        let t0 = Instant::now();
+        let mut acc = 0u64;
+        for _ in 0..5 {
+            let _ = w.tick(1.0, EnforcerKind::TownPolice, 10.0);
+            for i in 0..n {
+                let soc = format!("district_{:02}", i % 10);
+                let sub = format!("actor_{i:04}");
+                acc += w.profile(&soc, &sub).stars as u64;
+            }
+        }
+        black_box(acc);
+        t0.elapsed().as_micros()
+    };
+    let w_small = bench_wanted(150);
+    let w_large = bench_wanted(600);
+    println!(
+        "Concept 8 [WantedWorld 4x]: N=150 -> {w_small}us, N=600 -> {w_large}us (ratio={:.2}x)",
+        (w_large as f64) / (w_small.max(1) as f64)
+    );
+    assert!(
+        (w_large + 2_000) <= (w_small + 2_000) * 8,
+        "Concept 8 REGRESSION: WantedWorld scaled super-linearly (O(N^2)): N=150 {w_small}us vs N=600 {w_large}us"
+    );
+
+    // 2. OrganizationLedger::step_pulse: N=60 vs 4N=240 orgs
+    let bench_orgs = |n: usize| -> u128 {
+        let mut ledger = OrganizationLedger::default();
+        let props = PropertyLedger::default();
+        let mut prices = BTreeMap::new();
+        for i in 0..n {
+            ledger.found(
+                i as u64 + 1,
+                OrgKind::Company,
+                "Suburb",
+                (i as u64) + 10,
+                None,
+                5_000,
+                &mut prices,
+            );
+        }
+        let t0 = Instant::now();
+        for step in 0..10u64 {
+            let payouts = ledger.step_pulse(&props, &mut prices, step + 1);
+            black_box(payouts.len());
+        }
+        t0.elapsed().as_micros()
+    };
+    let o_small = bench_orgs(60);
+    let o_large = bench_orgs(240);
+    println!(
+        "Concept 8 [OrgLedger 4x]: N=60 -> {o_small}us, N=240 -> {o_large}us (ratio={:.2}x)",
+        (o_large as f64) / (o_small.max(1) as f64)
+    );
+    assert!(
+        (o_large + 2_000) <= (o_small + 2_000) * 8,
+        "Concept 8 REGRESSION: OrganizationLedger scaled super-linearly (O(N^2)): N=60 {o_small}us vs N=240 {o_large}us"
+    );
+
+    // 3. UniverseSim::step_day: N=80 vs 4N=320 NPC finance accounts
+    let bench_universe = |n: usize| -> u128 {
+        let mut sim = UniverseSim::default();
+        for i in 1..=(n as u64) {
+            sim.npc_finances
+                .enroll(i, "TownBank", None, 500, 120, 0.75, Vec::new());
+        }
+        let t0 = Instant::now();
+        for day in 1..=3u64 {
+            let rep = sim.step_day(day * 97, 2, 0, false);
+            black_box(rep);
+        }
+        t0.elapsed().as_micros()
+    };
+    let u_small = bench_universe(80);
+    let u_large = bench_universe(320);
+    println!(
+        "Concept 8 [UniverseSim 4x]: N=80 -> {u_small}us, N=320 -> {u_large}us (ratio={:.2}x)",
+        (u_large as f64) / (u_small.max(1) as f64)
+    );
+    assert!(
+        (u_large + 2_000) <= (u_small + 2_000) * 8,
+        "Concept 8 REGRESSION: UniverseSim::step_day scaled super-linearly (O(N^2)): N=80 {u_small}us vs N=320 {u_large}us"
+    );
+}
+
+// ===========================================================================
+// Concept 9: 30-Day Memory Endurance Gate (No Unbounded Collection Leaks)
+// ===========================================================================
+
+#[test]
+fn concept_30_day_memory_endurance_no_unbounded_collection_growth() {
+    let mut sim = UniverseSim::default();
+    for id in 1..=60u64 {
+        sim.npc_finances
+            .enroll(id, "TownBank", None, 500, 120, 0.75, Vec::new());
+    }
+
+    let mut bus = CausalBus::default();
+    let mut wanted = WantedWorld::default();
+    let mut lab = ForensicsLab::default();
+
+    for day in 1..=30u64 {
+        let _ = sim.step_day(day * 131, 2, (day / 8) as u32, day % 8 == 0);
+        for e in 0..20u64 {
+            bus.emit(WorldImpulse::PowerOutage {
+                district: format!("district_{}", (day + e) % 4),
+            });
+        }
+        let _ = bus.drain_for_day(day as u32);
+        let wid = wanted.witness_crime(
+            "Shopkeeper",
+            "town",
+            "suspect_a",
+            2,
+            vec![WantedClueKind::Clothing],
+            2.0,
+        );
+        wanted.stop_witness(wid);
+        wanted.tick(5.0, EnforcerKind::TownPolice, 12.0);
+
+        let tid = lab.record_scene(
+            format!("lot_{}", day % 4),
+            "suspect_a",
+            vec![TraceKind::BootPrint],
+        );
+        if day > 2 {
+            let _ = lab.scrub_scene(tid);
+        }
+    }
+
+    println!(
+        "Concept 9 [30-Day Memory Endurance]: bus.history={}, wanted.pending={}, wanted.profiles={}, sim.orgs={}, sim.news_feed={}, sim.supply_batches={}",
+        bus.history.len(),
+        wanted.pending_witnesses.len(),
+        wanted.profiles.len(),
+        sim.orgs.orgs.len(),
+        sim.news_feed.bulletins.len(),
+        sim.supply_batches.len()
+    );
+
+    assert!(
+        bus.history.len() <= 256,
+        "Concept 9 LEAK: CausalBus history exceeded 256 cap: {}",
+        bus.history.len()
+    );
+    assert!(
+        wanted.pending_witnesses.is_empty(),
+        "Concept 9 LEAK: stopped/expired witnesses were not drained: {}",
+        wanted.pending_witnesses.len()
+    );
+    assert!(
+        wanted.profiles.len() <= 16,
+        "Concept 9 LEAK: wanted.profiles grew unexpectedly: {}",
+        wanted.profiles.len()
+    );
+    assert!(
+        sim.orgs.orgs.len() <= 64,
+        "Concept 9 LEAK: autonomous org count exploded over 30 days: {}",
+        sim.orgs.orgs.len()
+    );
+    assert!(
+        sim.news_feed.bulletins.len() <= 256,
+        "Concept 9 LEAK: UniverseSim news_feed grew unboundedly over 30 days: {}",
+        sim.news_feed.bulletins.len()
+    );
+}
+
+// ===========================================================================
+// Concept 10: Compile-Time / Runtime Hot Struct Cache-Line Size Ratchet
+// ===========================================================================
+
+#[test]
+fn concept_hot_struct_cache_line_size_ratchet() {
+    // Tight non-regression ceilings locked at exact current sizes (Perf-11 targets:
+    // shrink ItemStack 216B -> <=64B and RoomAtmos 80B -> <=64B).
+    let entries: &[(&str, usize, usize)] = &[
+        ("Fire", size_of::<Fire>(), 4),
+        ("FireDef", size_of::<FireDef>(), 16),
+        ("RoomAtmos", size_of::<RoomAtmos>(), 80),
+        ("ChemVector", size_of::<ChemVector>(), 20),
+        ("GuardFlow", size_of::<GuardFlow>(), 8),
+        ("MovementFlow", size_of::<MovementFlow>(), 8),
+        ("GunFlow", size_of::<GunFlow>(), 20),
+        ("StyleMeter", size_of::<StyleMeter>(), 40),
+        ("ItemStack", size_of::<ItemStack>(), 216),
+        ("WantedProfile", size_of::<WantedProfile>(), 56),
+    ];
+
+    let mut failures = Vec::new();
+    for &(name, actual, max_bytes) in entries {
+        println!("Concept 10 [Struct Size]: {name:<16} = {actual:>3} B (ceiling <= {max_bytes} B)");
+        if actual > max_bytes {
+            failures.push(format!("{name}={actual}B (ceiling {max_bytes}B)"));
+        }
+    }
+    assert!(
+        failures.is_empty(),
+        "Concept 10 REGRESSION: hot structs exceeded cache-line ceilings: {failures:?}"
     );
 }
