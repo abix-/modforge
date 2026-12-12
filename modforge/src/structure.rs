@@ -2787,7 +2787,7 @@ pub fn expected_overlap(a_model: &str, b_model: &str) -> bool {
     fn is_flora(m: &str) -> bool {
         matches!(
             m,
-            "tree" | "pine tree" | "ornamental tree" | "oak" | "birch" | "bush" | "berry bush"
+            "tree" | "pine tree" | "ornamental tree" | "oak" | "birch" | "bush" | "berry bush" | "rock" | "boulder"
         )
     }
     (is_surface(a_model) && is_tabletop(b_model))
@@ -3590,6 +3590,7 @@ mod tests {
         assert!(!expected_overlap("tree", "bed"));
         assert!(expected_overlap("ornamental tree", "park bench"));
         assert!(expected_overlap("tree", "streetlight"));
+        assert!(expected_overlap("tree", "rock"));
     }
 
     #[test]
