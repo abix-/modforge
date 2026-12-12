@@ -2797,6 +2797,8 @@ pub fn expected_overlap(a_model: &str, b_model: &str) -> bool {
         || (is_facade(a_model) && is_shell(b_model))
         || (is_facade(b_model) && is_shell(a_model))
         || (is_flora(a_model) && is_flora(b_model))
+        || (a_model == "ornamental tree" && b_model == "park bench")
+        || (b_model == "ornamental tree" && a_model == "park bench")
 }
 
 /// Procedural NPC-authored architectural & interior style (`Living-Arch 1`).
@@ -3584,6 +3586,7 @@ mod tests {
         assert!(!expected_overlap("fireplace", "armchair"));
         assert!(expected_overlap("tree", "pine tree"));
         assert!(!expected_overlap("tree", "bed"));
+        assert!(expected_overlap("ornamental tree", "park bench"));
     }
 
     #[test]
