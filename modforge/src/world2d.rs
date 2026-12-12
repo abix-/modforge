@@ -455,7 +455,9 @@ impl World2d {
         let ground = chunk.ground.clone();
         chunk.things.retain(|thing| {
             let at = centre(thing.tile);
-            !on_site(thing.tile)
+            thing.tile.0.rem_euclid(2) == 0
+                && thing.tile.1.rem_euclid(2) == 0
+                && !on_site(thing.tile)
                 && !bunkers.iter().any(|c| c.clears(at))
                 && ground[index(thing.tile)] != Ground::Road
                 && !town.as_ref().is_some_and(|t| t.clears_flora(at))

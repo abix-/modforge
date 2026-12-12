@@ -2680,7 +2680,6 @@ pub fn placement_zone_for(model: &str) -> PlacementZone {
             | "vanity"
             | "sink"
             | "dining table"
-            | "cafe table"
             | "tv stand"
             | "bookshelf"
             | "lamp"
@@ -2713,8 +2712,6 @@ pub fn placement_zone_for(model: &str) -> PlacementZone {
             | "garage workbench"
             | "craft_n_bench"
             | "gun locker"
-            | "control panel"
-            | "radio"
             | "altar"
             | "relay cabinet"
             | "extinguisher"
@@ -2787,12 +2784,19 @@ pub fn expected_overlap(a_model: &str, b_model: &str) -> bool {
     fn is_shell(m: &str) -> bool {
         m.starts_with("wall") || matches!(m, "door" | "window" | "floor")
     }
+    fn is_flora(m: &str) -> bool {
+        matches!(
+            m,
+            "tree" | "pine tree" | "ornamental tree" | "oak" | "birch" | "bush" | "berry bush"
+        )
+    }
     (is_surface(a_model) && is_tabletop(b_model))
         || (is_surface(b_model) && is_tabletop(a_model))
         || (a_model == "bunker hatch" && b_model == "floor")
         || (b_model == "bunker hatch" && a_model == "floor")
         || (is_facade(a_model) && is_shell(b_model))
         || (is_facade(b_model) && is_shell(a_model))
+        || (is_flora(a_model) && is_flora(b_model))
 }
 
 /// Procedural NPC-authored architectural & interior style (`Living-Arch 1`).
@@ -3578,6 +3582,8 @@ mod tests {
         assert!(!expected_overlap("storage box", "storage box"));
         assert!(!expected_overlap("store awning", "evidence shelves"));
         assert!(!expected_overlap("fireplace", "armchair"));
+        assert!(expected_overlap("tree", "pine tree"));
+        assert!(!expected_overlap("tree", "bed"));
     }
 
     #[test]
