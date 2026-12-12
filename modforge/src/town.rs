@@ -787,9 +787,9 @@ impl Town {
     }
 
     /// Whether wild forest flora should be cleared at `p`: anywhere covered by
-    /// town surfaces/lots plus a 2.5 m canopy buffer around every building lot.
+    /// town surfaces/lots plus a canopy buffer around every building lot and shell.
     pub fn clears_flora(&self, p: Vec2) -> bool {
-        self.covers(p) || !self.right_of_way_clear(p, p, 2.5)
+        self.covers(p) || !self.right_of_way_clear(p, p, 2.5) || self.inside_any_building(p, 5.5)
     }
 
     /// Ground-floor building shell footprint `(min_side, max_side, min_front, max_front)`
