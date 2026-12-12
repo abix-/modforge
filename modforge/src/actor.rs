@@ -404,6 +404,175 @@ impl IndividualityProfile {
     }
 }
 
+/// Canonical uniform palette and accessory flags for occupational/role NPCs
+/// (police, firefighter, medic, baker/cafe, raider/criminal). Everyday citizens
+/// return `None` and use the sunny Mediterranean civilian palette.
+/// Bone-parented headwear silhouette category (`NPC-Individuality 1`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum HeadwearStyle {
+    #[default]
+    None,
+    PoliceCap,
+    BakerToque,
+    StrawHat,
+    WorkCap,
+    Beanie,
+}
+
+/// Bone-parented chest accessory category (`NPC-Individuality 1`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ChestGearStyle {
+    #[default]
+    None,
+    GoldBadge,
+    MedicCross,
+    Scarf,
+}
+
+/// Bone-parented waist accessory category (`NPC-Individuality 1`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum WaistGearStyle {
+    #[default]
+    None,
+    DutyBelt,
+    Apron,
+    ToolBelt,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct RoleWardrobe {
+    pub shirt: [f32; 3],
+    pub trousers: [f32; 3],
+    pub boots: [f32; 3],
+    pub has_police_cap: bool,
+    pub has_badge: bool,
+    pub has_duty_belt: bool,
+    pub headwear: HeadwearStyle,
+    pub chest_gear: ChestGearStyle,
+    pub waist_gear: WaistGearStyle,
+}
+
+/// Resolve a canonical `RoleWardrobe` from an actor's def name and optional occupation.
+pub fn role_wardrobe(def_name: &str, occupation: Option<&str>) -> Option<RoleWardrobe> {
+    let d = def_name.to_ascii_lowercase();
+    let occ = occupation.unwrap_or("").to_ascii_lowercase();
+    if d == "police" || occ.contains("police") || occ.contains("sheriff") || occ.contains("officer") {
+        return Some(RoleWardrobe {
+            shirt: [0.15, 0.22, 0.38],
+            trousers: [0.11, 0.16, 0.28],
+            boots: [0.12, 0.12, 0.14],
+            has_police_cap: true,
+            has_badge: true,
+            has_duty_belt: true,
+            headwear: HeadwearStyle::PoliceCap,
+            chest_gear: ChestGearStyle::GoldBadge,
+            waist_gear: WaistGearStyle::DutyBelt,
+        });
+    }
+    if d.contains("fire") || occ.contains("firefighter") || occ.contains("firehouse") {
+        return Some(RoleWardrobe {
+            shirt: [0.68, 0.16, 0.14],
+            trousers: [0.14, 0.16, 0.22],
+            boots: [0.14, 0.14, 0.15],
+            has_police_cap: false,
+            has_badge: true,
+            has_duty_belt: true,
+            headwear: HeadwearStyle::WorkCap,
+            chest_gear: ChestGearStyle::GoldBadge,
+            waist_gear: WaistGearStyle::DutyBelt,
+        });
+    }
+    if d.contains("medic") || occ.contains("medic") || occ.contains("doctor") || occ.contains("clinic") || occ.contains("nurse") {
+        return Some(RoleWardrobe {
+            shirt: [0.92, 0.94, 0.96],
+            trousers: [0.18, 0.48, 0.52],
+            boots: [0.22, 0.24, 0.26],
+            has_police_cap: false,
+            has_badge: false,
+            has_duty_belt: false,
+            headwear: HeadwearStyle::None,
+            chest_gear: ChestGearStyle::MedicCross,
+            waist_gear: WaistGearStyle::None,
+        });
+    }
+    if occ.contains("baker") || occ.contains("cafe") || occ.contains("barista") || occ.contains("chef") {
+        return Some(RoleWardrobe {
+            shirt: [0.94, 0.90, 0.80],
+            trousers: [0.26, 0.28, 0.34],
+            boots: [0.26, 0.20, 0.16],
+            has_police_cap: false,
+            has_badge: false,
+            has_duty_belt: false,
+            headwear: HeadwearStyle::BakerToque,
+            chest_gear: ChestGearStyle::None,
+            waist_gear: WaistGearStyle::Apron,
+        });
+    }
+    if occ.contains("farmer") || occ.contains("garden") || occ.contains("rancher") {
+        return Some(RoleWardrobe {
+            shirt: [0.42, 0.50, 0.28],
+            trousers: [0.22, 0.30, 0.44],
+            boots: [0.30, 0.22, 0.14],
+            has_police_cap: false,
+            has_badge: false,
+            has_duty_belt: false,
+            headwear: HeadwearStyle::StrawHat,
+            chest_gear: ChestGearStyle::None,
+            waist_gear: WaistGearStyle::ToolBelt,
+        });
+    }
+    if occ.contains("mechanic") || occ.contains("engineer") || occ.contains("hardware") || occ.contains("builder") {
+        return Some(RoleWardrobe {
+            shirt: [0.28, 0.38, 0.50],
+            trousers: [0.20, 0.22, 0.25],
+            boots: [0.18, 0.16, 0.14],
+            has_police_cap: false,
+            has_badge: false,
+            has_duty_belt: false,
+            headwear: HeadwearStyle::WorkCap,
+            chest_gear: ChestGearStyle::None,
+            waist_gear: WaistGearStyle::ToolBelt,
+        });
+    }
+    if matches!(d.as_str(), "raider" | "criminal" | "holdout" | "besieger" | "lookout") {
+        return Some(RoleWardrobe {
+            shirt: [0.24, 0.22, 0.21],
+            trousers: [0.18, 0.17, 0.18],
+            boots: [0.16, 0.14, 0.13],
+            has_police_cap: false,
+            has_badge: false,
+            has_duty_belt: true,
+            headwear: HeadwearStyle::Beanie,
+            chest_gear: ChestGearStyle::None,
+            waist_gear: WaistGearStyle::DutyBelt,
+        });
+    }
+    None
+}
+
+/// Deterministic casual silhouette accessories for everyday townsfolk without a role uniform
+/// (`NPC-Individuality 1`), giving roughly 40% of civilians a distinct hat or scarf.
+pub fn civilian_accessories(id: ActorId, seed: u64) -> (HeadwearStyle, ChestGearStyle, WaistGearStyle) {
+    let mut h = id.0.wrapping_mul(0x9E37_79B9_7F4A_7C15) ^ seed.rotate_left(13);
+    h ^= h >> 30;
+    h = h.wrapping_mul(0xBF58_476D_1CE4_E5B9);
+    h ^= h >> 27;
+    let bucket = (h % 100) as u32;
+    let headwear = if bucket < 20 {
+        HeadwearStyle::Beanie
+    } else if bucket < 32 {
+        HeadwearStyle::StrawHat
+    } else {
+        HeadwearStyle::None
+    };
+    let chest = if ((h >> 8) % 100) < 15 {
+        ChestGearStyle::Scarf
+    } else {
+        ChestGearStyle::None
+    };
+    (headwear, chest, WaistGearStyle::None)
+}
+
 /// Capabilities gated purely by `Sentience` and `intelligence` (0.0..=1.0).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Capability {
@@ -1697,5 +1866,36 @@ mod tests {
         assert!(heights.len() >= 10, "expected diverse heights across 64 citizens");
         assert!(crises.len() >= 4, "expected diverse crisis reactions across 64 citizens");
         assert!(props.len() >= 5, "expected diverse carried props across 64 citizens");
+    }
+
+    #[test]
+    fn role_wardrobe_distinguishes_police_medic_raider_and_citizens() {
+        let cop = role_wardrobe("police", None).expect("police must have uniform");
+        assert!(cop.has_police_cap && cop.has_badge && cop.has_duty_belt);
+        assert_eq!(cop.headwear, HeadwearStyle::PoliceCap);
+        assert!(cop.shirt[2] > cop.shirt[0], "police shirt must be navy blue");
+        let med = role_wardrobe("citizen", Some("Clinic Medic")).expect("medic must have coat");
+        assert!(!med.has_police_cap);
+        assert_eq!(med.chest_gear, ChestGearStyle::MedicCross);
+        assert!(med.shirt[0] > 0.85);
+        let baker = role_wardrobe("citizen", Some("Town Baker")).expect("baker must have wardrobe");
+        assert_eq!(baker.headwear, HeadwearStyle::BakerToque);
+        assert_eq!(baker.waist_gear, WaistGearStyle::Apron);
+        let farmer = role_wardrobe("citizen", Some("River Farmer")).expect("farmer must have wardrobe");
+        assert_eq!(farmer.headwear, HeadwearStyle::StrawHat);
+        let mech = role_wardrobe("citizen", Some("Garage Mechanic")).expect("mechanic must have wardrobe");
+        assert_eq!(mech.headwear, HeadwearStyle::WorkCap);
+        assert_eq!(mech.waist_gear, WaistGearStyle::ToolBelt);
+        assert!(role_wardrobe("raider", None).is_some());
+        assert!(role_wardrobe("citizen", None).is_none());
+
+        let mut acc_hits = 0usize;
+        for id in 1..=64u64 {
+            let (h, c, _) = civilian_accessories(ActorId(id), 4242);
+            if h != HeadwearStyle::None || c != ChestGearStyle::None {
+                acc_hits += 1;
+            }
+        }
+        assert!(acc_hits >= 15 && acc_hits <= 48, "expected natural civilian accessory spread, got {acc_hits}/64");
     }
 }

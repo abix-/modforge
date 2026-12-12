@@ -706,10 +706,10 @@ impl Inventory {
     }
 }
 
-/// Base inventory slots every actor has even with no worn bags or pockets.
-pub const BASE_INVENTORY_SLOTS: usize = 6;
-/// Maximum inventory slots an actor can reach from worn bags, vests, and rigs.
-pub const MAX_INVENTORY_SLOTS: usize = 36;
+/// Base inventory slots every actor has even with no worn bags or pockets (`OP-Polish 4`).
+pub const BASE_INVENTORY_SLOTS: usize = 24;
+/// Maximum inventory slots an actor can reach from worn bags, vests, and rigs (`OP-Polish 4`).
+pub const MAX_INVENTORY_SLOTS: usize = 48;
 
 /// How many slots an actor's equipment has: one row of plain slots, as
 /// Rust's inventory screen shows under the character (topside design.md).
@@ -1348,18 +1348,19 @@ mod tests {
         gear.wear(create(&rig, 1, &[], 0.0, 3)).unwrap();
         assert_eq!(gear.effective_inventory_slots(&reg), BASE_INVENTORY_SLOTS + 14);
 
-        // Grow inventory dynamically, fill 10 slots, then unequip both bags and verify lossless overflow.
+        // Grow inventory dynamically, fill BASE + 4 slots, then unequip both bags and verify lossless overflow.
         let mut inv = Inventory::new(BASE_INVENTORY_SLOTS);
         assert!(inv.sync_capacity(gear.effective_inventory_slots(&reg)).is_empty());
         assert_eq!(inv.slots.len(), BASE_INVENTORY_SLOTS + 14);
-        for i in 0..10 {
+        let fill_n = BASE_INVENTORY_SLOTS + 4;
+        for i in 0..fill_n {
             inv.slots[i] = Some(create(&def("scrap"), 1, &[], 0.0, 100 + i as u64));
         }
         gear.take_off(1);
         gear.take_off(2);
         let overflow = inv.sync_capacity(gear.effective_inventory_slots(&reg));
         assert_eq!(inv.slots.len(), BASE_INVENTORY_SLOTS);
-        assert_eq!(overflow.len(), 10 - BASE_INVENTORY_SLOTS);
+        assert_eq!(overflow.len(), fill_n - BASE_INVENTORY_SLOTS);
     }
 
     #[test]

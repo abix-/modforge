@@ -11,6 +11,131 @@
 //! (fire rate as a timer on the shooter), Rust's falloff by
 //! distance (Facepunch devblog 123).
 
+/// Engine-agnostic weapon class governing grip orientation, holster socket,
+/// and animation cadence for both the player and every NPC.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Hash, serde::Serialize, serde::Deserialize)]
+pub enum WeaponClass {
+    Unarmed,
+    Sidearm,
+    LongGun,
+    MeleeOneHand,
+    MeleeTwoHand,
+    Tool,
+}
+
+/// Whether an actor currently has their weapon drawn in hand or holstered on
+/// their hip/back. Shared by the player and every NPC.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Hash, serde::Serialize, serde::Deserialize)]
+pub enum WeaponStance {
+    #[default]
+    Holstered,
+    Drawn,
+}
+
+/// Canonical 3rd-person grip and holster mount specification for a weapon class.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct WeaponMount {
+    pub class: WeaponClass,
+    pub grip_pos: [f32; 3],
+    pub grip_euler: [f32; 3],
+    pub holster_bone: &'static str,
+    pub holster_pos: [f32; 3],
+    pub holster_euler: [f32; 3],
+}
+
+/// Classify an item into a canonical `WeaponClass` from its name, ammo flag, and reach.
+pub fn weapon_class_for(item_name: &str, is_gun: bool, reach: f32) -> WeaponClass {
+    let lower = item_name.to_ascii_lowercase();
+    if lower.is_empty() {
+        return WeaponClass::Unarmed;
+    }
+    if is_gun {
+        if lower.contains("pistol") || lower.contains("revolver") || lower.contains("sidearm") {
+            WeaponClass::Sidearm
+        } else {
+            WeaponClass::LongGun
+        }
+    } else if lower.contains("pole")
+        || lower.contains("spear")
+        || lower.contains("sledgehammer")
+        || lower.contains("pickaxe")
+        || lower.contains("shovel")
+        || reach >= 2.3
+    {
+        WeaponClass::MeleeTwoHand
+    } else if lower.contains("baton")
+        || lower.contains("pipe")
+        || lower.contains("knife")
+        || lower.contains("machete")
+        || lower.contains("sword")
+        || lower.contains("mace")
+        || lower.contains("hatchet")
+        || lower.contains("sickle")
+        || lower.contains("handle")
+    {
+        WeaponClass::MeleeOneHand
+    } else {
+        WeaponClass::Tool
+    }
+}
+
+/// Canonical 3rd-person hand grip and hip/back holster placement for `class`.
+pub fn weapon_mount(class: WeaponClass) -> WeaponMount {
+    use std::f32::consts::{FRAC_PI_2, FRAC_PI_4};
+    match class {
+        WeaponClass::Sidearm => WeaponMount {
+            class,
+            grip_pos: [0.02, 0.04, 0.03],
+            grip_euler: [0.0, FRAC_PI_2, 0.0],
+            holster_bone: "thigh_r",
+            holster_pos: [0.11, 0.02, 0.0],
+            holster_euler: [FRAC_PI_2, 0.0, 0.0],
+        },
+        WeaponClass::LongGun => WeaponMount {
+            class,
+            grip_pos: [0.02, 0.05, 0.04],
+            grip_euler: [0.0, FRAC_PI_2, 0.0],
+            holster_bone: "spine_02",
+            holster_pos: [0.0, 0.08, -0.18],
+            holster_euler: [0.0, 0.0, FRAC_PI_4],
+        },
+        WeaponClass::MeleeTwoHand => WeaponMount {
+            class,
+            grip_pos: [0.0, 0.05, 0.02],
+            grip_euler: [0.15, 0.0, 0.0],
+            holster_bone: "spine_02",
+            holster_pos: [0.0, 0.06, -0.18],
+            holster_euler: [0.0, 0.0, -FRAC_PI_4],
+        },
+        WeaponClass::MeleeOneHand => WeaponMount {
+            class,
+            grip_pos: [0.0, 0.04, 0.02],
+            grip_euler: [0.2, 0.0, 0.0],
+            holster_bone: "thigh_r",
+            holster_pos: [0.10, 0.04, -0.02],
+            holster_euler: [FRAC_PI_2, 0.0, 0.15],
+        },
+        WeaponClass::Tool | WeaponClass::Unarmed => WeaponMount {
+            class,
+            grip_pos: [0.0, 0.03, 0.02],
+            grip_euler: [0.0, 0.0, 0.0],
+            holster_bone: "pelvis",
+            holster_pos: [0.14, 0.0, 0.0],
+            holster_euler: [0.0, 0.0, 0.0],
+        },
+    }
+}
+
+/// Universal rule for whether an NPC should have their weapon drawn in hand
+/// (`true`) or holstered (`false`). Peaceful citizens, wanderers, bunker people,
+/// and patrolling police keep weapons holstered until combat or alert.
+pub fn should_npc_draw(def_name: &str, in_combat_or_alert: bool) -> bool {
+    if in_combat_or_alert {
+        return true;
+    }
+    matches!(def_name, "turret" | "holdout" | "besieger" | "lookout" | "wolf" | "storm hunter" | "burrower")
+}
+
 /// What kind of hurt a hit is. Resistances multiply per type.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Hash, serde::Serialize, serde::Deserialize)]
 pub enum DamageType {
@@ -1075,5 +1200,20 @@ mod tests {
         assert!(reg.register(pipe()).is_err());
         assert_eq!(reg.def("pipe swing").unwrap().amount, 20.0);
         assert!(reg.def("nothing").is_none());
+    }
+
+    #[test]
+    fn weapon_classification_mounts_and_holster_policy() {
+        assert_eq!(weapon_class_for("semi automatic pistol", true, 60.0), WeaponClass::Sidearm);
+        assert_eq!(weapon_class_for("pipe shotgun", true, 20.0), WeaponClass::LongGun);
+        assert_eq!(weapon_class_for("police baton", false, 1.7), WeaponClass::MeleeOneHand);
+        assert_eq!(weapon_class_for("long pole", false, 2.8), WeaponClass::MeleeTwoHand);
+        assert_eq!(weapon_mount(WeaponClass::Sidearm).holster_bone, "thigh_r");
+        assert_eq!(weapon_mount(WeaponClass::LongGun).holster_bone, "spine_02");
+        assert!(!should_npc_draw("police", false));
+        assert!(should_npc_draw("police", true));
+        assert!(!should_npc_draw("citizen", false));
+        assert!(!should_npc_draw("bunker person", false));
+        assert!(should_npc_draw("holdout", false));
     }
 }

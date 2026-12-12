@@ -776,9 +776,128 @@ impl Town {
         lanes
     }
 
-    /// Whether `p` is in the town: on a street or a lot.
+    /// Whether `p` is in the town: on a street, plaza, bike lane, sidewalk, or lot.
     pub fn covers(&self, p: Vec2) -> bool {
-        self.is_street(cell_of(p)) || self.lots.iter().any(|l| l.covers(p))
+        let c = cell_of(p);
+        self.is_street(c)
+            || self.is_plaza(c)
+            || self.is_bike_lane(c)
+            || self.is_sidewalk(c)
+            || self.lots.iter().any(|l| l.covers(p))
+    }
+
+    /// Whether wild forest flora should be cleared at `p`: anywhere covered by
+    /// town surfaces/lots plus a 2.5 m canopy buffer around every building lot.
+    pub fn clears_flora(&self, p: Vec2) -> bool {
+        self.covers(p) || !self.right_of_way_clear(p, p, 2.5)
+    }
+
+    /// Ground-floor building shell footprint `(min_side, max_side, min_front, max_front)`
+    /// on lot `i` in lot-local `(lot.front.perp(), lot.front)` coordinates.
+    /// Returns `None` for empty pocket parks or unbuilt lots (`Coherence-14`).
+    pub fn building_footprint(&self, i: usize) -> Option<(f32, f32, f32, f32)> {
+        let lot = self.lots.get(i)?;
+        let def = if lot.house {
+            Some(self.house_on(i))
+        } else {
+            self.place_on(i)
+        }?;
+        def.local_footprint(lot.front)
+    }
+
+    /// Whether world XZ point `p` lies inside (or within `margin` m of) any actual
+    /// ground-floor building shell in the town (`Coherence-14`).
+    pub fn inside_any_building(&self, p: Vec2, margin: f32) -> bool {
+        for (i, lot) in self.lots.iter().enumerate() {
+            let bound = lot.size.length() * 0.65 + margin.max(0.0) + 4.0;
+            if lot.at.distance_squared(p) > bound * bound {
+                continue;
+            }
+            let Some((min_s, max_s, min_f, max_f)) = self.building_footprint(i) else {
+                continue;
+            };
+            let f = lot.front.normalize_or_zero();
+            let s = f.perp();
+            let d = p - lot.at;
+            let ps = d.dot(s);
+            let pf = d.dot(f);
+            if ps >= min_s - margin && ps <= max_s + margin && pf >= min_f - margin && pf <= max_f + margin {
+                return true;
+            }
+        }
+        false
+    }
+
+    /// Place an exterior lot or facade prop cleanly outside the actual building shell
+    /// on lot `lot_idx`, rejecting empty lots, building interiors, and street asphalt (`Coherence-14`).
+    pub fn place_exterior_prop(
+        &self,
+        lot_idx: usize,
+        side_frac: f32,
+        out_from_front: f32,
+        margin: f32,
+    ) -> Option<Vec2> {
+        let lot = self.lots.get(lot_idx)?;
+        let (min_s, max_s, _min_f, max_f) = self.building_footprint(lot_idx)?;
+        let front = lot.front.normalize_or_zero();
+        let side = front.perp();
+        let s_center = (min_s + max_s) * 0.5;
+        let s_half = (max_s - min_s) * 0.5;
+        let p = lot.at + side * (s_center + side_frac * s_half) + front * (max_f + out_from_front);
+        let c = cell_of(p);
+        if self.is_street(c) || self.is_bike_lane(c) {
+            return None;
+        }
+        if margin > 0.0 && self.inside_any_building(p, margin) {
+            return None;
+        }
+        Some(p)
+    }
+
+    /// Single DRY placement coherence audit for ANY 3D model in the world (`Coherence-14`).
+    /// Returns `Some(reason)` when the model violates its `PlacementZone`.
+    pub fn audit_placement(&self, model: &str, p: Vec2, y: f32) -> Option<&'static str> {
+        use crate::structure::{PlacementZone, placement_zone_for};
+        let c = cell_of(p);
+        match placement_zone_for(model) {
+            PlacementZone::Interior => {
+                if y >= -0.5 && self.covers(p) && !self.inside_any_building(p, 0.45) {
+                    return Some("interior prop outside building");
+                }
+                None
+            }
+            PlacementZone::ExteriorLot => {
+                if y < -0.5 {
+                    return None;
+                }
+                if self.inside_any_building(p, 0.05) {
+                    return Some("exterior prop inside building");
+                }
+                if self.is_street(c) {
+                    return Some("exterior prop on street asphalt");
+                }
+                None
+            }
+            PlacementZone::WallFacade => {
+                if y < -0.5 {
+                    return None;
+                }
+                if self.inside_any_building(p, -0.35) {
+                    return Some("wall facade prop deep inside building");
+                }
+                if self.is_street(c) {
+                    return Some("wall facade prop on street asphalt");
+                }
+                None
+            }
+            PlacementZone::Wilderness => {
+                if self.clears_flora(p) {
+                    return Some("wilderness prop in cleared town zone");
+                }
+                None
+            }
+            PlacementZone::Structural | PlacementZone::Dynamic => None,
+        }
     }
 
     /// The houses' lots.
@@ -880,14 +999,44 @@ impl Town {
         if homely.is_empty() { rooms.into_iter().map(|(_, p)| p).collect() } else { homely }
     }
 
+    /// Deterministic NPC-authored architectural & interior style for lot `i` (`Living-Arch 1`).
+    pub fn owner_style_of(&self, i: usize) -> crate::structure::OwnerBuildingStyle {
+        let seed = tile_hash(self.seed, (i as i32, 0x1A), TOWN_SALT + 0x77);
+        let tier = self.tier_of(i);
+        let occ = if let Some((_, plan)) = self.places.iter().find(|(li, _)| *li == i) {
+            plan.name.as_str()
+        } else {
+            const RESIDENT_OCCS: [&str; 8] = [
+                "gardener",
+                "baker",
+                "mechanic",
+                "medic",
+                "police",
+                "merchant",
+                "artist",
+                "carpenter",
+            ];
+            RESIDENT_OCCS[(seed as usize) % RESIDENT_OCCS.len()]
+        };
+        let courage = ((seed >> 8) & 0xFF) as f32 / 255.0;
+        let diligence = ((seed >> 16) & 0xFF) as f32 / 255.0;
+        let hoarding = ((seed >> 24) & 0xFF) as f32 / 255.0;
+        crate::structure::OwnerBuildingStyle::derive(seed, tier, occ, courage, diligence, hoarding)
+    }
+
     /// The house standing on lot `i`, facing its street, its middle at
     /// the lot's: the same every time for a seed and a lot.
     pub fn house_on(&self, i: usize) -> StructureDef {
         let seed = tile_hash(self.seed, (i as i32, 0), TOWN_SALT + 0x40);
-        match self.rolled(i) {
+        let mut def = match self.rolled(i) {
             Some(plan) => crate::plan::build(&plan, self.lots[i].front, seed),
             None => house(&self.house, self.lots[i].front, seed, self.over.contains(&i)),
-        }
+        };
+        // Living-Arch 1: Tint every house's walls and floors from its owner NPC's style.
+        let style = self.owner_style_of(i);
+        def.wall_color = style.wall_rgb;
+        def.floor_color = style.floor_rgb;
+        def
     }
 
     /// Where each bunker is, under its house's garage, the home one first.
@@ -1271,6 +1420,60 @@ mod town_zone_tests {
                 !town.right_of_way_clear(c + Vec2::new(0.0, -28.0), c + Vec2::new(28.0, 0.0), 1.0),
                 "seed {seed}: old +-28m diamond must be flagged as intersecting Plaza lots"
             );
+            // Coherence-8: Plaza center and 2.0m building-lot buffers clear wild flora.
+            assert!(town.covers(c), "seed {seed}: plaza center must be covered by town");
+            assert!(town.clears_flora(c), "seed {seed}: plaza center must clear wild flora");
+            if let Some(lot) = town.lots.first() {
+                let half_x = (lot.size.x * 0.5).max(1.0);
+                let edge_buf = lot.at + lot.front.perp() * (half_x + 1.5);
+                assert!(town.clears_flora(edge_buf), "seed {seed}: 1.5m outside lot must clear wild flora");
+            }
+            // Coherence-14: Every exterior prop placed via `place_exterior_prop` must pass
+            // `audit_placement` across all lots and rotations (never inside a building or on asphalt).
+            for (idx, lot) in town.lots.iter().enumerate() {
+                if lot.house {
+                    for s in [-0.82f32, 0.82] {
+                        if let Some(p) = town.place_exterior_prop(idx, s, 1.6, 0.45) {
+                            assert_eq!(
+                                town.audit_placement("yard fence", p, 0.0),
+                                None,
+                                "seed {seed} lot {idx}: yard fence violated placement at {p:?}"
+                            );
+                        }
+                    }
+                    if let Some(p) = town.place_exterior_prop(idx, 0.42, 1.3, 0.25) {
+                        assert_eq!(
+                            town.audit_placement("for sale sign", p, 0.0),
+                            None,
+                            "seed {seed} lot {idx}: for sale sign violated placement at {p:?}"
+                        );
+                    }
+                    assert!(
+                        town.audit_placement("yard fence", lot.at, 0.0).is_some(),
+                        "seed {seed} lot {idx}: yard fence at house center must be flagged"
+                    );
+                } else if town.place_on(idx).is_some() {
+                    if let Some(p) = town.place_exterior_prop(idx, 0.0, 0.75, 0.0) {
+                        assert_eq!(
+                            town.audit_placement("store awning", p, 0.0),
+                            None,
+                            "seed {seed} lot {idx}: store awning violated placement at {p:?}"
+                        );
+                    }
+                    if let Some(p) = town.place_exterior_prop(idx, 0.58, 1.9, 0.55) {
+                        assert_eq!(
+                            town.audit_placement("park bench", p, 0.0),
+                            None,
+                            "seed {seed} lot {idx}: park bench violated placement at {p:?}"
+                        );
+                    }
+                } else {
+                    assert!(
+                        town.place_exterior_prop(idx, 0.0, 0.75, 0.0).is_none(),
+                        "seed {seed} lot {idx}: empty unbuilt lot must not accept storefront awning"
+                    );
+                }
+            }
         }
         assert_eq!(seen_rotations.len(), 4, "must test all 4 90-degree town rotations");
     }

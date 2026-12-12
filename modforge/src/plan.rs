@@ -13,7 +13,10 @@ use serde::Deserialize;
 
 use crate::house::quarters_for;
 use crate::monument::{Roll, WALL, door, spaced, window};
-use crate::structure::{LightDef, Opening, Rgb, RoomDef, SLAB, Side, SolidDef, StairDef, StructureDef, turned, validate};
+use crate::structure::{
+    LightDef, Opening, Rgb, RoomDef, SLAB, Side, SolidDef, StairDef, StructureDef, inward_wall_yaw,
+    turned, validate,
+};
 
 /// One place's plan, a blueprint read from the game's content (topside's
 /// content/places.yaml). Columns run west to east, rows front to back
@@ -219,6 +222,7 @@ pub fn build(def: &PlanDef, front: Vec2, seed: u64) -> StructureDef {
                 size: Vec3::new(w, SLAB, 1.0),
                 color: def.floor,
                 model: None,
+                yaw: 0.0,
             });
         }
         let mut openings: Vec<Opening> = Vec::new();
@@ -270,7 +274,8 @@ pub fn build(def: &PlanDef, front: Vec2, seed: u64) -> StructureDef {
             let dx = (fx * w).clamp(-(w / 2.0 - size.x / 2.0 - 0.1), w / 2.0 - size.x / 2.0 - 0.1);
             let dz = (fz * l).clamp(-(l / 2.0 - size.z / 2.0 - 0.1), l / 2.0 - size.z / 2.0 - 0.1);
             let model = f.model.clone().filter(|m| !m.is_empty());
-            furniture.push(SolidDef { center: origin + Vec3::new(dx, size.y / 2.0, dz), size, color: def.furniture_color, model });
+            let yaw = inward_wall_yaw(Vec2::new(dx, dz), Vec2::new(w, l), 0);
+            furniture.push(SolidDef { center: origin + Vec3::new(dx, size.y / 2.0, dz), size, color: def.furniture_color, model, yaw });
         }
         lights.push(LightDef { position: origin + Vec3::new(0.0, def.height - 0.4, 0.0), color: [1.0, 0.95, 0.85], intensity: 400_000.0 });
     }
@@ -386,7 +391,7 @@ pub fn house_extras(def: &PlanDef, front: Vec2) -> (Vec3, Vec<(Vec3, Vec3)>, Vec
         let (c, r) = room.at;
         let w = def.columns.get(c).copied().unwrap_or(3.0);
         let l = def.rows.get(r).copied().unwrap_or(3.0);
-        to3(room_at(def, c, r) + Vec3::new(-w / 2.0 + 0.55, 0.0, l / 2.0 - 0.55), room.level)
+        to3(room_at(def, c, r) + Vec3::new(w / 2.0 - 0.55, 0.0, -l / 2.0 + 0.55), room.level)
     });
     let has_couch = def.things.iter().any(|t| t.thing == "couch");
     let couch = if has_couch {
@@ -395,7 +400,6 @@ pub fn house_extras(def: &PlanDef, front: Vec2) -> (Vec3, Vec<(Vec3, Vec3)>, Vec
         def.rooms
             .iter()
             .find(|r| r.level == 0 && r.name.starts_with("living"))
-            .or_else(|| def.rooms.iter().find(|r| r.level == 0))
             .map(|room| {
                 let (c, r) = room.at;
                 to3(room_at(def, c, r) + Vec3::new(0.0, 0.0, 0.3), room.level)

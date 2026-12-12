@@ -199,6 +199,22 @@ impl Kind {
         let at = Kind::ALL.iter().position(|k| *k == self).unwrap_or(0);
         Kind::ALL[(at + 1) % Kind::ALL.len()]
     }
+
+    /// Base real-estate appraisal value contributed by one modular piece at Wood grade (`Real-Estate 1`).
+    pub fn base_appraisal_value(self) -> i64 {
+        match self {
+            Kind::Foundation | Kind::TriangleFoundation => 90,
+            Kind::Floor | Kind::Ceiling | Kind::TriangleCeiling | Kind::Hatchframe => 75,
+            Kind::Wall | Kind::SlopedWallLeft | Kind::SlopedWallRight => 85,
+            Kind::Doorway => 110,
+            Kind::Window => 120,
+            Kind::Roof | Kind::SlopedRoof => 95,
+            Kind::Stairs | Kind::Ramp | Kind::Ladder => 140,
+            Kind::Gate => 180,
+            Kind::Pillar => 60,
+            Kind::Railing | Kind::HalfWall => 45,
+        }
+    }
 }
 
 /// A piece's grade, weakest first.
@@ -212,6 +228,28 @@ pub enum Grade {
 }
 
 impl Grade {
+    /// Map a numeric tier (0..=4+) onto a `Grade` (`Build-Unify 1`).
+    pub fn from_tier(tier: u32) -> Grade {
+        match tier {
+            0 => Grade::Twig,
+            1 => Grade::Wood,
+            2 => Grade::Stone,
+            3 => Grade::Metal,
+            _ => Grade::Armored,
+        }
+    }
+
+    /// Property appraisal multiplier for this structural grade (`Real-Estate 1`).
+    pub fn value_multiplier(self) -> f32 {
+        match self {
+            Grade::Twig => 0.4,
+            Grade::Wood => 1.0,
+            Grade::Stone => 1.85,
+            Grade::Metal => 2.8,
+            Grade::Armored => 4.2,
+        }
+    }
+
     /// Full health at this grade (Rust's foundation numbers).
     pub fn health(self) -> f32 {
         match self {
@@ -500,6 +538,66 @@ pub enum Refused {
 }
 
 impl Build {
+    /// Import any generated `StructureDef` into this unified `Build` piece graph (`Build-Unify 1`).
+    /// Converts every room slab, wall, doorway, window, stair, and roof into the exact same
+    /// `Slot`/`Piece` records that players and NPCs place, upgrade, damage, and salvage.
+    pub fn import_structure(
+        &mut self,
+        def: &crate::structure::StructureDef,
+        origin_x: f32,
+        origin_z: f32,
+        grade: Grade,
+    ) -> usize {
+        use crate::structure::ModularPieceKind as MK;
+        let ox = (origin_x / CELL).round() as i32;
+        let oz = (origin_z / CELL).round() as i32;
+        let grade_u8 = match grade {
+            Grade::Twig => 0,
+            Grade::Wood => 1,
+            Grade::Stone => 2,
+            Grade::Metal => 3,
+            Grade::Armored => 4,
+        };
+        let specs = def.to_modular_pieces(grade_u8);
+        let mut added = 0usize;
+        for spec in specs {
+            let kind = match spec.kind {
+                MK::Foundation => Kind::Foundation,
+                MK::Floor => Kind::Floor,
+                MK::Wall => Kind::Wall,
+                MK::Doorway => Kind::Doorway,
+                MK::Window => Kind::Window,
+                MK::Roof => Kind::Roof,
+                MK::Stairs => Kind::Stairs,
+            };
+            let cx = ox + spec.cell_x;
+            let cz = oz + spec.cell_z;
+            let lvl = spec.level as i32;
+            let slot = if kind.on_edge() {
+                // structure.rs North is min_cz (-z, building::Side::South) and South is max_cz (+z, building::Side::North).
+                let side = match spec.edge {
+                    0 => Side::South,
+                    1 => Side::East,
+                    2 => Side::North,
+                    _ => Side::West,
+                };
+                Slot::edge(cx, cz, lvl, side)
+            } else {
+                Slot::cell(cx, cz, lvl)
+            };
+            self.pieces.entry(slot).or_insert_with(|| {
+                added += 1;
+                Piece {
+                    kind,
+                    grade,
+                    health: grade.health(),
+                    soft: (cx, cz),
+                }
+            });
+        }
+        added
+    }
+
     /// How strongly each piece is held up, 0 to 1.
     pub fn strength(&self) -> BTreeMap<Slot, f32> {
         let mut strength: BTreeMap<Slot, f32> = self.pieces.keys().map(|s| (*s, 0.0)).collect();
@@ -621,6 +719,15 @@ impl Build {
         piece.grade = next;
         piece.health = next.health();
         Some(next)
+    }
+
+    /// Demolish a piece if `group` has build privilege at `slot`, returning the
+    /// removed piece so the caller can refund salvage and run `collapse()`.
+    pub fn demolish(&mut self, group: &str, slot: Slot) -> Option<Piece> {
+        if !self.may_build(group, slot) {
+            return None;
+        }
+        self.pieces.remove(&slot)
     }
 
     /// Every piece no longer held up falls: taken out, and returned.
@@ -923,5 +1030,32 @@ mod tests {
         assert!(b.pieces.values().any(|p| p.kind == Kind::Window));
         assert!(b.pieces.values().any(|p| p.kind == Kind::Roof));
         assert!(b.collapse().is_empty(), "stamped Atlas building must be structurally sound");
+
+        let mut unified = Build::default();
+        let imported = unified.import_structure(&def, 0.0, 0.0, Grade::Stone);
+        assert!(imported >= 8, "import_structure must populate unified Build pieces");
+        assert!(unified.pieces.values().any(|p| p.kind == Kind::Foundation && p.grade == Grade::Stone));
+        assert!(unified.pieces.values().any(|p| p.kind == Kind::Doorway));
+        assert!(unified.pieces.values().any(|p| p.kind == Kind::Window));
+        assert!(unified.pieces.values().any(|p| p.kind == Kind::Roof));
+    }
+
+    #[test]
+    fn demolish_respects_privilege_and_returns_piece() {
+        let mut b = Build::default();
+        let f = Slot::cell(0, 0, 0);
+        let w = Slot::edge(0, 0, 0, Side::North);
+        assert_eq!(b.place("us", Kind::Foundation, f, (0, 0)), Ok(()));
+        assert_eq!(b.place("us", Kind::Wall, w, (0, 0)), Ok(()));
+        b.upgrade("us", w);
+        b.cupboards.push(Cupboard { owner: "us".into(), at: f });
+
+        assert!(b.demolish("them", w).is_none());
+        assert!(b.pieces.contains_key(&w));
+
+        let removed = b.demolish("us", w).expect("owner may demolish piece");
+        assert_eq!(removed.kind, Kind::Wall);
+        assert_eq!(removed.grade, Grade::Wood);
+        assert!(!b.pieces.contains_key(&w));
     }
 }

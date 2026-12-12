@@ -68,8 +68,13 @@ pub fn available_actions(
 
     // 3. Cross-species substance offering (e.g. offer coffee or human_earwax to see logical reaction!).
     for sub in sim.drugs.substances.keys().take(2) {
+        let label = if npc_species == "human" {
+            format!("Offer {sub} to {npc_name}")
+        } else {
+            format!("Offer {sub} to {npc_name} ({npc_species})")
+        };
         out.push(NpcActionOption {
-            label: format!("Offer {sub} to {npc_name} ({npc_species})"),
+            label,
             action: NpcAction::OfferSubstance {
                 substance: sub.clone(),
                 target_species: npc_species.to_string(),

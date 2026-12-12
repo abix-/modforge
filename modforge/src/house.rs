@@ -19,7 +19,10 @@
 use glam::{Vec2, Vec3};
 
 use crate::monument::{Roll, WALL, door, window};
-use crate::structure::{Hatch, LightDef, Opening, Rgb, RoomDef, Side, SolidDef, StructureDef, turned, validate};
+use crate::structure::{
+    Hatch, LightDef, Opening, Rgb, RoomDef, Side, SolidDef, StructureDef, inward_wall_yaw, turned,
+    validate,
+};
 /// What a house varies by.
 #[derive(Clone, Debug, PartialEq)]
 pub struct HouseDef {
@@ -93,7 +96,7 @@ fn furniture_of(name: &str) -> &'static [Piece] {
         // Interactive couch is owned by `house::couch`.
         "living room" => &[
             ([0.28, 0.42], [1.4, 0.6, 0.45], true, "tv stand"),
-            ([0.25, -0.35], [0.8, 0.8, 0.8], false, "armchair"),
+            ([0.32, 0.05], [0.8, 0.8, 0.8], false, "armchair"),
         ],
         // Interactive stove, fridge, freezer, pantry, and kitchen cabinet are
         // owned by `house::kitchen` and `house::storage`.
@@ -339,13 +342,37 @@ pub fn garden(front: Vec2) -> [Vec2; 2] {
 }
 
 /// Where a house's safe stands (topside-town "Everything works":
-/// "safes"): against the first bedroom's back wall, between its closet
-/// and its dresser, turned to face `front`. Claude's.
+/// "safes"): against the first bedroom's front wall, between its closet
+/// and its dresser, clear of the bed, turned to face `front`. Claude's.
 pub fn safe(front: Vec2) -> Vec2 {
     let q = quarters_for(front);
     let (c, r) = ROOMS.iter().find(|(_, name)| *name == "bedroom").map_or((0, 0), |&(at, _)| at);
-    let p = room_at(c, r) + Vec3::new(0.0, 0.0, -0.35 * ROWS[r]);
+    let p = room_at(c, r) + Vec3::new(0.0, 0.0, 0.38 * ROWS[r]);
     (0..q).fold(Vec2::new(p.x, p.z), |p, _| Vec2::new(-p.y, p.x))
+}
+
+/// Canonical Bevy Y-up yaw for any interactive appliance, fixture, or furniture
+/// placed at `local_from_house_center` inside a house facing `front`.
+/// Models with +Z fronts face inward away from their nearest room wall;
+/// the living room couch near center faces west toward the fireplace.
+pub fn prop_yaw_in_house(local_from_house_center: Vec2, front: Vec2) -> f32 {
+    let q = quarters_for(front);
+    let inv_q = (4 - (q % 4)) % 4;
+    let unturned = (0..inv_q).fold(local_from_house_center, |p, _| Vec2::new(-p.y, p.x));
+    let mut best = (0usize, 0usize, f32::INFINITY, Vec2::ZERO);
+    for &((c, r), _) in &ROOMS {
+        let rc = room_at(c, r);
+        let d = unturned - Vec2::new(rc.x, rc.z);
+        let dist_sq = d.length_squared();
+        if dist_sq < best.2 {
+            best = (c, r, dist_sq, d);
+        }
+    }
+    let (c, r, _, offset) = best;
+    if (c, r) == (1, 0) && offset.x.abs() < 0.25 * COLUMNS[c] && offset.y.abs() < 0.25 * ROWS[r] {
+        return (-1.0_f32).atan2(0.0) - (q % 4) as f32 * std::f32::consts::FRAC_PI_2;
+    }
+    inward_wall_yaw(offset, Vec2::new(COLUMNS[c], ROWS[r]), q)
 }
 
 /// Where the living room's couch stands, from the house's middle, turned
@@ -479,11 +506,17 @@ pub fn house(def: &HouseDef, front: Vec2, seed: u64, over_bunker: bool) -> Struc
             let size = Vec3::new(sx.min(w - 0.4), sy, sz.min(l - 0.4));
             let dx = (fx * w).clamp(-(w / 2.0 - size.x / 2.0 - 0.1), w / 2.0 - size.x / 2.0 - 0.1);
             let dz = (fz * l).clamp(-(l / 2.0 - size.z / 2.0 - 0.1), l / 2.0 - size.z / 2.0 - 0.1);
+            let yaw = if name == "living room" && model == "couch" {
+                (-1.0_f32).atan2(0.0)
+            } else {
+                inward_wall_yaw(Vec2::new(dx, dz), Vec2::new(w, l), 0)
+            };
             furniture.push(SolidDef {
                 center: origin + Vec3::new(dx, size.y / 2.0, dz),
                 size,
                 color: *roll.pick(&def.furniture),
                 model: Some(model.to_string()),
+                yaw,
             });
         }
         lights.push(LightDef {

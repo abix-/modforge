@@ -146,6 +146,28 @@ pub struct SolidDef {
     /// The model it is drawn as (a couch, a stove), made to its size; none
     /// is the plain block, stretched to it.
     pub model: Option<String>,
+    /// Turn about the up axis (Y), radians, so a +Z front faces into the room.
+    pub yaw: f32,
+}
+
+/// Compute Bevy Y-up yaw so a model whose front is +Z faces inward from the
+/// nearest room wall, then rotated by `quarters` quarter-turns (each turn
+/// subtracts FRAC_PI_2 to match `turned()`).
+pub fn inward_wall_yaw(offset_in_room: Vec2, room_size: Vec2, quarters: u32) -> f32 {
+    let dx_margin = (room_size.x * 0.5 - offset_in_room.x.abs()).max(0.0);
+    let dz_margin = (room_size.y * 0.5 - offset_in_room.y.abs()).max(0.0);
+    let inward = if dx_margin < dz_margin {
+        if offset_in_room.x >= 0.0 {
+            Vec2::new(-1.0, 0.0)
+        } else {
+            Vec2::new(1.0, 0.0)
+        }
+    } else if offset_in_room.y >= 0.0 {
+        Vec2::new(0.0, -1.0)
+    } else {
+        Vec2::new(0.0, 1.0)
+    };
+    inward.x.atan2(inward.y) - (quarters % 4) as f32 * std::f32::consts::FRAC_PI_2
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -619,6 +641,7 @@ pub fn turned(def: &StructureDef, quarters: u32) -> StructureDef {
         for f in &mut out.furniture {
             f.center = p(f.center);
             f.size = size(f.size);
+            f.yaw -= std::f32::consts::FRAC_PI_2;
         }
         for l in &mut out.lights {
             l.position = p(l.position);
@@ -2570,6 +2593,506 @@ mod shape_tests {
     }
 }
 
+/// Spatial placement zone for any 3D world model (`Coherence-14`).
+/// One canonical classification shared by spawners, `Town::audit_placement`,
+/// and live `overlap_audit` so no model spawns inside the wrong zone.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PlacementZone {
+    /// Must sit inside a building shell (or underground `y < -0.5`).
+    Interior,
+    /// Must sit outside all buildings and off street asphalt.
+    ExteriorLot,
+    /// Mounted on a building's exterior facade (stoop, awning, window boards).
+    WallFacade,
+    /// Wild flora or boulders: must sit outside `Town::clears_flora`.
+    Wilderness,
+    /// Building shell or architectural fixture (walls, floors, roofs, doors, windows).
+    Structural,
+    /// Dynamic actors, vehicles, dropped pickups, and flexible containers.
+    Dynamic,
+}
+
+/// Canonical `PlacementZone` for a model name (`Coherence-14`).
+pub fn placement_zone_for(model: &str) -> PlacementZone {
+    let m = model.trim();
+    if m.starts_with("wall")
+        || m.starts_with("roof")
+        || matches!(
+            m,
+            "floor"
+                | "chimney"
+                | "door"
+                | "window"
+                | "stairs"
+                | "furniture"
+                | "bunker hatch"
+                | "ceiling light"
+                | "light switch"
+        )
+    {
+        return PlacementZone::Structural;
+    }
+    if matches!(m, "front stoop" | "store awning" | "window boards") {
+        return PlacementZone::WallFacade;
+    }
+    if matches!(
+        m,
+        "yard fence"
+            | "for sale sign"
+            | "garden bed"
+            | "mailbox"
+            | "bike rack"
+            | "park bench"
+            | "trash can"
+            | "dump pile"
+            | "nest box"
+            | "gas pump"
+            | "fire hydrant"
+            | "streetlight"
+            | "power pole"
+            | "substation"
+            | "rowboat"
+            | "car wreck"
+            | "pond valve"
+    ) {
+        return PlacementZone::ExteriorLot;
+    }
+    if matches!(
+        m,
+        "bed"
+            | "couch"
+            | "armchair"
+            | "chair"
+            | "waiting chairs"
+            | "stove"
+            | "fridge"
+            | "freezer"
+            | "pantry"
+            | "kitchen cabinet"
+            | "kitchen counter"
+            | "dresser"
+            | "closet"
+            | "nightstand"
+            | "safe"
+            | "bathtub"
+            | "toilet"
+            | "toilet bowl"
+            | "vanity"
+            | "sink"
+            | "dining table"
+            | "cafe table"
+            | "tv stand"
+            | "bookshelf"
+            | "lamp"
+            | "candle"
+            | "smoke detector"
+            | "breaker box"
+            | "heater"
+            | "air conditioner"
+            | "fireplace"
+            | "wood stove"
+            | "furnace"
+            | "washer"
+            | "dryer"
+            | "shop counter"
+            | "pizza oven"
+            | "baking bench"
+            | "butcher block"
+            | "bar counter"
+            | "pool table"
+            | "card table"
+            | "exam table"
+            | "medicine cabinet"
+            | "mayor's desk"
+            | "sheriff's desk"
+            | "council table"
+            | "office desk"
+            | "work desk"
+            | "library shelves"
+            | "lumber rack"
+            | "garage workbench"
+            | "craft_n_bench"
+            | "gun locker"
+            | "control panel"
+            | "radio"
+            | "altar"
+            | "relay cabinet"
+            | "extinguisher"
+            | "evidence shelves"
+            | "tv"
+            | "phone"
+            | "cash register"
+    ) {
+        return PlacementZone::Interior;
+    }
+    if m != "ornamental tree"
+        && (m.contains("pine")
+            || m.contains("oak")
+            || m.contains("birch")
+            || m.contains("bush")
+            || m.contains("boulder")
+            || m == "rock"
+            || m == "tree")
+    {
+        return PlacementZone::Wilderness;
+    }
+    PlacementZone::Dynamic
+}
+
+/// Whether 3D AABB overlap between two models is intentional (`Coherence-14`).
+/// Any overlap not listed here is reported as a placement bug.
+pub fn expected_overlap(a_model: &str, b_model: &str) -> bool {
+    fn is_surface(m: &str) -> bool {
+        matches!(
+            m,
+            "office desk"
+                | "work desk"
+                | "dining table"
+                | "cafe table"
+                | "kitchen counter"
+                | "shop counter"
+                | "bar counter"
+                | "garage workbench"
+                | "craft_n_bench"
+                | "butcher block"
+                | "dresser"
+                | "nightstand"
+                | "tv stand"
+                | "council table"
+                | "baking bench"
+                | "mayor's desk"
+                | "sheriff's desk"
+                | "supply crate"
+        )
+    }
+    fn is_tabletop(m: &str) -> bool {
+        matches!(
+            m,
+            "tv" | "radio"
+                | "lamp"
+                | "candle"
+                | "phone"
+                | "cash register"
+                | "medicine cabinet"
+                | "extinguisher"
+                | "coffee"
+                | "note"
+                | "book"
+                | "newspaper"
+        )
+    }
+    fn is_facade(m: &str) -> bool {
+        matches!(m, "window boards" | "store awning" | "front stoop")
+    }
+    fn is_shell(m: &str) -> bool {
+        m.starts_with("wall") || matches!(m, "door" | "window" | "floor")
+    }
+    (is_surface(a_model) && is_tabletop(b_model))
+        || (is_surface(b_model) && is_tabletop(a_model))
+        || (a_model == "bunker hatch" && b_model == "floor")
+        || (b_model == "bunker hatch" && a_model == "floor")
+        || (is_facade(a_model) && is_shell(b_model))
+        || (is_facade(b_model) && is_shell(a_model))
+}
+
+/// Procedural NPC-authored architectural & interior style (`Living-Arch 1`).
+/// Derived deterministically from the building's resident/owner NPC (occupation,
+/// wealth tier, and personality axes) so every building feels handcrafted by the
+/// specific person who lives or works there.
+#[derive(Clone, Debug, PartialEq)]
+pub struct OwnerBuildingStyle {
+    pub archetype: &'static str,
+    pub wall_rgb: Rgb,
+    pub floor_rgb: Rgb,
+    pub roof_rgb: Rgb,
+    pub trim_rgb: Rgb,
+    pub yard_prop: Option<&'static str>,
+    pub interior_prop: Option<&'static str>,
+    pub plaque: String,
+}
+
+impl OwnerBuildingStyle {
+    /// Derive a distinct lived-in exterior & interior building style from an owner NPC's
+    /// seed, neighborhood tier, occupation, and personality axes (`Living-Arch 1`).
+    pub fn derive(
+        seed: u64,
+        tier: u32,
+        occupation: &str,
+        courage: f32,
+        diligence: f32,
+        hoarding: f32,
+    ) -> Self {
+        let occ = occupation.to_ascii_lowercase();
+        let h = seed.wrapping_mul(0x9E37_79B9_7F4A_7C15);
+        let variant = ((h >> 16) as usize) % 4;
+        let (archetype, wall_rgb, floor_rgb, roof_rgb, trim_rgb, yard_prop, interior_prop) =
+            if occ.contains("baker") || occ.contains("cafe") || occ.contains("diner") {
+                (
+                    "Baker Hearth",
+                    [0.92, 0.84, 0.70],
+                    [0.54, 0.38, 0.26],
+                    [0.72, 0.34, 0.22],
+                    [0.44, 0.28, 0.18],
+                    Some("park bench"),
+                    Some("baking bench"),
+                )
+            } else if occ.contains("mechanic") || occ.contains("hardware") || occ.contains("smith") {
+                (
+                    "Mechanic Workshop",
+                    [0.64, 0.68, 0.72],
+                    [0.40, 0.42, 0.44],
+                    [0.32, 0.36, 0.42],
+                    [0.58, 0.30, 0.20],
+                    Some("bike rack"),
+                    Some("garage workbench"),
+                )
+            } else if occ.contains("medic") || occ.contains("clinic") || occ.contains("doctor") {
+                (
+                    "Coastal Clinic Cottage",
+                    [0.90, 0.92, 0.90],
+                    [0.58, 0.56, 0.50],
+                    [0.24, 0.46, 0.50],
+                    [0.20, 0.52, 0.54],
+                    Some("park bench"),
+                    Some("medicine cabinet"),
+                )
+            } else if occ.contains("police") || occ.contains("sheriff") || occ.contains("guard") {
+                (
+                    "Civic Watch House",
+                    [0.74, 0.76, 0.80],
+                    [0.44, 0.40, 0.36],
+                    [0.22, 0.28, 0.40],
+                    [0.18, 0.24, 0.38],
+                    None,
+                    Some("radio"),
+                )
+            } else if hoarding > 0.55 || (courage < 0.25 && tier <= 2) {
+                (
+                    "Prepper Homestead",
+                    [0.56, 0.58, 0.50],
+                    [0.38, 0.34, 0.28],
+                    [0.34, 0.38, 0.32],
+                    [0.32, 0.30, 0.26],
+                    Some("dump pile"),
+                    Some("craft_n_bench"),
+                )
+            } else if diligence > 0.55 || variant == 0 {
+                (
+                    "Gardener Cottage",
+                    [0.86, 0.82, 0.72],
+                    [0.52, 0.40, 0.28],
+                    [0.44, 0.54, 0.38],
+                    [0.34, 0.46, 0.32],
+                    Some("garden bed"),
+                    Some("bookshelf"),
+                )
+            } else if tier >= 3 || variant == 1 {
+                (
+                    "Merchant Villa",
+                    [0.94, 0.86, 0.74],
+                    [0.60, 0.44, 0.30],
+                    [0.74, 0.38, 0.24],
+                    [0.62, 0.46, 0.32],
+                    Some("park bench"),
+                    Some("radio"),
+                )
+            } else if variant == 2 {
+                (
+                    "Coastal Studio",
+                    [0.82, 0.88, 0.90],
+                    [0.56, 0.48, 0.38],
+                    [0.30, 0.42, 0.54],
+                    [0.26, 0.38, 0.50],
+                    Some("bike rack"),
+                    Some("bookshelf"),
+                )
+            } else {
+                (
+                    "Timber Townhouse",
+                    [0.78, 0.68, 0.56],
+                    [0.46, 0.34, 0.24],
+                    [0.48, 0.32, 0.24],
+                    [0.38, 0.26, 0.18],
+                    Some("garden bed"),
+                    Some("craft_n_bench"),
+                )
+            };
+        let note_mood = if hoarding > 0.5 {
+            "stocked for any storm"
+        } else if diligence > 0.5 {
+            "kept neat and freshly painted"
+        } else if courage > 0.5 {
+            "built sturdy with open shutters"
+        } else {
+            "sun-warmed and lived in"
+        };
+        let plaque = format!("{archetype} ({note_mood})");
+        Self {
+            archetype,
+            wall_rgb,
+            floor_rgb,
+            roof_rgb,
+            trim_rgb,
+            yard_prop,
+            interior_prop,
+            plaque,
+        }
+    }
+}
+
+/// Unified modular building piece kind exported from any `StructureDef` (`Build-Unify 1`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum ModularPieceKind {
+    Foundation,
+    Floor,
+    Wall,
+    Doorway,
+    Window,
+    Roof,
+    Stairs,
+}
+
+/// One grid-snapped modular piece emitted by `StructureDef::to_modular_pieces` (`Build-Unify 1`).
+/// `edge`: `0 = North, 1 = East, 2 = South, 3 = West` (ignored for cell-filling slabs/roofs/stairs).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct ModularPieceSpec {
+    pub kind: ModularPieceKind,
+    pub cell_x: i32,
+    pub cell_z: i32,
+    pub level: u32,
+    pub edge: u8,
+    pub grade: u8,
+}
+
+impl StructureDef {
+    /// Convert this generated building (`StructureDef`) into the unified 3 m modular
+    /// piece vocabulary shared with player/NPC Rust+Atlas `building::Build` (`Build-Unify 1`).
+    pub fn to_modular_pieces(&self, default_grade: u8) -> Vec<ModularPieceSpec> {
+        const CELL: f32 = 3.0;
+        let mut out: Vec<ModularPieceSpec> = Vec::new();
+        let mut seen_cells: std::collections::BTreeSet<(i32, i32, u32, u8)> = std::collections::BTreeSet::new();
+        let mut seen_edges: std::collections::BTreeSet<(i32, i32, u32, u8)> = std::collections::BTreeSet::new();
+
+        for room in &self.rooms {
+            let level = (room.origin.y / 3.0).round().max(0.0) as u32;
+            let min_cx = ((room.origin.x - room.interior.x * 0.5) / CELL).floor() as i32;
+            let max_cx = ((room.origin.x + room.interior.x * 0.5 - 0.05) / CELL).floor() as i32;
+            let min_cz = ((room.origin.z - room.interior.z * 0.5) / CELL).floor() as i32;
+            let max_cz = ((room.origin.z + room.interior.z * 0.5 - 0.05) / CELL).floor() as i32;
+
+            for cx in min_cx..=max_cx {
+                for cz in min_cz..=max_cz {
+                    if room.floor && seen_cells.insert((cx, cz, level, 0)) {
+                        let kind = if level == 0 {
+                            ModularPieceKind::Foundation
+                        } else {
+                            ModularPieceKind::Floor
+                        };
+                        out.push(ModularPieceSpec { kind, cell_x: cx, cell_z: cz, level, edge: 0, grade: default_grade });
+                    }
+                    if room.ceiling && seen_cells.insert((cx, cz, level, 1)) {
+                        out.push(ModularPieceSpec {
+                            kind: ModularPieceKind::Roof,
+                            cell_x: cx,
+                            cell_z: cz,
+                            level: level + 1,
+                            edge: 0,
+                            grade: default_grade,
+                        });
+                    }
+                }
+            }
+
+            let opening_kind_for = |side: Side| -> ModularPieceKind {
+                if let Some(op) = room.openings.iter().find(|o| o.side == side) {
+                    if op.sill > 0.2 {
+                        ModularPieceKind::Window
+                    } else {
+                        ModularPieceKind::Doorway
+                    }
+                } else {
+                    ModularPieceKind::Wall
+                }
+            };
+
+            let mid_cx = (min_cx + max_cx) / 2;
+            let mid_cz = (min_cz + max_cz) / 2;
+            for cx in min_cx..=max_cx {
+                // North edge (min_cz, side 0) & South edge (max_cz, side 2)
+                if seen_edges.insert((cx, min_cz, level, 0)) {
+                    let k = if cx == mid_cx { opening_kind_for(Side::North) } else { ModularPieceKind::Wall };
+                    out.push(ModularPieceSpec { kind: k, cell_x: cx, cell_z: min_cz, level, edge: 0, grade: default_grade });
+                }
+                if seen_edges.insert((cx, max_cz, level, 2)) {
+                    let k = if cx == mid_cx { opening_kind_for(Side::South) } else { ModularPieceKind::Wall };
+                    out.push(ModularPieceSpec { kind: k, cell_x: cx, cell_z: max_cz, level, edge: 2, grade: default_grade });
+                }
+            }
+            for cz in min_cz..=max_cz {
+                // East edge (max_cx, side 1) & West edge (min_cx, side 3)
+                if seen_edges.insert((max_cx, cz, level, 1)) {
+                    let k = if cz == mid_cz { opening_kind_for(Side::East) } else { ModularPieceKind::Wall };
+                    out.push(ModularPieceSpec { kind: k, cell_x: max_cx, cell_z: cz, level, edge: 1, grade: default_grade });
+                }
+                if seen_edges.insert((min_cx, cz, level, 3)) {
+                    let k = if cz == mid_cz { opening_kind_for(Side::West) } else { ModularPieceKind::Wall };
+                    out.push(ModularPieceSpec { kind: k, cell_x: min_cx, cell_z: cz, level, edge: 3, grade: default_grade });
+                }
+            }
+        }
+
+        for st in &self.stairs {
+            let cx = (st.base.x / CELL).floor() as i32;
+            let cz = (st.base.z / CELL).floor() as i32;
+            let level = (st.base.y / 3.0).round().max(0.0) as u32;
+            out.push(ModularPieceSpec {
+                kind: ModularPieceKind::Stairs,
+                cell_x: cx,
+                cell_z: cz,
+                level,
+                edge: 0,
+                grade: default_grade,
+            });
+        }
+        out
+    }
+
+    /// Ground-floor building shell extents `(min_side, max_side, min_front, max_front)`
+    /// projected onto `(front.perp(), front)` in structure-local XZ coordinates (`Coherence-14`).
+    pub fn local_footprint(&self, front: Vec2) -> Option<(f32, f32, f32, f32)> {
+        let f = front.normalize_or_zero();
+        if f.length_squared() < 1e-4 {
+            return None;
+        }
+        let s = f.perp();
+        let mut min_s = f32::INFINITY;
+        let mut max_s = f32::NEG_INFINITY;
+        let mut min_f = f32::INFINITY;
+        let mut max_f = f32::NEG_INFINITY;
+        let mut any = false;
+        for room in &self.rooms {
+            if room.origin.y.abs() > 0.6 {
+                continue;
+            }
+            let hx = room.interior.x * 0.5 + room.wall_thickness;
+            let hz = room.interior.z * 0.5 + room.wall_thickness;
+            for sx in [-1.0_f32, 1.0] {
+                for sz in [-1.0_f32, 1.0] {
+                    let p = Vec2::new(room.origin.x + sx * hx, room.origin.z + sz * hz);
+                    let ps = p.dot(s);
+                    let pf = p.dot(f);
+                    min_s = min_s.min(ps);
+                    max_s = max_s.max(ps);
+                    min_f = min_f.min(pf);
+                    max_f = max_f.max(pf);
+                    any = true;
+                }
+            }
+        }
+        any.then_some((min_s, max_s, min_f, max_f))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2617,6 +3140,7 @@ mod tests {
                 size: Vec3::ONE,
                 color: [0.5, 0.4, 0.2],
                 model: None,
+                yaw: 0.0,
             }],
             lights: vec![],
             parts: vec![],
@@ -2675,6 +3199,7 @@ mod tests {
                 size: Vec3::new(1.0, 0.5, 2.0),
                 color: [0.3, 0.35, 0.55],
                 model: None,
+                yaw: 0.0,
             }],
             lights: vec![],
             parts: vec![],
@@ -3033,5 +3558,68 @@ mod tests {
         // Water pump outage drops pressure below usable threshold.
         c.water_pressure = 0.0;
         assert!(!c.has_water());
+    }
+
+    #[test]
+    fn placement_zones_and_expected_overlap_contract() {
+        assert_eq!(placement_zone_for("yard fence"), PlacementZone::ExteriorLot);
+        assert_eq!(placement_zone_for("for sale sign"), PlacementZone::ExteriorLot);
+        assert_eq!(placement_zone_for("park bench"), PlacementZone::ExteriorLot);
+        assert_eq!(placement_zone_for("store awning"), PlacementZone::WallFacade);
+        assert_eq!(placement_zone_for("bed"), PlacementZone::Interior);
+        assert_eq!(placement_zone_for("pine"), PlacementZone::Wilderness);
+        assert_eq!(placement_zone_for("wall wood"), PlacementZone::Structural);
+
+        assert!(expected_overlap("office desk", "tv"));
+        assert!(expected_overlap("tv", "office desk"));
+        assert!(expected_overlap("dining table", "candle"));
+        assert!(expected_overlap("bunker hatch", "floor"));
+        assert!(!expected_overlap("yard fence", "bed"));
+        assert!(!expected_overlap("storage box", "storage box"));
+        assert!(!expected_overlap("store awning", "evidence shelves"));
+        assert!(!expected_overlap("fireplace", "armchair"));
+    }
+
+    #[test]
+    fn inward_wall_yaw_and_turned_orient_furniture_inward_in_all_rotations() {
+        let room_sz = Vec2::new(6.0, 6.0);
+        // Furniture against the north wall (-z) should face south (+z => yaw = 0).
+        let north_yaw = inward_wall_yaw(Vec2::new(0.0, -2.5), room_sz, 0);
+        assert!(north_yaw.abs() < 1e-4, "north wall should face +Z, got {north_yaw}");
+        // Furniture against the east wall (+x) should face west (-x => yaw = -PI/2).
+        let east_yaw = inward_wall_yaw(Vec2::new(2.5, 0.0), room_sz, 0);
+        assert!((east_yaw + std::f32::consts::FRAC_PI_2).abs() < 1e-4, "east wall should face -X, got {east_yaw}");
+
+        let def = StructureDef {
+            name: "yaw_test".to_string(),
+            wall_color: [0.5; 3],
+            floor_color: [0.3; 3],
+            rooms: vec![RoomDef {
+                origin: Vec3::ZERO,
+                interior: Vec3::new(6.0, 3.4, 6.0),
+                wall_thickness: 0.2,
+                openings: vec![],
+                floor: true,
+                ceiling: true,
+            }],
+            stairs: vec![],
+            hatches: vec![],
+            furniture: vec![SolidDef {
+                center: Vec3::new(0.0, 0.5, -2.5),
+                size: Vec3::new(1.0, 1.0, 0.6),
+                color: [0.5; 3],
+                model: Some("fridge".to_string()),
+                yaw: north_yaw,
+            }],
+            lights: vec![],
+            parts: vec![],
+        };
+        for q in 0..4u32 {
+            let rot = turned(&def, q);
+            let f = &rot.furniture[0];
+            let expected = inward_wall_yaw(Vec2::new(0.0, -2.5), room_sz, q);
+            let diff = (f.yaw - expected).sin().abs();
+            assert!(diff < 1e-4, "quarter {q}: yaw {} != expected {expected}", f.yaw);
+        }
     }
 }

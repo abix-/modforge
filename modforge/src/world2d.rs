@@ -458,7 +458,7 @@ impl World2d {
             !on_site(thing.tile)
                 && !bunkers.iter().any(|c| c.clears(at))
                 && ground[index(thing.tile)] != Ground::Road
-                && !town.as_ref().is_some_and(|t| t.covers(at))
+                && !town.as_ref().is_some_and(|t| t.clears_flora(at))
         });
         chunk
     }

@@ -500,6 +500,7 @@ pub fn generate_building(def: &BuildingTypeDef, roll: &mut Roll) -> StructureDef
                             size,
                             color,
                             model: None,
+                            yaw: crate::structure::inward_wall_yaw(Vec2::new(dx, dz), Vec2::new(w, l), 0),
                         });
                     }
                 }
@@ -523,6 +524,7 @@ pub fn generate_building(def: &BuildingTypeDef, roll: &mut Roll) -> StructureDef
                         size,
                         color: *roll.pick(&p.palette),
                         model: None,
+                        yaw: crate::structure::inward_wall_yaw(Vec2::new(dx, dz), Vec2::new(w, l), 0),
                     });
                 }
                 if (front && floor == 0) || roll.chance(p.lights) {
@@ -590,6 +592,7 @@ pub fn generate_building(def: &BuildingTypeDef, roll: &mut Roll) -> StructureDef
                     size: Vec3::new(STAIRWELL_WIDTH, SLAB, slab_depth),
                     color: floor_color,
                     model: None,
+                    yaw: 0.0,
                 });
             }
             if level + 1 < floors {
@@ -615,6 +618,7 @@ pub fn generate_building(def: &BuildingTypeDef, roll: &mut Roll) -> StructureDef
                     size: Vec3::new(STAIRWELL_WIDTH, SLAB, HALF_LANDING),
                     color: floor_color,
                     model: None,
+                    yaw: 0.0,
                 });
                 // Return flight: west lane, from the half landing's
                 // south edge back south to the next level's slab.
