@@ -99,18 +99,33 @@ pub struct MunicipalGrid {
     #[serde(default = "default_true")]
     pub cell_online: bool,
     pub loads: BTreeMap<String, f32>,
+    /// Rebuilt from saved switches and receiver settings before simulation.
+    /// A device without a switch is a single standing load.
+    #[serde(skip)]
+    switched: BTreeMap<String, u32>,
+    /// Derived from installed equipment, never added to the mains rating.
+    #[serde(skip)]
+    standby_kw: f32,
+    #[serde(skip)]
+    backup_announced: bool,
 }
 
 impl Default for MunicipalGrid {
     fn default() -> Self {
         let mut loads = BTreeMap::new();
         loads.insert("bakery_oven".to_string(), 14.0);
+        loads.insert("basement_breaker_purifier".to_string(), 0.6);
         loads.insert("cafe_machine".to_string(), 8.0);
         loads.insert("fountain_pump".to_string(), 6.0);
         loads.insert("gas_pump".to_string(), 6.0);
         loads.insert("laundromat".to_string(), 10.0);
         loads.insert("pizza_oven".to_string(), 12.0);
         loads.insert("plaza_radio".to_string(), 2.0);
+        loads.insert("cafe_speaker".to_string(), 0.1);
+        loads.insert("tavern_jukebox".to_string(), 0.2);
+        loads.insert("kitchen_radio".to_string(), 0.02);
+        loads.insert("house_radio".to_string(), 0.02);
+        loads.insert("house_tv".to_string(), 0.1);
         loads.insert("plaza_string_lights".to_string(), 12.0);
         loads.insert("smelter_foundry".to_string(), 22.0);
         loads.insert("streetlamps".to_string(), 18.0);
@@ -123,6 +138,9 @@ impl Default for MunicipalGrid {
             water_online: true,
             cell_online: true,
             loads,
+            switched: BTreeMap::new(),
+            standby_kw: 0.0,
+            backup_announced: false,
         }
     }
 }
@@ -136,6 +154,9 @@ impl MunicipalGrid {
             water_online: true,
             cell_online: true,
             loads: def.loads.clone(),
+            switched: BTreeMap::new(),
+            standby_kw: 0.0,
+            backup_announced: false,
         }
     }
 
@@ -164,11 +185,49 @@ impl MunicipalGrid {
     }
 
     pub fn total_draw_kw(&self) -> f32 {
-        self.loads.values().copied().sum()
+        self.loads.iter().map(|(key, kw)| kw * self.units(key) as f32).sum()
+    }
+
+    pub fn tracks_switch(&self, key: &str) -> bool {
+        self.switched.contains_key(key)
+    }
+
+    pub fn units(&self, key: &str) -> u32 {
+        self.switched.get(key).copied().unwrap_or(1)
+    }
+
+    pub fn set_units(&mut self, key: &str, count: u32) {
+        if let Some(value) = self.switched.get_mut(key) {
+            *value = count;
+        } else {
+            self.switched.insert(key.to_owned(), count);
+        }
     }
 
     pub fn grid_powered(&self) -> bool {
         self.breaker_closed && self.substation_output_kw > 0.0
+    }
+
+    /// A tripped feeder stays repairable while individual loads run on reserve.
+    pub fn available_kw(&self) -> f32 {
+        if self.grid_powered() { self.substation_output_kw } else { self.standby_kw }
+    }
+
+    pub fn standby_kw(&self) -> f32 { self.standby_kw }
+
+    pub(crate) fn set_standby(&mut self, kw: f32, loading: bool) {
+        self.standby_kw = kw;
+        if kw == 0.0 || self.grid_powered() {
+            self.backup_announced = false;
+        } else if loading {
+            self.backup_announced = true;
+        }
+    }
+
+    pub(crate) fn take_backup_start(&mut self) -> bool {
+        if self.grid_powered() || self.standby_kw == 0.0 || self.backup_announced { return false; }
+        self.backup_announced = true;
+        true
     }
 
     pub fn trip_breaker(&mut self) {
@@ -176,6 +235,7 @@ impl MunicipalGrid {
     }
 
     pub fn restore_breaker(&mut self) {
+        self.backup_announced = false;
         self.breaker_closed = true;
     }
 
@@ -184,7 +244,7 @@ impl MunicipalGrid {
         if scrap_used == 0 {
             return false;
         }
-        self.breaker_closed = true;
+        self.restore_breaker();
         if self.substation_output_kw < 180.0 {
             self.substation_output_kw = 180.0;
         }
@@ -193,33 +253,59 @@ impl MunicipalGrid {
 
     /// True if `device` receives its full kW draw via conserved supply order (0 heap allocs).
     pub fn is_device_powered(&self, device: &str) -> bool {
-        if !self.grid_powered() {
-            return false;
+        self.can_supply(device, self.units(device))
+    }
+
+    /// Preview a switch using the same allocation order as live consumers.
+    /// A circuit with multiple appliances must support the entire group.
+    pub fn can_supply(&self, device: &str, units: u32) -> bool {
+        self.can_supply_from(device, units, self.available_kw())
+    }
+
+    /// Compare a prospective installation with the same loads and priority.
+    pub fn can_supply_from(&self, device: &str, units: u32, mut left: f32) -> bool {
+        if units == 0 || !left.is_finite() || left <= 0.0 { return false; }
+        for (key, &rating) in &self.loads {
+            let target = key == device;
+            let count = if target { units } else { self.units(key) };
+            let draw = rating * count as f32;
+            let ok = draw.is_finite() && draw > 0.0 && draw <= left;
+            if target { return ok; }
+            if ok { left -= draw; }
         }
-        let mut left = self.substation_output_kw;
-        for (k, &draw) in &self.loads {
-            let ok = if draw <= left {
-                left -= draw;
-                true
-            } else {
-                false
-            };
-            if k.as_str() == device {
-                return ok;
-            }
-        }
-        true
+        false
+    }
+
+    /// True if adding `added_kw` of standby supply enables at least one real
+    /// installed or queued load that would otherwise go dark during an outage.
+    pub fn needs_standby<'a>(&self, added_kw: f32, targets: impl IntoIterator<Item = &'a str>) -> bool {
+        if !added_kw.is_finite() || added_kw <= 0.0 { return false; }
+        let before = self.standby_kw;
+        let after = (before + added_kw).min(f32::MAX);
+        targets.into_iter().any(|device| {
+            let units = self.units(device);
+            units > 0
+                && !self.can_supply_from(device, units, before)
+                && self.can_supply_from(device, units, after)
+        })
     }
 
     /// Project this municipal grid onto the unified `kernels::FlowNetwork` graph primitive (`Cohesion-1`).
     pub fn to_flow_network(&self) -> crate::kernels::FlowNetwork {
         let mut net = crate::kernels::FlowNetwork::default();
-        net.set_supply("substation", self.substation_output_kw);
+        net.set_supply("substation", if self.grid_powered() { self.substation_output_kw } else { 0.0 });
+        if !self.grid_powered() && self.standby_kw > 0.0 {
+            net.set_supply("standby", self.standby_kw);
+        }
         net.connect("substation", "main_breaker");
         net.set_switch("main_breaker", !self.breaker_closed);
         for (device, &kw) in &self.loads {
-            net.set_demand(device.clone(), kw);
+            if self.units(device) == 0 { continue; }
+            net.set_demand(device.clone(), kw * self.units(device) as f32);
             net.connect("main_breaker", device.clone());
+            if !self.grid_powered() && self.standby_kw > 0.0 {
+                net.connect("standby", device.clone());
+            }
         }
         net
     }

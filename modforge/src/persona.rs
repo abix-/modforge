@@ -45,6 +45,31 @@ struct Rest {
 }
 
 impl Persona {
+    /// A saved body changed its identity, but the trip is still active.
+    pub fn move_person(&mut self, from: crate::actor::ActorId, to: crate::actor::ActorId) {
+        use crate::statetree::Target;
+        self.memory.move_person(from, to);
+        if let Target::Trader { who, .. } | Target::Threat { who, .. } = &mut self.doing.target
+            && *who == from { *who = to; }
+    }
+
+    /// Keep the retired person's history but end tasks addressed to their
+    /// live slot. The caller can then release the associated movement.
+    pub fn retire_person(&mut self, live: crate::actor::ActorId) -> bool {
+        use crate::statetree::Target;
+        self.memory.retire_person(live);
+        if matches!(self.doing.target,
+            Target::Trader { who, .. } | Target::Threat { who, .. } if who == live)
+        {
+            // Finished tasks retain a target for context. Clearing that
+            // reference must not interrupt a different trip.
+            let active = self.doing.state.is_some();
+            self.doing = Default::default();
+            return active;
+        }
+        false
+    }
+
     /// The person kept in this folder: their profile (which must be there),
     /// their memory, and the rest; what was never saved starts fresh.
     pub fn load(directory: &Path) -> io::Result<Self> {

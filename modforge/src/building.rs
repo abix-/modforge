@@ -514,6 +514,26 @@ pub struct Piece {
     pub soft: (i32, i32),
 }
 
+impl crate::universe::Structural for Piece {
+    fn condition(&self) -> crate::universe::site_upgrades::PhysicalCondition {
+        let max_hp = self.grade.health().round().max(1.0) as u32;
+        let hp = self.health.clamp(0.0, self.grade.health()).round() as u32;
+        crate::universe::site_upgrades::PhysicalCondition { hp, max_hp }
+    }
+
+    fn apply_structural_damage(&mut self, dmg: u32) -> u32 {
+        let before = self.condition().hp;
+        self.health = (self.health - dmg as f32).max(0.0);
+        before.saturating_sub(self.condition().hp)
+    }
+
+    fn repair_structural(&mut self, amount: u32) -> u32 {
+        let before = self.condition().hp;
+        self.health = (self.health + amount as f32).min(self.grade.health());
+        self.condition().hp.saturating_sub(before)
+    }
+}
+
 /// A tool cupboard: whose, and the cell it stands in.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Cupboard {
@@ -538,6 +558,38 @@ pub enum Refused {
 }
 
 impl Build {
+    pub fn is_empty(&self) -> bool {
+        self.pieces.is_empty() && self.cupboards.is_empty()
+    }
+
+    /// Apply storm damage to exposed modular construction pieces, then collapse
+    /// any unsupported pieces. Returns `(slot, collapsed)` for every affected slot.
+    pub fn storm_damage_exposed(
+        &mut self,
+        mut exposed: impl FnMut([f32; 3]) -> bool,
+        dmg: f32,
+    ) -> Vec<(Slot, bool)> {
+        if !dmg.is_finite() || dmg <= 0.0 || self.pieces.is_empty() {
+            return Vec::new();
+        }
+        let mut hit_slots: Vec<Slot> = self.pieces.keys().copied()
+            .filter(|slot| exposed(slot.centre()))
+            .collect();
+        let mut collapsed = std::collections::BTreeSet::new();
+        for &slot in &hit_slots {
+            if self.damage_at(slot, dmg, false) {
+                collapsed.insert(slot);
+            }
+        }
+        for (slot, _) in self.collapse() {
+            if !hit_slots.contains(&slot) {
+                hit_slots.push(slot);
+            }
+            collapsed.insert(slot);
+        }
+        hit_slots.into_iter().map(|s| (s, collapsed.contains(&s))).collect()
+    }
+
     /// Import any generated `StructureDef` into this unified `Build` piece graph (`Build-Unify 1`).
     /// Converts every room slab, wall, doorway, window, stair, and roof into the exact same
     /// `Slot`/`Piece` records that players and NPCs place, upgrade, damage, and salvage.

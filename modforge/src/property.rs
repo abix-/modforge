@@ -64,6 +64,99 @@ pub struct PropertyDeed {
     pub for_sale: bool,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PropertyQuote {
+    pub deed: u64,
+    pub down: i64,
+    pub financed: i64,
+    pub rent: i64,
+    pub utilities: i64,
+}
+
+impl PropertyQuote {
+    pub fn new(deed: u64, value: i64, rent: i64, cash: i64) -> Self {
+        Self::with_down_ratio(deed, value, rent, cash, 0.20)
+    }
+
+    pub fn with_down_ratio(deed: u64, value: i64, rent: i64, cash: i64, down_ratio: f32) -> Self {
+        let price = value.max(250);
+        let ratio = down_ratio.clamp(0.05, 0.50);
+        let cap = ((price as f32) * ratio).round().max(1.0) as i64;
+        let down = if cash >= price { price } else { cash.clamp(0, cap) };
+        Self { deed, down, financed: price - down, rent: rent.max(15), utilities: 0 }
+    }
+
+    pub fn installment(self) -> i64 { installment(self.financed, 90) }
+
+    pub fn utility_terms(self) -> String { utility_terms(self.utilities) }
+}
+
+fn utility_terms(amount: i64) -> String {
+    if amount > 0 { format!(" | Utilities +${amount}/day") } else { String::new() }
+}
+
+fn installment(principal: i64, days: u32) -> i64 {
+    if principal <= 0 { return 0; }
+    1 + (principal - 1) / i64::from(days.max(1))
+}
+
+impl PropertyDeed {
+    pub fn available_listing(&self, banks: &crate::banking::BankingSystem) -> bool {
+        self.for_sale && self.tenant.is_none() && self.lender.is_none()
+            && self.mortgage_remaining == 0 && self.market_value > 0 && banks.branches.contains_key(&self.owner)
+    }
+
+    pub(crate) fn resident_home(&self, actor: u64) -> bool {
+        self.kind == PropertyKind::House && crate::economy::resident_id(&self.owner) == Some(actor)
+    }
+
+    pub fn quote(&self, cash: i64) -> PropertyQuote {
+        self.quote_with_down_ratio(cash, 0.20)
+    }
+
+    pub fn quote_with_down_ratio(&self, cash: i64, down_ratio: f32) -> PropertyQuote {
+        PropertyQuote {
+            utilities: self.residential_utilities(),
+            ..PropertyQuote::with_down_ratio(self.id, self.market_value, self.daily_rent, cash, down_ratio)
+        }
+    }
+
+    /// A listing quotes the cost of occupying it. Unoccupied listings
+    /// never generate a bill. The tenant replaces the owner as payer.
+    pub fn residential_utilities(&self) -> i64 {
+        if self.kind == PropertyKind::House { self.utility_cost() } else { 0 }
+    }
+
+    fn utility_cost(&self) -> i64 {
+        self.daily_utility_bill.max(0).saturating_add(self.daily_tv_bill.max(0))
+    }
+
+    pub fn utility_payer(&self) -> Option<&str> {
+        if self.for_sale || self.kind != PropertyKind::House { return None; }
+        Some(self.tenant.as_deref().unwrap_or(&self.owner))
+    }
+
+    pub fn utility_terms_for(&self, payer: &str) -> String {
+        if self.utility_payer() == Some(payer) { utility_terms(self.residential_utilities()) }
+        else { String::new() }
+    }
+
+    pub fn next_payment(&self) -> i64 {
+        self.daily_mortgage_due.min(self.mortgage_remaining).max(0)
+    }
+
+    pub(crate) fn foreclose(&mut self, lender: String) {
+        self.owner = lender;
+        self.lender = None;
+        self.mortgage_remaining = 0;
+        self.daily_mortgage_due = 0;
+        self.missed_payments = 0;
+        self.tenant = None;
+        self.for_sale = true;
+    }
+}
+
+
 /// Complete real-estate ledger across all districts and factions.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct PropertyLedger {
@@ -154,8 +247,42 @@ impl PropertyLedger {
         let Some(d) = self.deeds.get(&deed_id) else {
             return 0;
         };
-        let housing = if d.daily_rent > 0 { d.daily_rent } else { d.daily_mortgage_due };
-        housing + d.daily_utility_bill + d.daily_tv_bill
+        let housing = if d.tenant.is_some() { d.daily_rent } else { d.next_payment() };
+        housing.saturating_add(d.utility_cost())
+    }
+
+    /// The bank selling its own parcel keeps the down payment and holds
+    /// the remaining principal on the deed. No second personal loan.
+    pub fn buy_listing(&mut self, id: u64, buyer: &str, account: &mut crate::npc_finances::NpcFinanceAccount,
+        banks: &mut crate::banking::BankingSystem, down: i64, financed: i64) -> bool {
+        if !account.represents(buyer) { return false; }
+        if !self.settle_listing(id, buyer, &mut account.cash, banks, down, financed) { return false; }
+        // A new residential purchase can establish a primary home. Never
+        // substitute a second parcel for an existing registered address.
+        if account.deed_id.is_none() && self.deeds[&id].kind == PropertyKind::House {
+            account.deed_id = Some(id);
+            account.status = crate::npc_finances::SocialStatus::Housed;
+        }
+        true
+    }
+
+    pub(crate) fn settle_listing(&mut self, id: u64, buyer: &str, funds: &mut i64,
+        banks: &mut crate::banking::BankingSystem, down: i64, financed: i64) -> bool {
+        let Some(deed) = self.deeds.get(&id) else { return false };
+        if deed.id != id || !deed.available_listing(banks) || buyer.is_empty() || buyer == deed.owner
+            || down < 0 || financed < 0
+            || down.checked_add(financed) != Some(deed.market_value) || *funds < down {
+            return false;
+        }
+        let seller = deed.owner.clone();
+        let Some(bank) = banks.branches.get_mut(&seller) else { return false };
+        let Ok(deposit) = u32::try_from(down) else { return false };
+        let Some(vault) = bank.vault_cash.checked_add(deposit) else { return false };
+        if financed > 0 && bank.insolvent { return false; }
+        if !self.buy_with_mortgage(id, buyer, seller, down, 90) { return false; }
+        bank.vault_cash = vault;
+        *funds -= down;
+        true
     }
 
     pub fn buy_with_mortgage(
@@ -173,12 +300,9 @@ impl PropertyLedger {
         deed.owner = buyer.into();
         deed.lender = if principal > 0 { Some(lender.into()) } else { None };
         deed.mortgage_remaining = principal;
-        deed.daily_mortgage_due = if principal > 0 {
-            (principal / days.max(1) as i64).max(1)
-        } else {
-            0
-        };
+        deed.daily_mortgage_due = installment(principal, days);
         deed.missed_payments = 0;
+        deed.for_sale = false;
         true
     }
 
@@ -186,6 +310,7 @@ impl PropertyLedger {
         let Some(deed) = self.deeds.get_mut(&deed_id) else {
             return false;
         };
+        deed.for_sale = false;
         deed.tenant = Some(tenant.into());
         deed.daily_rent = daily_rent.max(1);
         true
@@ -197,44 +322,82 @@ impl PropertyLedger {
         deed.tenant.take()
     }
 
-    /// Collect daily rents and process mortgage payments against `credits`.
-    /// Returns `(rents_collected, foreclosed_deed_ids)`.
+    /// Standalone faction simulations use the same deed rules without personal accounts.
     pub fn step_day(&mut self, credits: &mut BTreeMap<String, u32>) -> (u32, Vec<u64>) {
+        self.settle_day(&mut crate::economy::Accounts {
+            credits, banks: &mut Default::default(), ledger: &mut Default::default(), household: None,
+            tills: &mut BTreeMap::new(),
+        }, &mut Vec::new())
+    }
+
+    pub(crate) fn settle_day(&mut self, funds: &mut crate::economy::Accounts<'_>,
+        notices: &mut Vec<String>) -> (u32, Vec<u64>) {
+        self.settle_day_with_multiplier(funds, notices, 1.0)
+    }
+
+    pub(crate) fn settle_day_with_multiplier(&mut self, funds: &mut crate::economy::Accounts<'_>,
+        notices: &mut Vec<String>, rent_mult: f32) -> (u32, Vec<u64>) {
         let mut total_rent = 0u32;
         let mut foreclosed = Vec::new();
-
-        for deed in self.deeds.values_mut() {
+        let mult = if rent_mult.is_finite() { rent_mult.max(1.0) } else { 1.0 };
+        for (&key, deed) in &mut self.deeds {
+            if key != deed.id { continue; }
             if let Some(tenant) = &deed.tenant {
-                let rent = deed.daily_rent.max(0) as u32;
-                let t_bal = credits.entry(tenant.clone()).or_default();
-                let paid = (*t_bal).min(rent);
-                *t_bal -= paid;
-                *credits.entry(deed.owner.clone()).or_default() =
-                    credits.entry(deed.owner.clone()).or_default().saturating_add(paid);
-                total_rent = total_rent.saturating_add(paid);
-            }
-            if deed.mortgage_remaining > 0 {
-                let due = deed.daily_mortgage_due.min(deed.mortgage_remaining).max(0) as u32;
-                let bal = *credits.entry(deed.owner.clone()).or_default();
-                if bal >= due {
-                    *credits.entry(deed.owner.clone()).or_default() -= due;
-                    if let Some(lender) = &deed.lender {
-                        *credits.entry(lender.clone()).or_default() =
-                            credits.entry(lender.clone()).or_default().saturating_add(due);
+                let due_rent = ((deed.daily_rent as f32) * mult).round() as i64;
+                let rent = funds.settle(tenant, &deed.owner, due_rent);
+                if rent.is_ok() {
+                    total_rent = total_rent.saturating_add(u32::try_from(due_rent).unwrap_or(u32::MAX));
+                    if deed.mortgage_remaining == 0 { deed.missed_payments = 0; }
+                } else if rent == Err(crate::economy::PaymentFailure::InsufficientFunds)
+                    && funds.banks.branches.contains_key(&deed.owner) && deed.mortgage_remaining == 0 {
+                    deed.missed_payments = deed.missed_payments.saturating_add(1);
+                    let ended = deed.missed_payments >= 3;
+                    if funds.household.is_some_and(|(name, _)| name == tenant.as_str()) {
+                        notices.push(if ended {
+                            format!("{}: lease ended after three missed rent payments.", deed.name)
+                        } else {
+                            format!("{}: missed rent ({} of 3). Next rent ${}.", deed.name, deed.missed_payments, deed.daily_rent)
+                        });
                     }
-                    deed.mortgage_remaining -= due as i64;
-                    deed.missed_payments = 0;
-                } else {
-                    deed.missed_payments += 1;
-                    if deed.missed_payments >= 3 {
-                        if let Some(lender) = deed.lender.take() {
-                            deed.owner = lender;
-                        }
-                        deed.mortgage_remaining = 0;
-                        deed.daily_mortgage_due = 0;
+                    if ended {
+                        deed.tenant = None;
                         deed.missed_payments = 0;
-                        foreclosed.push(deed.id);
+                        deed.for_sale = true;
                     }
+                }
+            }
+            if deed.mortgage_remaining <= 0 { continue; }
+            let Some(lender) = deed.lender.as_deref() else { continue };
+            // Standalone economies settle in credits. A live town finances
+            // deeds through a branch, never an invented fallback balance.
+            if funds.household.is_some() && !funds.banks.branches.contains_key(lender) { continue; }
+            let due = deed.next_payment();
+            let payment = funds.settle(&deed.owner, lender, due);
+            if payment.is_ok() {
+                deed.mortgage_remaining -= due;
+                deed.missed_payments = 0;
+                if deed.mortgage_remaining == 0 {
+                    deed.daily_mortgage_due = 0;
+                    deed.lender = None;
+                }
+            } else if payment == Err(crate::economy::PaymentFailure::InsufficientFunds) {
+                deed.missed_payments = deed.missed_payments.saturating_add(1);
+                if funds.household.is_some_and(|(name, _)| name == deed.owner.as_str()) {
+                    notices.push(if deed.missed_payments >= 3 {
+                        format!("{}: foreclosed after three missed payments.", deed.name)
+                    } else {
+                        format!("{}: missed mortgage ({} of 3). Next payment ${due}.", deed.name, deed.missed_payments)
+                    });
+                }
+                if deed.missed_payments >= 3 {
+                    if let Some(id) = funds.actor(&deed.owner)
+                        && let Some(account) = funds.ledger.accounts.get_mut(&id)
+                        && account.deed_id == Some(deed.id) {
+                        account.deed_id = None;
+                        account.status = crate::npc_finances::SocialStatus::Homeless;
+                    }
+                    deed.foreclose(lender.to_owned());
+                    foreclosed.push(deed.id);
                 }
             }
         }
@@ -323,7 +486,7 @@ pub fn appraise_structure_components(
     let daily_utilities = 8 + (fixtures.len() as i64 * 3) + (district_tier as i64 * 4);
     let down_payment = (market_value / 5).max(50);
     let principal = (market_value - down_payment).max(0);
-    let daily_mortgage_payment = (((principal as f32) * 1.12) / 30.0).ceil().max(5.0) as i64;
+    let daily_mortgage_payment = installment(principal, 90);
 
     ComponentAppraisal {
         piece_count: pieces.len() as u32,
@@ -350,14 +513,14 @@ impl PropertyDeed {
     }
 
     /// Concise Rent vs Buy comparison line for UI panels (`Real-Estate 1`).
-    pub fn rent_vs_buy_summary(&self) -> String {
-        let down = (self.market_value / 5).max(50);
-        let mort = ((((self.market_value - down).max(0)) as f32) * 1.12 / 30.0).ceil().max(5.0) as i64;
-        let tax = ((self.market_value as f32) * 0.003).round().max(2.0) as i64;
-        format!(
-            "{}: Rent ${}/d | Buy ${} cash (tax ${}/d, util ${}/d) | Mortgage ${} down + ${}/d",
-            self.name, self.daily_rent, self.market_value, tax, self.daily_utility_bill, down, mort
-        )
+    pub fn rent_vs_buy_summary(&self, cash: i64) -> String {
+        let q = self.quote(cash);
+        let purchase = if q.financed == 0 {
+            format!("${} cash", q.down)
+        } else {
+            format!("${} down + ${}/day", q.down, q.installment())
+        };
+        format!("{} | Rent ${}/day | Buy {purchase}{}", self.name, q.rent, q.utility_terms())
     }
 }
 

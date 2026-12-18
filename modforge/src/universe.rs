@@ -7,6 +7,23 @@
 //! macro shocks) through ONE `step_day` entrypoint. Zero orchestration
 //! duplicated in Bevy, UE5, or Unity hosts.
 
+pub mod harvest;
+pub mod farm;
+pub mod water;
+pub mod service;
+pub mod contest;
+pub mod work;
+pub mod trade;
+pub mod recovery;
+pub mod broadcast;
+pub mod site_upgrades;
+pub use site_upgrades::Structural;
+pub mod capacity;
+pub mod movement;
+pub mod space;
+pub mod access;
+pub mod autonomy;
+
 use serde::{Deserialize, Serialize};
 
 use crate::agriculture::FarmGrid;
@@ -139,6 +156,10 @@ use crate::tactical_siege::SiegeSquad;
 /// Summary emitted by one simulated day of the entire living universe.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct UniverseDayReport {
+    /// Posted amounts, not advertised prices. The caller can issue a receipt
+    /// without re-running any income calculation.
+    #[serde(default)]
+    pub payments: DailyPayments,
     pub day: u32,
     pub economy: EconomyReport,
     pub faction_events: Vec<DeterrenceEvent>,
@@ -147,6 +168,36 @@ pub struct UniverseDayReport {
     pub raiding_predators: Vec<String>,
     pub defaulted_loans: Vec<u64>,
 }
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct DailyPayments {
+    pub payroll: std::collections::BTreeMap<u64, i64>,
+    pub property: i64,
+    pub royalties: i64,
+    #[serde(default)]
+    pub terminal: i64,
+    #[serde(default)]
+    pub property_notices: Vec<String>,
+    #[serde(default)]
+    pub interest: crate::npc_finances::LoanInterest,
+    #[serde(default)]
+    pub contract_pay: i64,
+    #[serde(default)]
+    pub contract_failure: Option<crate::economy::PaymentFailure>,
+    #[serde(default)]
+    pub care: i64,
+}
+
+/// Episode terms and the current representative at the daily close.
+pub struct HouseholdDay<'a> {
+    pub representative: trade::Representative,
+    pub contracts: Option<&'a mut Vec<u64>>,
+    pub daily_rate: i64,
+    pub clinic: &'a str,
+    pub price: i64,
+    pub relief: f32,
+}
+
 
 /// Symmetric rival bunker faction state (`Meta-N`): rival human bunkers independently
 /// research the show, breach the literal perimeter wall, and can suffer true extinction.
@@ -176,6 +227,315 @@ fn default_legitimacy() -> f32 {
     0.72
 }
 
+mod bunker_serde {
+    use std::collections::BTreeMap;
+    use std::fmt;
+    use std::marker::PhantomData;
+
+    use serde::de::{MapAccess, SeqAccess, Visitor};
+    use serde::ser::SerializeMap;
+    use serde::{Deserialize, Deserializer, Serialize, Serializer};
+
+    use crate::bunker::{BunkerComplex, BunkerRoom, RoomCoord, Tunnel};
+    use crate::chemistry::MatterProps;
+
+    fn format_coord(c: RoomCoord) -> String {
+        format!("{},{},{}", c.x, c.z, c.depth)
+    }
+
+    fn parse_coord(s: &str) -> Result<RoomCoord, String> {
+        let mut parts = s.split(',');
+        let (Some(xs), Some(zs), Some(ds), None) =
+            (parts.next(), parts.next(), parts.next(), parts.next())
+        else {
+            return Err(format!("invalid RoomCoord key: {s}"));
+        };
+        let x = xs
+            .trim()
+            .parse::<i32>()
+            .map_err(|e| format!("invalid RoomCoord.x in '{s}': {e}"))?;
+        let z = zs
+            .trim()
+            .parse::<i32>()
+            .map_err(|e| format!("invalid RoomCoord.z in '{s}': {e}"))?;
+        let depth = ds
+            .trim()
+            .parse::<u32>()
+            .map_err(|e| format!("invalid RoomCoord.depth in '{s}': {e}"))?;
+        Ok(RoomCoord { x, z, depth })
+    }
+
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum RoomCoordKey {
+        Coord(RoomCoord),
+        Text(String),
+    }
+
+    impl RoomCoordKey {
+        fn into_coord(self) -> Result<RoomCoord, String> {
+            match self {
+                Self::Coord(c) => Ok(c),
+                Self::Text(s) => parse_coord(&s),
+            }
+        }
+    }
+
+    struct RoomMapSer<'a, V>(&'a BTreeMap<RoomCoord, V>);
+
+    impl<V: Serialize> Serialize for RoomMapSer<'_, V> {
+        fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+            let mut map = serializer.serialize_map(Some(self.0.len()))?;
+            for (&coord, val) in self.0 {
+                map.serialize_entry(&format_coord(coord), val)?;
+            }
+            map.end()
+        }
+    }
+
+    fn deserialize_room_map<'de, D, V>(deserializer: D) -> Result<BTreeMap<RoomCoord, V>, D::Error>
+    where
+        D: Deserializer<'de>,
+        V: Deserialize<'de>,
+    {
+        struct RoomMapVisitor<V>(PhantomData<V>);
+
+        impl<'de, V: Deserialize<'de>> Visitor<'de> for RoomMapVisitor<V> {
+            type Value = BTreeMap<RoomCoord, V>;
+
+            fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+                formatter.write_str("a map keyed by RoomCoord or 'x,z,depth' string, or a sequence of (RoomCoord, value) pairs")
+            }
+
+            fn visit_map<A: MapAccess<'de>>(self, mut access: A) -> Result<Self::Value, A::Error> {
+                let mut out = BTreeMap::new();
+                while let Some((key, val)) = access.next_entry::<RoomCoordKey, V>()? {
+                    let coord = key.into_coord().map_err(serde::de::Error::custom)?;
+                    out.insert(coord, val);
+                }
+                Ok(out)
+            }
+
+            fn visit_seq<A: SeqAccess<'de>>(self, mut access: A) -> Result<Self::Value, A::Error> {
+                let mut out = BTreeMap::new();
+                while let Some((coord, val)) = access.next_element::<(RoomCoord, V)>()? {
+                    out.insert(coord, val);
+                }
+                Ok(out)
+            }
+        }
+
+        deserializer.deserialize_any(RoomMapVisitor(PhantomData))
+    }
+
+    #[derive(Serialize)]
+    pub(super) struct HumanRef<'a> {
+        owner: &'a str,
+        origin: [f32; 2],
+        rooms: RoomMapSer<'a, BunkerRoom>,
+        tunnels: &'a [Tunnel],
+        dark_mode: bool,
+        stored_energy_kwh: f32,
+        room_matter: RoomMapSer<'a, MatterProps>,
+        smuggling_links: &'a [String],
+    }
+
+    impl<'a> From<&'a BunkerComplex> for HumanRef<'a> {
+        fn from(b: &'a BunkerComplex) -> Self {
+            Self {
+                owner: &b.owner,
+                origin: b.origin,
+                rooms: RoomMapSer(&b.rooms),
+                tunnels: &b.tunnels,
+                dark_mode: b.dark_mode,
+                stored_energy_kwh: b.stored_energy_kwh,
+                room_matter: RoomMapSer(&b.room_matter),
+                smuggling_links: &b.smuggling_links,
+            }
+        }
+    }
+
+    #[derive(Deserialize)]
+    pub(super) struct HumanOwned {
+        owner: String,
+        origin: [f32; 2],
+        #[serde(default, deserialize_with = "deserialize_room_map")]
+        rooms: BTreeMap<RoomCoord, BunkerRoom>,
+        #[serde(default)]
+        tunnels: Vec<Tunnel>,
+        #[serde(default)]
+        dark_mode: bool,
+        #[serde(default)]
+        stored_energy_kwh: f32,
+        #[serde(default, deserialize_with = "deserialize_room_map")]
+        room_matter: BTreeMap<RoomCoord, MatterProps>,
+        #[serde(default)]
+        smuggling_links: Vec<String>,
+    }
+
+    impl From<HumanOwned> for BunkerComplex {
+        fn from(h: HumanOwned) -> Self {
+            Self {
+                owner: h.owner,
+                origin: h.origin,
+                rooms: h.rooms,
+                tunnels: h.tunnels,
+                dark_mode: h.dark_mode,
+                stored_energy_kwh: h.stored_energy_kwh,
+                room_matter: h.room_matter,
+                smuggling_links: h.smuggling_links,
+            }
+        }
+    }
+
+    pub(super) fn serialize<S: Serializer>(
+        bunker: &BunkerComplex,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        if !serializer.is_human_readable() {
+            return bunker.serialize(serializer);
+        }
+        HumanRef::from(bunker).serialize(serializer)
+    }
+
+    pub(super) fn deserialize<'de, D: Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<BunkerComplex, D::Error> {
+        if !deserializer.is_human_readable() {
+            return BunkerComplex::deserialize(deserializer);
+        }
+        HumanOwned::deserialize(deserializer).map(BunkerComplex::from)
+    }
+}
+
+mod faction_bunkers_serde {
+    use std::collections::BTreeMap;
+
+    use serde::ser::SerializeMap;
+    use serde::{Deserialize, Deserializer, Serialize, Serializer};
+
+    use super::bunker_serde;
+    use crate::bunker::BunkerComplex;
+
+    pub(super) fn serialize<S: Serializer>(
+        bunkers: &BTreeMap<String, BunkerComplex>,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        if !serializer.is_human_readable() {
+            return bunkers.serialize(serializer);
+        }
+        let mut map = serializer.serialize_map(Some(bunkers.len()))?;
+        for (faction, bunker) in bunkers {
+            map.serialize_entry(faction, &bunker_serde::HumanRef::from(bunker))?;
+        }
+        map.end()
+    }
+
+    pub(super) fn deserialize<'de, D: Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<BTreeMap<String, BunkerComplex>, D::Error> {
+        if !deserializer.is_human_readable() {
+            return BTreeMap::deserialize(deserializer);
+        }
+        let raw = BTreeMap::<String, bunker_serde::HumanOwned>::deserialize(deserializer)?;
+        Ok(raw
+            .into_iter()
+            .map(|(faction, bunker)| (faction, BunkerComplex::from(bunker)))
+            .collect())
+    }
+}
+
+mod gathered_serde {
+    use std::collections::BTreeMap;
+    use std::fmt;
+
+    use serde::de::{MapAccess, SeqAccess, Visitor};
+    use serde::ser::SerializeMap;
+    use serde::{Deserialize, Deserializer, Serialize, Serializer};
+
+    fn parse_cell(s: &str) -> Result<(i32, i32), String> {
+        let mut parts = s.split(',');
+        let (Some(xs), Some(zs), None) = (parts.next(), parts.next(), parts.next()) else {
+            return Err(format!("invalid gathered cell key: {s}"));
+        };
+        let x = xs
+            .trim()
+            .parse::<i32>()
+            .map_err(|e| format!("invalid gathered cell x in '{s}': {e}"))?;
+        let z = zs
+            .trim()
+            .parse::<i32>()
+            .map_err(|e| format!("invalid gathered cell z in '{s}': {e}"))?;
+        Ok((x, z))
+    }
+
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum CellKey {
+        Pair((i32, i32)),
+        Text(String),
+    }
+
+    impl CellKey {
+        fn into_pair(self) -> Result<(i32, i32), String> {
+            match self {
+                Self::Pair(p) => Ok(p),
+                Self::Text(s) => parse_cell(&s),
+            }
+        }
+    }
+
+    pub(super) fn serialize<S: Serializer>(
+        gathered: &BTreeMap<(i32, i32), u8>,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        if !serializer.is_human_readable() {
+            return gathered.serialize(serializer);
+        }
+        let mut map = serializer.serialize_map(Some(gathered.len()))?;
+        for (&(x, z), &count) in gathered {
+            map.serialize_entry(&format!("{x},{z}"), &count)?;
+        }
+        map.end()
+    }
+
+    pub(super) fn deserialize<'de, D: Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<BTreeMap<(i32, i32), u8>, D::Error> {
+        if !deserializer.is_human_readable() {
+            return BTreeMap::deserialize(deserializer);
+        }
+        struct GatheredVisitor;
+
+        impl<'de> Visitor<'de> for GatheredVisitor {
+            type Value = BTreeMap<(i32, i32), u8>;
+
+            fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+                formatter.write_str("a map keyed by (i32, i32) or 'x,z' string, or a sequence of ((i32, i32), u8) pairs")
+            }
+
+            fn visit_map<A: MapAccess<'de>>(self, mut access: A) -> Result<Self::Value, A::Error> {
+                let mut out = BTreeMap::new();
+                while let Some((key, val)) = access.next_entry::<CellKey, u8>()? {
+                    let pair = key.into_pair().map_err(serde::de::Error::custom)?;
+                    out.insert(pair, val);
+                }
+                Ok(out)
+            }
+
+            fn visit_seq<A: SeqAccess<'de>>(self, mut access: A) -> Result<Self::Value, A::Error> {
+                let mut out = BTreeMap::new();
+                while let Some((pair, val)) = access.next_element::<((i32, i32), u8)>()? {
+                    out.insert(pair, val);
+                }
+                Ok(out)
+            }
+        }
+
+        deserializer.deserialize_any(GatheredVisitor)
+    }
+}
+
 /// Indexed actor metadata stored inside `UniverseSim::world_index` (`RAM-Index 2`).
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct IndexedActor {
@@ -203,6 +563,8 @@ pub struct IndexedMemory {
 pub struct UniverseWorldIndex {
     pub index: crate::ram_index::WorldIndex<IndexedActor, IndexedItem, IndexedMemory>,
     pub actor_keys: rustc_hash::FxHashMap<u64, crate::ram_index::ActorKey>,
+    /// Numbered loads away from their carrier, or with conflicting physical evidence.
+    cargo_holds: std::collections::BTreeMap<u64, service::CargoHold>,
 }
 
 impl Clone for UniverseWorldIndex {
@@ -286,6 +648,101 @@ pub struct UniverseSim {
     /// Factorio-style endless fog-of-war underground strata frontier (persists discoveries + Chaos mutations).
     #[serde(default)]
     pub underground_frontier: crate::sewer_network::UndergroundFrontier,
+    /// Unified citizen-symmetric site upgrades with real MunicipalGrid loads.
+    #[serde(default)]
+    pub site_upgrades: site_upgrades::SiteUpgrades,
+    /// Persistent receiver dials, stock portfolios, site award receipts,
+    /// workshop custody claims, resident personal benefits, and match counter.
+    #[serde(default)]
+    pub receivers: broadcast::Receivers,
+    #[serde(default)]
+    pub portfolios: trade::Portfolios,
+    #[serde(default)]
+    pub site_awards: harvest::SiteAwards,
+    #[serde(default)]
+    pub workshop_claims: work::WorkshopClaims,
+    #[serde(default)]
+    pub benefits: work::ResidentBenefits,
+    #[serde(default)]
+    pub completed_matches: u64,
+    #[serde(default)]
+    pub well: water::Well,
+    #[serde(default)]
+    pub utilities: crate::npc_finances::UtilityLedger,
+    #[serde(default)]
+    pub wages: work::WageHistory,
+    #[serde(default)]
+    pub animals: farm::TownAnimals,
+    #[serde(default)]
+    pub active_npc_suspects: service::Reports<[f32; 3]>,
+    #[serde(default)]
+    pub jailed_npcs: std::collections::BTreeMap<u64, u64>,
+    #[serde(default)]
+    pub supply_history: trade::SupplyHistory,
+    #[serde(default)]
+    pub build: crate::building::Build,
+    #[serde(default)]
+    pub atmosphere: service::TownAtmosphere,
+    #[serde(default)]
+    pub mined_veins: std::collections::BTreeSet<(i32, i32, u32)>,
+    #[serde(default, with = "gathered_serde")]
+    pub gathered: std::collections::BTreeMap<(i32, i32), u8>,
+    #[serde(default)]
+    pub collected_relics: std::collections::BTreeSet<(i32, i32, u32)>,
+    #[serde(default)]
+    pub window_scars: recovery::WindowScars,
+    #[serde(default)]
+    pub door_states: recovery::DoorStates,
+    #[serde(default)]
+    pub silo_depth: u32,
+    #[serde(default)]
+    pub researched: std::collections::BTreeMap<String, crate::tech::Known>,
+    #[serde(default)]
+    pub deficits: crate::world_lifecycle::FacilityDeficitBoard,
+    #[serde(default)]
+    pub clues: crate::world_lifecycle::DiscoveryClueBoard,
+    #[serde(default)]
+    pub aftermath: crate::world_lifecycle::WorldShiftAftermath,
+    #[serde(default)]
+    pub audience: crate::show::Audience,
+    #[serde(default)]
+    pub mind: crate::show::MindProfile,
+    #[serde(default)]
+    pub alien_civ: Option<crate::alien_world::AlienCivilization>,
+    #[serde(default, with = "bunker_serde")]
+    pub bunker: crate::bunker::BunkerComplex,
+    #[serde(default, with = "faction_bunkers_serde")]
+    pub faction_bunkers: std::collections::BTreeMap<String, crate::bunker::BunkerComplex>,
+    #[serde(default)]
+    pub relations: autonomy::CitizenRelations,
+    #[serde(default)]
+    pub shelter_seal_tier: u8,
+    #[serde(default)]
+    pub shelter_seal_by: Option<(u64, String)>,
+    #[serde(default)]
+    pub designated_heirs: std::collections::BTreeMap<u64, u64>,
+    #[serde(default)]
+    pub estate_records: Vec<autonomy::EstateTransfer>,
+    #[serde(default)]
+    pub show: crate::show::Show,
+    #[serde(default)]
+    pub orders: work::WorkQueue<work::StationProcess>,
+    #[serde(default)]
+    pub raids: std::collections::BTreeMap<String, u64>,
+    #[serde(default)]
+    pub events: autonomy::EventLedger,
+    #[serde(default)]
+    pub storm: autonomy::StormState,
+    #[serde(default)]
+    pub journals: std::collections::BTreeMap<u64, autonomy::CitizenJournal>,
+    #[serde(default)]
+    pub citizen_bodies: std::collections::BTreeMap<u64, autonomy::CitizenBodyState>,
+    #[serde(default)]
+    pub symbiote: autonomy::SymbioteState,
+    #[serde(default)]
+    pub crime_cases: autonomy::CitizenCrimeLedger,
+    #[serde(default)]
+    pub phones: std::collections::BTreeMap<u64, crate::phone::PhoneState>,
     /// Utopia Systems 1: shared flourishing drives (Rest/Community/Pleasure/Purpose),
     /// personal memories, and daily Plaza Noticeboard favors (full player/NPC parity).
     #[serde(default)]
@@ -410,9 +867,311 @@ pub struct UniverseSim {
     /// RAM-Index 2: Fast-in-RAM SlotMap generational FK relational index for actors, items & memories.
     #[serde(skip)]
     pub world_index: UniverseWorldIndex,
+    /// Spatial occupancy & clearance authority for buildings, aprons, roads, corridors, stations, vehicles, and props.
+    #[serde(skip)]
+    pub footprints: crate::universe::space::WorldFootprints,
+}
+
+/// A host supplies observations of residents whose bodies can be transferred.
+/// The death report and the actual handoff use the same decision.
+#[derive(Default)]
+pub struct Succession {
+    pub eligible: usize,
+    pub successor: Option<u64>,
+}
+
+impl Succession {
+    /// Move the incoming citizen's record once. An empty slot starts fresh.
+    pub fn take_personal<T>(records: &mut std::collections::BTreeMap<u64, T>,
+        household: u64, successor: Option<u64>) -> Option<T> {
+        let incoming = successor.and_then(|id| records.remove(&id));
+        records.remove(&household);
+        incoming
+    }
+
+    pub fn choose<'a>(household: &str,
+        residents: impl Iterator<Item = (u64, Option<&'a str>, f32, f32)>) -> Self {
+        let mut eligible = 0;
+        let successor = residents.filter(|(_, faction, health, distance)| {
+            *faction == Some(household) && health.is_finite() && *health > 0.0
+                && distance.is_finite() && *distance >= 0.0
+        }).inspect(|_| eligible += 1)
+            .min_by(|a, b| a.3.total_cmp(&b.3).then_with(|| a.0.cmp(&b.0)))
+            .map(|(id, ..)| id);
+        Self { eligible, successor }
+    }
+}
+
+/// Only references to people follow this move. A payer, site or household
+/// may have the same numeric key and must retain its existing claims.
+#[derive(Clone, Copy)]
+pub struct CitizenMove {
+    from: u64,
+    to: u64,
+}
+
+pub trait CitizenHistory {
+    fn relocate(&mut self, change: CitizenMove);
+}
+
+impl CitizenMove {
+    pub fn apply(from: u64, to: u64, histories: &mut [&mut dyn CitizenHistory]) {
+        if from == to || from == 0 || to == 0 { return; }
+        for history in histories { history.relocate(Self { from, to }); }
+    }
+
+    fn remap(self, id: &mut u64) {
+        if *id == self.from { *id = self.to; }
+    }
+}
+
+impl CitizenHistory for crate::world_lifecycle::FacilityDeficitBoard {
+    fn relocate(&mut self, change: CitizenMove) {
+        for id in self.entries.values_mut().filter_map(|entry| entry.resolved_by.as_mut()) {
+            change.remap(id);
+        }
+    }
+}
+
+impl CitizenHistory for UniverseSim {
+    fn relocate(&mut self, change: CitizenMove) {
+        let CitizenMove { from: original, to: replacement } = change;
+        self.remove_indexed_actor(original);
+        for member in &mut self.squad.members { change.remap(&mut member.actor_id); }
+        let from = crate::wanted::WantedWorld::resident_key(original);
+        let to = crate::wanted::WantedWorld::resident_key(replacement);
+        self.move_cases(&from, &to);
+        self.site_upgrades.relocate(change);
+        self.receivers.relocate(change);
+        self.site_awards.relocate(change);
+        self.workshop_claims.relocate(change);
+        self.benefits.relocate(change);
+        self.wages.relocate(change);
+        CitizenHistory::relocate(&mut self.supply_history, change);
+        self.deficits.relocate(change);
+        self.relations.relocate(change);
+        self.orders.relocate(change);
+        self.crime_cases.relocate(change);
+        if let Some(journal) = self.journals.remove(&original) {
+            self.journals.entry(replacement).or_insert(journal);
+        }
+        if let Some(body) = self.citizen_bodies.remove(&original) {
+            self.citizen_bodies.entry(replacement).or_insert(body);
+        }
+        if let Some(phone) = self.phones.remove(&original) {
+            self.phones.entry(replacement).or_insert(phone);
+        }
+        if let Some((ref mut id, _)) = self.shelter_seal_by {
+            change.remap(id);
+        }
+        if let Some(heir) = self.designated_heirs.remove(&original) {
+            self.designated_heirs.entry(replacement).or_insert(heir);
+        }
+        for heir in self.designated_heirs.values_mut() {
+            change.remap(heir);
+        }
+        for rec in &mut self.estate_records {
+            change.remap(&mut rec.deceased);
+            change.remap(&mut rec.successor);
+        }
+        if let Some(report) = self.active_npc_suspects.remove(&original) {
+            self.active_npc_suspects.insert(replacement, report);
+        }
+        if let Some(until) = self.jailed_npcs.remove(&original) {
+            self.jailed_npcs.insert(replacement, until);
+        }
+        if let Some(amount) = self.black_market.dirty_credits.remove(&from) {
+            self.black_market.dirty_credits.insert(to, amount);
+        }
+        if let Some(skills) = self.actor_skills.remove(&original) {
+            self.actor_skills.insert(replacement, skills);
+        }
+        self.chem_lab.move_history(&ChemLab::citizen_key(original), replacement);
+        self.move_bids(change);
+        self.move_workshop(change);
+        self.move_friendships(original, replacement);
+        let standings = &mut self.reputation.standings;
+        if let Some(history) = standings.remove(&("town_service".into(), original.to_string())) {
+            standings.insert(("town_service".into(), replacement.to_string()), history);
+        }
+        let board = &mut self.flourishing;
+        if let Some(history) = board.memories.remove(&original) {
+            board.memories.insert(replacement, history);
+        }
+        if let Some(drives) = board.drives.remove(&original) {
+            board.drives.insert(replacement, drives);
+        }
+        for memory in board.memories.values_mut().flatten() {
+            change.remap(&mut memory.with_actor);
+        }
+        for favor in &mut board.favors {
+            if let Some(id) = &mut favor.completed_by { change.remap(id); }
+            change.remap(&mut favor.requester_id);
+        }
+        for decor in &mut board.home_decor {
+            change.remap(&mut decor.owner_id);
+        }
+        for pet in board.adopted_pets.values_mut() {
+            change.remap(&mut pet.owner_id);
+        }
+        board.relocate_standing(original, replacement);
+        for bond in &mut self.ecosystem.companions {
+            if let Some(id) = &mut bond.owner_id { change.remap(id); }
+        }
+        for delivery in &mut self.labor.deliveries {
+            if let Some(id) = &mut delivery.carrier { change.remap(id); }
+            if let Some(ids) = &mut delivery.candidates {
+                for id in ids { change.remap(id); }
+            }
+            if let crate::contract_sim::DeliveryKind::FavorParcel { requester_id, .. } = &mut delivery.kind {
+                change.remap(requester_id);
+            }
+        }
+    }
 }
 
 impl UniverseSim {
+    /// Reject ambiguous financial authority before a save or a restore.
+    /// An absent legacy carrier is recoverable. Two claims to the same
+    /// number are not distinguishable from the label on the package.
+    pub fn check_personal_claims(&self) -> Result<(), String> {
+        for (&id, account) in &self.npc_finances.accounts {
+            if account.actor_id != id {
+                return Err(format!("Account #{id} names a different owner."));
+            }
+        }
+        let mut numbers = std::collections::BTreeSet::new();
+        for delivery in &self.labor.deliveries {
+            if delivery.id == 0 || !numbers.insert(delivery.id) {
+                return Err(format!("Invalid or duplicate delivery #{}.", delivery.id));
+            }
+        }
+        Ok(())
+    }
+
+    /// A household keeps its wallet, property and debts. Personal proceeds,
+    /// work in progress, skills and reservations follow the citizen.
+    pub fn change_representative<K>(&mut self, previous: trade::Representative, successor: Option<u64>,
+        offer: trade::AuctionOffer<'_>, orders: &mut work::WorkQueue<K>) {
+        self.release_claims(previous.citizen, successor, offer, orders);
+        self.handoff_cases(previous.citizen, successor);
+        let balances = &mut self.black_market.dirty_credits;
+        if let Some(amount) = balances.remove("player") {
+            let mut archive = format!("retired:{}", previous.citizen);
+            while balances.contains_key(&archive) { archive.push(':'); }
+            balances.insert(archive, amount);
+        }
+        if let Some(id) = successor && let Some(amount) = balances.remove(&format!("actor_{id}")) {
+            balances.insert("player".into(), amount);
+        }
+        if let Some(citizen) = successor {
+            if previous.citizen != previous.account && previous.citizen != citizen {
+                self.retire_worker(previous.citizen);
+            }
+            self.bind_work(trade::Representative { citizen, ..previous }, orders);
+        }
+        // The outgoing skill set was active in perks. A living,
+        // released citizen may still have the household's numeric ID.
+        self.perks = successor.and_then(|id| self.actor_skills.remove(&id)).unwrap_or_default();
+    }
+
+    /// A permanent departure ends personal reservations even if an old
+    /// save uses the same number for this person and the household wallet.
+    fn release_claims<K>(&mut self, citizen: u64, successor: Option<u64>, offer: trade::AuctionOffer<'_>,
+        orders: &mut work::WorkQueue<K>) {
+        self.workshop_claims.handoff(&self.craft_engine.devices, citizen, successor);
+        self.interrupt_worker(citizen, orders);
+        self.release_bids(Some(citizen), offer);
+    }
+
+    pub fn interrupt_worker<K>(&mut self, id: u64, orders: &mut work::WorkQueue<K>) {
+        orders.cancel_worker(id);
+        self.labor.cancel_deliveries(id);
+    }
+
+    pub fn depart_worker<K>(&mut self, id: u64, household: u64, offer: trade::AuctionOffer<'_>,
+        orders: &mut work::WorkQueue<K>) {
+        self.release_claims(id, None, offer, orders);
+        if id != household { self.retire_worker(id); }
+    }
+
+    /// Rebind on takeover and both restore paths. A restored household
+    /// keeps existing contracts and all completed receipts.
+    pub fn bind_work<K>(&mut self, worker: trade::Representative, orders: &mut work::WorkQueue<K>) {
+        orders.bind(worker);
+        self.control_worker(worker);
+    }
+
+    pub fn lease_listing(&mut self, id: u64, tenant: &str, actor: u64, rent: i64) -> bool {
+        if !self.npc_finances.worker(actor).is_some_and(|a| a.represents(tenant)) { return false; }
+        let Some(deed) = self.properties.deeds.get_mut(&id) else { return false };
+        if deed.id != id || !deed.available_listing(&self.banks) || rent != deed.daily_rent.max(15) { return false; }
+        let mut funds = crate::economy::Accounts {
+            ledger: &mut self.npc_finances, banks: &mut self.banks,
+            credits: &mut self.economy.faction_credits, household: Some((tenant, actor)),
+            tills: &mut self.town_stock.shop_treasury,
+        };
+        if !funds.pay(tenant, &deed.owner, rent) { return false; }
+        self.properties.lease_to_tenant(id, tenant, rent)
+    }
+
+    pub fn can_pay_from_treasury(&self, treasury: &str, amount: i64) -> bool {
+        amount > 0 && self.town_stock.shop_treasury.get(treasury).copied().unwrap_or(0) >= amount
+    }
+
+    /// A fixed offer settles in full or leaves both balances unchanged.
+    pub fn pay_from_treasury(&mut self, treasury: &str, actor: u64, amount: i64) -> bool {
+        let Some(funds) = self.town_stock.shop_treasury.get_mut(treasury) else { return false };
+        self.npc_finances.pay_from(funds, actor, amount)
+    }
+
+    /// The daily wallet report needs only the household's share. Use the live
+    /// census so a retired citizen or a successor cannot be billed twice.
+    fn settle_daily_care(&mut self, household: trade::Representative, treasury: &str,
+        price: i64, relief: f32) -> i64 {
+        let residents: Vec<u64> = self.chem_lab.toxicity.iter()
+            .filter(|(_, level)| **level >= 1.0)
+            .filter_map(|(key, _)| key.strip_prefix("citizen:")?.parse::<u64>().ok())
+            .filter(|&id| id != household.account && id != household.citizen
+                && self.npc_finances.available_resident(id))
+            .collect();
+        for citizen in residents {
+            self.emergency_care(trade::Representative { account: citizen, citizen }, treasury, price, relief);
+        }
+        if self.npc_finances.household_id(Some(("player", household.account))).is_none() { return 0; }
+        self.emergency_care(household, treasury, price, relief)
+    }
+
+    /// Emergency care keeps the original payment cap. A partial payment buys
+    /// the same fraction of relief, and the clinic receives the actual debit.
+    fn emergency_care(&mut self, actor: trade::Representative, treasury: &str,
+        price: i64, relief: f32) -> i64 {
+        let key = ChemLab::citizen_key(actor.citizen);
+        let Some(&level) = self.chem_lab.toxicity.get(&key) else { return 0 };
+        if level < 1.0 || price <= 0 || !relief.is_finite() || relief <= 0.0 { return 0; }
+        let paid = self.npc_finances.cash_of(actor.account).min(price);
+        if paid <= 0 || !self.purchase(actor.account, paid, Some(treasury), None) { return 0; }
+        self.chem_lab.toxicity.insert(key, (level - relief * (paid as f32 / price as f32)).max(0.0));
+        paid
+    }
+
+    pub fn can_purchase(&self, actor: u64, price: i64, till: Option<&str>, stock: Option<(&str, u32)>) -> bool {
+        self.npc_finances.can_purchase(&self.town_stock, actor, price, till, stock)
+    }
+
+    pub fn purchase(&mut self, actor: u64, price: i64, till: Option<&str>, stock: Option<(&str, u32)>) -> bool {
+        self.purchase_if(actor, price, till, stock, || Some(())).is_some()
+    }
+
+    fn purchase_if<T>(&mut self, actor: u64, price: i64, till: Option<&str>, stock: Option<(&str, u32)>,
+        accept: impl FnOnce() -> Option<T>) -> Option<T> {
+        let result = self.npc_finances.purchase_if(&mut self.town_stock, actor, price, till, stock, accept)?;
+        if let Some((key, qty)) = stock {
+            self.town_stock.record_use(&mut self.economy.market, key, qty);
+        }
+        Some(result)
+    }
+
     /// Advance every layer of the living universe by one simulated day with zero
     /// player input required ("a world that lives even if you do nothing").
     pub fn step_day(
@@ -422,6 +1181,102 @@ impl UniverseSim {
         storm_shifts: u32,
         storm_active: bool,
     ) -> UniverseDayReport {
+        self.step_day_with_payouts(seed, max_bunker_depth, storm_shifts, storm_active, None)
+    }
+
+    pub fn step_day_with_payouts(
+        &mut self,
+        seed: u64,
+        max_bunker_depth: u32,
+        storm_shifts: u32,
+        storm_active: bool,
+        recipient: Option<(&str, u64)>,
+    ) -> UniverseDayReport {
+        // Standalone towns have no physical attendance observations.
+        let report = self.advance_day(seed, max_bunker_depth, storm_shifts, storm_active, recipient,
+            false, None);
+        let _ = self.apply_pending_impulses(report.day);
+        report
+    }
+
+    pub fn record_crop_loss(&mut self, day: u32, lost: u32) {
+        if lost == 0 { return; }
+        self.causal.emit(WorldImpulse::CropWiped {
+            district: "town".into(), crop: "food".into(), severity: 0.7,
+        });
+        self.economy.market.record_demand("food", lost.saturating_mul(10));
+        let _ = self.relief.spawn_wave("outer_farms", lost.saturating_mul(4), lost);
+        self.rumors.post(RumorKind::Shortage, "farms", "town", 0.85, day,
+            format!("Storm wiped out {lost} crop plots. Food supplies are short."));
+    }
+
+    /// Apply shared changes once, then hand this batch to the owning world
+    /// for spatial effects. History is a record, never a replay queue.
+    pub fn apply_pending_impulses(&mut self, day: u32) -> Vec<WorldImpulse> {
+        // Follow-up events belong to the next batch. Failed claims never
+        // enter the history used by the radio and the street report.
+        let mut batch = std::mem::take(&mut self.causal.pending);
+        batch.retain(|event| {
+            match event {
+                WorldImpulse::RainConductedArc { .. } => {
+                    if !self.interrupt_utility(crate::power::UtilityKind::Power, None) { return false; }
+                }
+                WorldImpulse::CropWiped { crop, severity, .. } => {
+                    let market = &mut self.economy.market;
+                    let old = market.price_of(crop);
+                    let price = (old * (1.0 + 0.45 * (severity / 0.7).clamp(0.0, 1.0))).min(120.0);
+                    if old > 0.0 && price > old {
+                        market.prices.insert(crop.clone(), price);
+                        self.causal.emit(WorldImpulse::PriceSpike {
+                            commodity: crop.clone(), ratio: price / old,
+                        });
+                    }
+                }
+                _ => {}
+            }
+            true
+        });
+        self.causal.record_applied(day, &batch);
+        batch
+    }
+
+    /// Hosts with spatial consumers drain only at their world update.
+    pub fn step_day_pending(
+        &mut self,
+        seed: u64,
+        max_bunker_depth: u32,
+        storm_shifts: u32,
+        storm_active: bool,
+        terms: HouseholdDay<'_>,
+        collateral: Option<&mut crate::npc_finances::Collateral<'_>>,
+    ) -> UniverseDayReport {
+        let payer = terms.representative.account;
+        let recipient = Some(("player", payer));
+        let mut report = self.advance_day(seed, max_bunker_depth, storm_shifts, storm_active,
+            recipient, true, collateral);
+        if self.npc_finances.household_id(recipient).is_none() {
+            report.payments.contract_failure = Some(crate::economy::PaymentFailure::Unresolved);
+        } else if let Some(members) = terms.contracts {
+            match self.npc_finances.pay_contracts(payer, members, terms.daily_rate) {
+                Ok(paid) => report.payments.contract_pay = paid,
+                Err(reason) => report.payments.contract_failure = Some(reason),
+            }
+        }
+        report.payments.care = self.settle_daily_care(terms.representative, terms.clinic, terms.price, terms.relief);
+        report
+    }
+
+    fn advance_day(
+        &mut self,
+        seed: u64,
+        max_bunker_depth: u32,
+        storm_shifts: u32,
+        storm_active: bool,
+        recipient: Option<(&str, u64)>,
+        use_attendance: bool,
+        collateral: Option<&mut crate::npc_finances::Collateral<'_>>,
+    ) -> UniverseDayReport {
+        let mut payments = DailyPayments::default();
         // 1. Trade routes, dynamic market prices, cartels, loans, and production chains.
         self.factions.step_trade();
         self.economy.market.step_prices();
@@ -430,24 +1285,44 @@ impl UniverseSim {
         for batch in &mut self.supply_batches {
             let _ = batch.advance_stage();
         }
-        // Advance LOTJ Depth 1 org payrolls, district tax, diplomacy & Engineer mass-production!
-        let org_payouts = self.orgs.step_pulse(&self.properties, &mut self.economy.market.prices, seed);
-        for (actor_id, amount) in org_payouts {
-            if let Some(acc) = self.npc_finances.accounts.get_mut(&actor_id) {
-                acc.cash += amount;
-            }
-        }
+        self.orgs.reconcile_deeds(&self.properties);
+        let mut assigned = self.assignments();
+        let mut factories = std::mem::take(&mut self.wages.factories);
+        let mut shifts = use_attendance.then(|| {
+            self.wages.close_attendance(&mut assigned);
+            crate::organizations::FactoryDay::close(&self.orgs, &assigned, &mut factories)
+        });
+        let household_id = self.npc_finances.household_id(recipient);
+        let receipts = self.warehouse_sales(household_id, shifts.as_mut());
+        let operating = self.operating_factories();
+        let ledger = &mut self.npc_finances;
+        payments.payroll = self.orgs.step_pulse_with(&receipts, &mut self.economy.market.prices,
+            seed, |id| operating.contains(&id), |org, actor| assigned.get(&actor) == Some(&org),
+            shifts, |funds, actor, amount, salary| {
+                if salary {
+                    if !ledger.worker(actor).is_some_and(|a| a.owes_resident_wage()) {
+                        return false;
+                    }
+                } else if ledger.daily_account(actor, recipient).is_none() {
+                    return false;
+                }
+                ledger.pay_from(funds, actor, amount)
+            });
+        self.wages.factories = factories;
+        self.train_workers(&assigned);
         // LOTJ Real 1: Autonomous rival NPC orgs found, hire, claim parcels & wage media wars!
         self.orgs.step_autonomous_orgs(
+            &self.sanctions,
             &mut self.npc_finances,
-            &self.properties,
+            &mut self.properties,
+            &mut self.banks,
             &mut self.economy.market.prices,
             &mut self.news_feed,
             seed,
             seed,
         );
         // Publish a live procedural town/holonet news bulletin (LOTJ Depth 5).
-        if let Some(top_org) = self.orgs.orgs.values().max_by_key(|o| o.daily_revenue) {
+        if let Some(top_org) = self.orgs.orgs.values().filter(|o| o.daily_revenue > 0).max_by_key(|o| o.daily_revenue) {
             self.news_feed.publish(
                 seed,
                 "ECONOMY",
@@ -476,23 +1351,46 @@ impl UniverseSim {
         }
 
         // 3. Collect underground protection rackets & district taxes, cool wanted heat.
-        for (syn, cut) in self.underground.collect_rackets() {
-            *self.economy.faction_credits.entry(syn).or_default() += cut;
+        for bill in &self.underground.rackets {
+            if bill.compliant && let Some(shop) = self.economy.enterprises.get_mut(&bill.enterprise_id)
+                && shop.active && shop.owner_faction != bill.syndicate {
+                crate::economy::pay_from(&mut self.economy.faction_credits, &mut shop.treasury,
+                    &bill.syndicate, bill.daily_cut);
+            }
         }
-        for (owner, tax) in self.territory.collect_district_taxes(0.12) {
-            *self.economy.faction_credits.entry(owner).or_default() += tax;
+        for (society, owner, tax) in self.territory.tax_bills(0.12) {
+            crate::economy::transfer(&mut self.economy.faction_credits, society, owner, tax);
         }
         self.stealth.cool_down(0.4);
         self.neighborhoods.step_day(if storm_active { 0.4 } else { 0.0 });
         self.weather_ecology.step_day(if storm_active { 0.8 } else { 0.25 }, 0.15);
         self.gossip_net.spread_hop();
         self.home_hazards.tick(24.0);
-        self.npc_finances.step_day(&mut self.properties, &mut self.banks, seed, self.factions.day + 1);
-        let dividends = self.orgs.step_pulse(&self.properties, &mut self.economy.market.prices, seed ^ (self.factions.day as u64 + 1));
-        for (founder_id, pay) in dividends {
-            if let Some(acc) = self.npc_finances.accounts.get_mut(&founder_id) {
-                acc.cash += pay;
-            }
+        let interest_rates: std::collections::BTreeMap<u64, f32> = self
+            .npc_finances
+            .accounts
+            .keys()
+            .map(|&id| (id, self.citizen_credit_terms(id).daily_interest_rate))
+            .collect();
+        let utility_mult = self.shelter_utility_multiplier();
+        let (_, household) = self.npc_finances.close_day_with_rates(
+            &mut self.properties,
+            &mut self.banks,
+            &mut self.town_stock,
+            seed,
+            self.factions.day + 1,
+            recipient,
+            collateral,
+            &mut self.utilities,
+            |id| interest_rates.get(&id).copied().unwrap_or(0.008),
+            utility_mult,
+        );
+        payments.interest = household.interest;
+        if let Some(notice) = household.notice { payments.property_notices.push(notice); }
+        if let Some((due, paid)) = household.utilities {
+            payments.property = -paid;
+            let remaining = due - paid;
+            payments.property_notices.push(format!("Home utilities: ${paid} paid of ${due}. Balance ${remaining}."));
         }
         if storm_shifts > 0 {
             self.last_stacked_storm = Some(StackedStorm::roll(seed, storm_shifts));
@@ -523,7 +1421,17 @@ impl UniverseSim {
         for outcome in self.elections.step_day(&mut self.factions.governments) {
             self.chronicle.record(day, "politics", &[], outcome);
         }
-        let (_, foreclosed) = self.properties.step_day(&mut self.economy.faction_credits);
+        let before = recipient.map(|(_, actor)| self.npc_finances.cash_of(actor));
+        let rent_mult = self.civic_rent_multiplier();
+        let (_, foreclosed) = self.properties.settle_day_with_multiplier(&mut crate::economy::Accounts {
+            ledger: &mut self.npc_finances, banks: &mut self.banks,
+            credits: &mut self.economy.faction_credits, household: recipient,
+            tills: &mut self.town_stock.shop_treasury,
+        }, &mut payments.property_notices, rent_mult);
+        if let (Some((_, actor)), Some(opening)) = (recipient, before) {
+            payments.property = payments.property.saturating_add(self.npc_finances.cash_of(actor) - opening);
+        }
+        self.orgs.reconcile_deeds(&self.properties);
         for deed_id in foreclosed {
             self.chronicle
                 .record(day, "foreclosure", &[], format!("Property deed #{deed_id} foreclosed."));
@@ -539,23 +1447,7 @@ impl UniverseSim {
         let _ = self.farms.step_day(if storm_active { 0.7 } else { 0.0 });
         let alive_crops_after = self.farms.plots.values().filter(|p| p.alive).count();
         if alive_crops_after < alive_crops_before {
-            let lost = (alive_crops_before - alive_crops_after) as u32;
-            self.causal.emit(WorldImpulse::CropWiped {
-                district: "town".into(),
-                crop: "food".into(),
-                severity: 0.7,
-            });
-            // Causal chain: crop wipe -> food price spike + refugee wave + rumor.
-            let _ = self.economy.market.record_demand("food", lost * 10);
-            let _ = self.relief.spawn_wave("outer_farms", lost * 4, lost);
-            self.rumors.post(
-                RumorKind::Shortage,
-                "farms",
-                "town",
-                0.85,
-                day,
-                format!("Storm wiped {lost} surface crop plots - food prices surging!"),
-            );
+            self.record_crop_loss(day, (alive_crops_before - alive_crops_after) as u32);
         }
         let _ = self.academy.step_day(&mut self.economy.faction_credits);
         let _ = self.fame.step_day(&mut self.economy.faction_credits);
@@ -582,7 +1474,28 @@ impl UniverseSim {
         }
         self.chem_lab.step_day();
         self.robotics.step_day(0.15);
-        let _ = self.patents.step_day(&mut self.economy.faction_credits);
+        let opening = recipient.map(|(_, id)| self.npc_finances.cash_of(id));
+        let mut accounts = crate::economy::Accounts {
+            ledger: &mut self.npc_finances, banks: &mut self.banks, household: recipient,
+            credits: &mut self.economy.faction_credits, tills: &mut self.town_stock.shop_treasury,
+        };
+        self.patents.settle(|tech, payer, owner, due| {
+            if payer == "Main St Hardware" && owner == "player" && !self.prototypes.iter()
+                .any(|p| p.custom_name == tech && household_id == Some(p.designer_actor_id)) {
+                return 0;
+            }
+            let paid = accounts.balance(payer).unwrap_or(0).clamp(0, i64::from(due));
+            if accounts.pay(payer, owner, paid) { paid as u32 } else { 0 }
+        });
+        if let (Some((_, id)), Some(before)) = (recipient, opening) {
+            payments.royalties = self.npc_finances.cash_of(id) - before;
+        }
+        if let Some(account) = household_id {
+            let (_, due) = self.cyber.siphon_backdoors("player");
+            if self.branch_payout(account, due) {
+                payments.terminal = due;
+            }
+        }
         let _ = self.companions.step_day();
         for (society, suspect) in self.forensics.step_day(0.8) {
             self.causal.emit(WorldImpulse::ForensicsSolved {
@@ -594,14 +1507,20 @@ impl UniverseSim {
             self.chronicle
                 .record(day, "forensics_solved", &[suspect.as_str()], format!("Forensics linked {suspect} to a cold case in {society}."));
         }
-        let drug_rep = self.drugs.step_day(0.35);
-        for (owner, rev) in drug_rep.dirty_revenue_by_owner {
-            *self.black_market.dirty_credits.entry(owner).or_default() += rev as i64;
-        }
-        for (district, tax) in drug_rep.legal_tax_by_district {
-            let entry = self.economy.faction_credits.entry(district).or_default();
-            *entry = entry.saturating_add(tax);
-        }
+        let drug_rep = self.drugs.step_day_with_sales(0.35, |dealer, gross, net, tax| {
+            let district = &dealer.district;
+            let credits = &mut self.economy.faction_credits;
+            let Some(total) = credits.get(district).copied().unwrap_or(0).checked_add(tax) else { return false };
+            if tax > 0 && district.is_empty() { return false; }
+            let commission = gross - tax - net;
+            harvest::Funding::Treasury("market").settle(&mut self.banks, &mut self.town_stock, gross.into(), || {
+                if !self.black_market.credit(&[(&dealer.employer, net.into()), (&dealer.name, commission.into())]) {
+                    return false;
+                }
+                if tax > 0 { credits.insert(district.clone(), total); }
+                true
+            })
+        });
         for lab_id in drug_rep.raided_labs {
             if let Some(lab) = self.drugs.labs.get(&lab_id) {
                 self.causal.emit(WorldImpulse::LabRaided {
@@ -669,7 +1588,6 @@ impl UniverseSim {
                 });
             }
         }
-        let _ = self.causal.drain_for_day(day);
         if storm_active {
             self.base_circuit.strike_emp(60.0);
         }
@@ -678,14 +1596,9 @@ impl UniverseSim {
             self.chronicle
                 .record(day, "revolution", &[], format!("Civic revolution erupted in {rev_district}!"));
         }
-        for (item, seller, winner, price) in self.black_market.step_day() {
-            let p = price.max(0) as u32;
-            let w_bal = self.economy.faction_credits.entry(winner.clone()).or_default();
-            *w_bal = w_bal.saturating_sub(p);
-            let s_bal = self.economy.faction_credits.entry(seller).or_default();
-            *s_bal = s_bal.saturating_add(p);
-            self.chronicle
-                .record(day, "black_market", &[winner.as_str()], format!("{winner} won {item} at secret auction ({price} cr)."));
+        for id in self.black_market.advance() {
+            // Personal winners collect with their inventory present.
+            self.settle_lot(id, recipient, None, day);
         }
 
         // 7. Advance symmetric living factions & generative Chaos.
@@ -703,6 +1616,7 @@ impl UniverseSim {
         }
 
         UniverseDayReport {
+            payments,
             day: self.factions.day,
             economy,
             faction_events,
@@ -717,10 +1631,14 @@ impl UniverseSim {
     /// `Bio-N`, `Culture-N`, `Meta-N`) operating strictly on `ActorId` and faction state
     /// with zero `is_player` privilege and ~0.00 ms/frame overhead.
     pub fn step_nth_degree_parity_day(&mut self, day: u32, storm_active: bool, seed: u64) -> NthDegreeDayReport {
+        if !storm_active { self.ecosystem.produce_farm_day(); }
+        self.step_parity_with_herd(day, storm_active, seed, storm_active)
+    }
+
+    /// Spatial hosts settle farm output on their own completed-day clock.
+    pub fn step_parity_with_herd(&mut self, day: u32, storm_active: bool, seed: u64,
+        livestock_sheltered: bool) -> NthDegreeDayReport {
         let orgs_active = self.orgs.orgs.len();
-        if self.town_stock.stock_of("bakery_bread") < 3 {
-            self.town_stock.deposit_treasury("market", 12);
-        }
 
         let cold_cases_traced = self.forensics.scenes.len();
 
@@ -738,11 +1656,6 @@ impl UniverseSim {
         } else {
             None
         };
-
-        let livestock_sheltered = storm_active;
-        if !storm_active {
-            self.ecosystem.produce_farm_day();
-        }
 
         if self.rival_bunkers.is_empty() {
             self.rival_bunkers.push(RivalBunkerState {
@@ -790,6 +1703,19 @@ impl UniverseSim {
                 );
             }
         }
+        // Keep `faction_bunkers` synchronized with `rival_bunkers` so both views agree 100%.
+        for rb in &self.rival_bunkers {
+            if rb.extinct {
+                self.faction_bunkers.remove(&rb.faction);
+            } else {
+                let entry = self
+                    .faction_bunkers
+                    .entry(rb.faction.clone())
+                    .or_insert_with(|| crate::bunker::BunkerComplex::new(rb.faction.clone(), [0.0, 0.0]));
+                entry.dark_mode = !rb.wall_breached;
+            }
+        }
+        let _ = self.step_offscreen_citizens((day as u64).saturating_mul(72_000));
 
         // Audio-N & Kernel-Dedupe 1: live canonical `modforge::kernels` radio mood & acoustic occlusion evaluation.
         let _radio_mood = crate::kernels::select_radio_mood(
@@ -896,6 +1822,37 @@ impl UniverseSim {
     pub fn assert_world_fk_integrity(&self) -> Result<(), Vec<String>> {
         self.world_index.index.assert_fk_integrity()
     }
+
+    /// Concrete non-generic `bincode 2 + zstd` snapshot encoder so downstream crates
+    /// (e.g. `topside`) do not re-monomorphize `UniverseSim`'s full serde tree.
+    pub fn encode_compressed_snapshot(&self, zstd_level: i32) -> Result<Vec<u8>, String> {
+        crate::ram_index::encode_compressed_snapshot(self, zstd_level)
+    }
+
+    /// Concrete non-generic `bincode 2 + zstd` snapshot decoder matching `encode_compressed_snapshot`.
+    pub fn decode_compressed_snapshot(bytes: &[u8]) -> Result<Self, String> {
+        crate::ram_index::decode_compressed_snapshot(bytes)
+    }
+
+    /// Concrete non-generic JSON serializer for `UniverseSim`.
+    pub fn to_json_string(&self) -> Result<String, String> {
+        serde_json::to_string(self).map_err(|e| e.to_string())
+    }
+
+    /// Concrete non-generic JSON deserializer from UTF-8 `&str`.
+    pub fn from_json_str(text: &str) -> Result<Self, String> {
+        serde_json::from_str(text).map_err(|e| e.to_string())
+    }
+
+    /// Concrete non-generic JSON deserializer from raw UTF-8 bytes.
+    pub fn from_json_slice(bytes: &[u8]) -> Result<Self, String> {
+        serde_json::from_slice(bytes).map_err(|e| e.to_string())
+    }
+
+    /// Concrete non-generic `serde_json::Value` serializer for `UniverseSim`.
+    pub fn to_json_value(&self) -> Result<serde_json::Value, String> {
+        serde_json::to_value(self).map_err(|e| e.to_string())
+    }
 }
 
 #[cfg(test)]
@@ -904,6 +1861,24 @@ mod tests {
     use crate::expedition::ExpeditionKind;
     use crate::faction::FactionState;
     use crate::gen_world::{generate_government, generate_supply_network, synthesize_ecosystem};
+
+    #[test]
+    fn one_day_posts_one_org_pulse_and_only_funded_royalties() {
+        let mut uni = UniverseSim::default();
+        uni.factions.add_faction(FactionState::new("player", true, false));
+        uni.npc_finances.enroll(1, "bank", None, 42, 0, 0.8, Vec::new());
+        uni.npc_finances.accounts.get_mut(&1).unwrap().player_controlled = true;
+        uni.orgs.found(42, crate::organizations::OrgKind::Company, "town", 1, None, 8000, &mut uni.economy.market.prices);
+        let mut expected = uni.orgs.clone();
+        let wages = expected.step_pulse(&uni.properties, &mut uni.economy.market.prices.clone(), 4242);
+        uni.patents.register_patent("design", "player", 250, false);
+        let _ = uni.patents.license("design", "shop");
+        uni.economy.faction_credits.insert("shop".into(), 37);
+        let report = uni.step_day_with_payouts(4242, 1, 0, false, Some(("player", 1)));
+        assert_eq!(report.payments.payroll.get(&1), wages.get(&1));
+        assert_eq!(report.payments.royalties, 37);
+        assert_eq!(uni.npc_finances.cash_of(1), 42 + wages.get(&1).copied().unwrap_or(0) + 37);
+    }
 
     #[test]
     fn living_universe_runs_30_autonomous_days_with_zero_player_input() {
@@ -981,5 +1956,29 @@ mod tests {
         assert_eq!(uni.world_index.index.item_count(), 0);
         assert_eq!(uni.world_index.index.items_in_batch("batch_copper_7").len(), 0);
         assert!(uni.assert_world_fk_integrity().is_ok());
+    }
+
+    #[test]
+    fn universe_concrete_serde_helpers_roundtrip_identically() {
+        let mut uni = UniverseSim::default();
+        uni.silo_depth = 4;
+        uni.completed_matches = 7;
+
+        let compressed = uni
+            .encode_compressed_snapshot(crate::ram_index::DEFAULT_ZSTD_LEVEL)
+            .expect("encode compressed snapshot");
+        let decoded_bin = UniverseSim::decode_compressed_snapshot(&compressed)
+            .expect("decode compressed snapshot");
+        assert_eq!(decoded_bin.silo_depth, 4);
+        assert_eq!(decoded_bin.completed_matches, 7);
+
+        let json_str = uni.to_json_string().expect("encode json string");
+        let decoded_str = UniverseSim::from_json_str(&json_str).expect("decode json str");
+        let decoded_slice =
+            UniverseSim::from_json_slice(json_str.as_bytes()).expect("decode json slice");
+        let json_val = uni.to_json_value().expect("encode json value");
+        assert_eq!(decoded_str.silo_depth, 4);
+        assert_eq!(decoded_slice.completed_matches, 7);
+        assert_eq!(json_val["silo_depth"], serde_json::json!(4));
     }
 }

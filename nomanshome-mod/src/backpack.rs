@@ -182,6 +182,9 @@ fn cache_scroll_handles(vp_go: &MonoObject, scroll: &MonoObject) {
 }
 
 pub fn shutdown() {
+    if let Some(inv) = find_inventory() {
+        crate::slot_remap::restore_live_slots(&inv);
+    }
     if let Ok(mut guard) = SCROLL_HANDLES.lock() {
         *guard = None;
     }
@@ -730,6 +733,7 @@ fn read_status_snapshot(
         "ui_slot_count": ui_slot_count,
         "ui_active_slots": ui_active_slots,
         "scroll_viewport_installed": scroll_installed,
+        "special_slots_remapped": crate::slot_remap::is_active(),
     })
 }
 
@@ -754,6 +758,9 @@ fn inspect_ui_status(inv: Option<&MonoObject>) -> Option<(i32, i32, bool)> {
 
 fn apply_all(multiplier: i32) -> Result<Json, String> {
     let inv = find_inventory();
+    if let Some(ref inv_obj) = inv {
+        crate::slot_remap::sync_live_slots(inv_obj);
+    }
     let (target_limit, target_max) = apply_limits(multiplier, inv.as_ref())?;
     let ui_info = if let Some(ref inv_obj) = inv {
         let info = ensure_ui_slots_and_scroll(inv_obj, target_limit, target_max)?;
@@ -767,6 +774,13 @@ fn apply_all(multiplier: i32) -> Result<Json, String> {
 }
 
 pub fn install() {
+    if let Err(e) = crate::slot_remap::install() {
+        log(
+            LogLevel::Warn,
+            &format!("nomanshome-mod: special-slot remap failed: {e}"),
+        );
+    }
+
     let mult = settings::get()
         .get()
         .backpack
@@ -1005,6 +1019,7 @@ pub fn tick() {
         return;
     }
     INITIAL_TICK_APPLIED.store(true, Ordering::Release);
+    crate::slot_remap::sync_live_slots(&inv);
     let mult = current_multiplier();
     match apply_limits(mult, Some(&inv)) {
         Ok((target_limit, target_max)) => {
@@ -1054,6 +1069,7 @@ extern "C" fn on_inv_start_postfix(_ctx: *const c_void) {
     }
     let inv = owned_object(h);
     INITIAL_TICK_APPLIED.store(true, Ordering::Release);
+    crate::slot_remap::sync_live_slots(&inv);
     let mult = current_multiplier();
     match apply_limits(mult, Some(&inv)) {
         Ok((target_limit, target_max)) => {
@@ -1093,6 +1109,7 @@ extern "C" fn on_enable_or_hide_postfix(_ctx: *const c_void) {
         return;
     }
     if let Some(inv) = find_inventory() {
+        crate::slot_remap::sync_live_slots(&inv);
         let mult = current_multiplier();
         if let Ok((target_limit, _target_max)) = apply_limits(mult, Some(&inv))
             && let Ok(ai_val) = inv.read_field("allItems")

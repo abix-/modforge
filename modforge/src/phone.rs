@@ -265,6 +265,18 @@ pub struct AssignedDealer {
     pub last_pos: [f32; 2],
 }
 
+impl AssignedDealer {
+    pub(crate) fn proceeds(&self, gross: i64) -> Option<i64> {
+        if gross <= 0 || !self.cut_pct.is_finite() || !(0.0..=1.0).contains(&self.cut_pct) {
+            return None;
+        }
+        let net = gross.checked_sub((gross as f32 * self.cut_pct).round() as i64)?;
+        self.pending_payout.checked_add(net)?;
+        self.total_sales.checked_add(1)?;
+        (net > 0).then_some(net)
+    }
+}
+
 /// Repeat-customer loyalty profile (Schedule 1-style relationship & negotiation odds).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CustomerProfile {
@@ -299,6 +311,8 @@ pub struct FreightOrder {
 /// Active town workplace shift tracked in the Jobs & Shifts app.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ActiveJobShift {
+    #[serde(default)]
+    pub clocked_out: bool,
     pub job_title: String,
     pub workplace: String,
     pub wage_per_shift: i64,
@@ -350,6 +364,26 @@ pub struct StreetChallenge {
     pub tier: u32,
 }
 
+impl StreetChallenge {
+    fn advance(&mut self, amount: u32, mut accept: impl FnMut(&Self) -> bool) -> i64 {
+        self.progress = self.progress.saturating_add(amount);
+        let mut payout = 0i64;
+        while self.target > 0 && self.progress >= self.target && self.reward_cash > 0 {
+            let Some(total) = payout.checked_add(self.reward_cash) else { break };
+            let Some(tier) = self.tier.checked_add(1) else { break };
+            let Some(target) = self.target.checked_add(1) else { break };
+            let Some(reward) = self.reward_cash.checked_add(150) else { break };
+            if !accept(self) { break; }
+            self.progress -= self.target;
+            payout = total;
+            self.tier = tier;
+            self.target = target;
+            self.reward_cash = reward;
+        }
+        payout
+    }
+}
+
 /// Town governance, mayor campaign approval, and active municipal ordinance.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CivicState {
@@ -371,6 +405,12 @@ impl Default for CivicState {
             active_ordinance: "Open Markets".to_string(),
             player_is_mayor: false,
         }
+    }
+}
+
+impl CivicState {
+    pub(crate) fn approval_after(current: i32, gain: i32) -> i32 {
+        current.saturating_add(gain).clamp(0, 100)
     }
 }
 
@@ -422,7 +462,7 @@ pub struct LegacyRecord {
 }
 
 /// Persistent state of the player's diegetic Cellphone & Desktop OS profile.
-#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct PhoneState {
     pub installed: Vec<PhoneAppId>,
     pub inbox: VecDeque<TextMessage>,
@@ -578,7 +618,7 @@ impl PhoneState {
 
     /// Record an autonomous dealer street sale (keeping `cut_pct`, banking net into `pending_payout`).
     /// When `ambushed` is true, flags `under_attack` and texts an urgent rescue alert!
-    pub fn record_dealer_sale(
+    pub(crate) fn record_dealer_sale(
         &mut self,
         tick: u64,
         actor_id: u64,
@@ -589,8 +629,7 @@ impl PhoneState {
         let Some(idx) = self.dealers.iter().position(|d| d.actor_id == actor_id) else {
             return 0;
         };
-        let cut = (gross_revenue as f32 * self.dealers[idx].cut_pct).round() as i64;
-        let net = (gross_revenue - cut).max(0);
+        let Some(net) = self.dealers[idx].proceeds(gross_revenue) else { return 0 };
         self.dealers[idx].last_pos = pos;
         self.dealers[idx].under_attack = ambushed;
         let dname = self.dealers[idx].name.clone();
@@ -614,7 +653,7 @@ impl PhoneState {
     }
 
     /// Collect all pending cash payouts from every assigned street dealer.
-    pub fn collect_all_dealer_payouts(&mut self) -> i64 {
+    pub(crate) fn collect_all_dealer_payouts(&mut self) -> i64 {
         let mut total = 0i64;
         for d in &mut self.dealers {
             total += d.pending_payout;
@@ -627,9 +666,9 @@ impl PhoneState {
     /// Record a completed purchase from a customer, growing loyalty (`1..=10`).
     pub fn record_customer_purchase(&mut self, actor_id: u64, name: impl Into<String>, spent: i64) {
         if let Some(c) = self.customers.iter_mut().find(|c| c.actor_id == actor_id) {
-            c.loyalty = (c.loyalty + 1).min(10);
-            c.total_spent += spent;
-            c.deals_done += 1;
+            c.loyalty = c.loyalty.saturating_add(1).min(10);
+            c.total_spent = c.total_spent.saturating_add(spent);
+            c.deals_done = c.deals_done.saturating_add(1);
         } else {
             self.customers.push(CustomerProfile {
                 actor_id,
@@ -758,9 +797,10 @@ impl PhoneState {
         self.push_message(
             0,
             workplace.clone(),
-            format!("Clocked in as {title} (${wage}/shift). Finish your shift in the Jobs app!"),
+            format!("Clocked in as {title} (${wage}/shift). Open Jobs at your workplace to finish."),
         );
         self.active_job = Some(ActiveJobShift {
+            clocked_out: false,
             job_title: title,
             workplace,
             wage_per_shift: wage,
@@ -770,13 +810,10 @@ impl PhoneState {
 
     /// Complete the active workplace shift and return earned wage payout.
     pub fn complete_shift(&mut self) -> Option<i64> {
-        let job = self.active_job.as_mut()?;
-        job.shifts_completed += 1;
-        let pay = job.wage_per_shift;
-        let title = job.job_title.clone();
-        let place = job.workplace.clone();
-        self.push_message(0, place, format!("Shift complete ({title}): paid ${pay} into your bank account!"));
-        Some(pay)
+        let job = self.active_job.as_mut().filter(|j| !j.clocked_out)?;
+        job.shifts_completed = job.shifts_completed.saturating_add(1);
+        job.clocked_out = true;
+        Some(job.wage_per_shift)
     }
 
     /// Tune the Comlink & Scanner app to a target MHz frequency.
@@ -816,7 +853,7 @@ impl PhoneState {
         self.race.checkpoint_idx = 0;
         self.race.checkpoints = checkpoints;
         self.race.elapsed_secs = 0.0;
-        self.race.purse = purse.max(50);
+        self.race.purse = purse.max(0);
         self.push_message(
             0,
             "Street Races",
@@ -903,8 +940,12 @@ impl PhoneState {
     }
 
     /// Refresh Valheim-style Cozy Bunker Comfort `Rested` buff (up to 300s).
+    pub(crate) fn comfort_seconds(comfort_level: u8) -> u64 {
+        (120 + u64::from(comfort_level) * 45).min(300)
+    }
+
     pub fn refresh_rested(&mut self, comfort_level: u8) {
-        let dur = (120.0 + (comfort_level as f32) * 45.0).min(300.0);
+        let dur = Self::comfort_seconds(comfort_level) as f32;
         if dur > self.rested_secs {
             self.rested_secs = dur;
         }
@@ -936,34 +977,41 @@ impl PhoneState {
         d
     }
 
-    /// Advance all challenges matching `kind`; auto-rolls completed challenges to `tier + 1`
-    /// and returns total cash bonus unlocked.
-    pub fn advance_challenge(&mut self, kind: &str, amount: u32) -> i64 {
-        if amount == 0 {
-            return 0;
+    /// Progress is part of the saved challenge. Record the event once,
+    /// even when the sponsor cannot yet cover the next tier.
+    pub fn record_challenge(&mut self, kind: &str, amount: u32) {
+        for ch in self.challenges.iter_mut().filter(|ch| ch.kind == kind) {
+            ch.progress = ch.progress.saturating_add(amount);
         }
+    }
+
+    pub fn challenge_bonus(&self, kind: &str, amount: u32) -> i64 {
+        self.challenges.iter().filter(|ch| ch.kind == kind)
+            .map(|ch| ch.clone().advance(amount, |_| true)).fold(0i64, i64::saturating_add)
+    }
+
+    /// Used only when the entire bonus has already been paid with a wage.
+    pub fn advance_challenge(&mut self, kind: &str, amount: u32) -> i64 {
+        self.record_challenge(kind, amount);
+        self.settle_challenges(|ch| ch.kind == kind)
+    }
+
+    pub(crate) fn settle_challenges(&mut self, mut accept: impl FnMut(&StreetChallenge) -> bool) -> i64 {
         let mut payout = 0i64;
-        let mut finished: Vec<(String, u32, i64)> = Vec::new();
+        let mut finished = Vec::new();
         for ch in &mut self.challenges {
-            if ch.kind == kind {
-                ch.progress = ch.progress.saturating_add(amount);
-                while ch.progress >= ch.target {
-                    ch.progress -= ch.target;
-                    payout += ch.reward_cash;
-                    self.challenges_completed = self.challenges_completed.saturating_add(1);
-                    finished.push((ch.title.clone(), ch.tier, ch.reward_cash));
-                    ch.tier += 1;
-                    ch.target += 1;
-                    ch.reward_cash += 150;
-                }
-            }
+            ch.advance(0, |tier| {
+                let Some(total) = payout.checked_add(tier.reward_cash) else { return false };
+                if !accept(tier) { return false; }
+                payout = total;
+                finished.push((tier.title.clone(), tier.tier, tier.reward_cash));
+                true
+            });
         }
         for (title, tier, reward) in finished {
-            self.push_message(
-                0,
-                "Challenges",
-                format!("CHALLENGE COMPLETE: {title} Tier {tier} (+${reward} bonus! Tier {} now active)", tier + 1),
-            );
+            self.challenges_completed = self.challenges_completed.saturating_add(1);
+            self.push_message(0, "Challenges",
+                format!("CHALLENGE COMPLETE: {title} Tier {tier} (+${reward} bonus! Tier {} now active)", tier + 1));
         }
         payout
     }
@@ -1112,7 +1160,7 @@ impl PhoneState {
     /// Raise town approval toward winning the mayoral election (>= 75%).
     /// Returns `true` on the exact call that elects the player as Mayor.
     pub fn campaign_rally(&mut self, gain: i32) -> bool {
-        self.civic.town_approval = (self.civic.town_approval + gain).clamp(0, 100);
+        self.civic.town_approval = CivicState::approval_after(self.civic.town_approval, gain);
         if self.civic.town_approval >= 75 && !self.civic.player_is_mayor {
             self.civic.player_is_mayor = true;
             self.civic.mayor_name = "You (Mayor)".to_string();
@@ -1392,6 +1440,7 @@ mod tests {
         phone.clock_in("Diner Line Cook", "Town Diner", 95);
         let pay = phone.complete_shift().expect("shift pays");
         assert_eq!(pay, 95);
+        assert_eq!(phone.complete_shift(), None);
         assert_eq!(phone.active_job.as_ref().unwrap().shifts_completed, 1);
 
         phone.tune_radio(777);

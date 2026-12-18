@@ -1102,9 +1102,69 @@ impl<H: Copy + Eq + std::hash::Hash> ActorMap<H> {
         }
     }
 
+    /// Reserve an identity for historical references without creating a
+    /// living actor or consuming a simulation row. Future spawns skip it.
+    pub fn reserve_id(&mut self) -> ActorId {
+        let id = ActorId(self.next_id);
+        self.next_id += 1;
+        id
+    }
+
+    /// The body, reverse lookup and simulation row must describe one person.
+    pub fn owns_body(&self, id: ActorId, handle: H) -> bool {
+        self.by_id.get(&id).is_some_and(|record| id.0 != 0 && id.0 < self.next_id
+            && record.handle == handle && self.id_of(handle) == Some(id)
+            && record.row < self.next_row && self.id_at_row(record.row) == Some(id))
+    }
+
+    /// Validate before a saved world replaces its predecessor. Departed
+    /// people retain their IDs for history but no longer require a live row.
+    pub fn check_bodies(&self, bodies: impl IntoIterator<Item = (ActorId, H, bool, bool)>) -> Result<(), String> {
+        let mut seen = rustc_hash::FxHashSet::default();
+        let mut controlled = None;
+        for (id, handle, gone, player) in bodies {
+            if player && controlled.replace(id).is_some() {
+                return Err("Multiple citizens claim the household controls.".into());
+            }
+            if id.0 == 0 || id.0 >= self.next_id || !seen.insert(id) {
+                return Err(format!("Invalid or duplicate citizen #{}.", id.0));
+            }
+            if !gone && !self.owns_body(id, handle) {
+                return Err(format!("Citizen #{} does not match the saved actor map.", id.0));
+            }
+        }
+        Ok(())
+    }
+
+    /// Transfer exactly one living identity to an unoccupied body.
+    pub fn transfer_body(&mut self, id: ActorId, from: H, to: H) -> bool {
+        if !self.owns_body(id, from) || self.by_handle.contains_key(&to) { return false; }
+        self.by_id.get_mut(&id).expect("validated actor").handle = to;
+        self.by_handle.remove(&from);
+        self.by_handle.insert(to, id);
+        true
+    }
+
+    /// Assign a fresh ID to a body without reallocating its simulation
+    /// row. Check every reverse lookup before changing any index.
+    pub fn replace_id(&mut self, reserved: ActorId, handle: H) -> Option<ActorId> {
+        let row = self.row_of(reserved)?;
+        let fresh = ActorId(self.next_id);
+        if !self.owns_body(reserved, handle) || self.by_id.contains_key(&fresh)
+            || fresh.0 == 0 || fresh.0 > u64::from(u32::MAX) { return None; }
+        let record = self.by_id.remove(&reserved)?;
+        let fresh = self.reserve_id();
+        self.by_row[row] = Some(fresh);
+        self.by_handle.insert(handle, fresh);
+        self.by_id.insert(fresh, record);
+        Some(fresh)
+    }
+
     /// Register a new actor: a fresh id and a row (a freed row first,
     /// LIFO). None when every row is taken.
     pub fn spawn(&mut self, handle: H) -> Option<(ActorId, usize)> {
+        if self.by_handle.contains_key(&handle) || self.next_id == 0 || self.next_id == u64::MAX
+            || self.by_id.contains_key(&ActorId(self.next_id)) { return None; }
         let row = match self.free_rows.pop() {
             Some(row) => row,
             None if self.next_row < self.max_rows => {
@@ -1113,8 +1173,7 @@ impl<H: Copy + Eq + std::hash::Hash> ActorMap<H> {
             }
             None => return None,
         };
-        let id = ActorId(self.next_id);
-        self.next_id += 1;
+        let id = self.reserve_id();
         self.by_id.insert(id, ActorRecord { handle, row });
         self.by_handle.insert(handle, id);
         if self.by_row.len() <= row {
@@ -1371,12 +1430,34 @@ impl Personality {
 pub struct LocomotionProfile;
 
 impl LocomotionProfile {
-    pub const STROLL: f32 = 2.1;
+    pub const STROLL: f32 = 1.5;
+    pub const STROLL_MIN: f32 = 1.2;
+    pub const STROLL_MAX: f32 = 1.8;
     pub const BRISK: f32 = 3.6;
     pub const SPRINT: f32 = 5.6;
     pub const BIKE: f32 = 8.5;
     pub const TRUCK: f32 = 11.5;
     pub const CAR: f32 = 14.0;
+
+    /// Resolve crowd avoidance before choosing a bearing. Voluntary travel
+    /// and the correction share one speed budget, including on stairs.
+    pub fn foot_target(request: glam::Vec2, separation: glam::Vec2, speed: f32) -> glam::Vec2 {
+        (request + separation).clamp_length_max(speed.max(0.0))
+    }
+
+    /// A walking body brakes into a turn and cannot carry its previous
+    /// momentum sideways through a doorway. Manual strafing is separate.
+    pub fn foot_velocity(previous: glam::Vec2, target: glam::Vec2, facing: Option<glam::Vec2>, dt: f32) -> glam::Vec2 {
+        let alignment = facing.map_or(1.0, |axis| axis.dot(target.normalize_or_zero()).clamp(0.0, 1.0));
+        let change = target * alignment - previous;
+        let rate = if previous.dot(change) < 0.0 { 9.0 } else { 5.0 };
+        let velocity = previous + change.clamp_length_max(rate * dt);
+        if velocity.length_squared() < 1e-8 { return glam::Vec2::ZERO; }
+        let Some(axis) = facing else { return velocity };
+        let forward = velocity.dot(axis).max(0.0);
+        let side = velocity.dot(axis.perp()).clamp(-forward * 0.5, forward * 0.5);
+        axis * forward + axis.perp() * side
+    }
 
     /// Tight natural per-person gait variance (+-10% around base speed).
     pub fn individual_speed_mult(agility: f32) -> f32 {

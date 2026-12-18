@@ -107,3 +107,164 @@ fn backpack_multiplier_live() {
         }
     }
 }
+
+#[test]
+fn special_slots_collision_free_live() {
+    let api = api();
+    if ping_or_skip(&api).is_none() {
+        return;
+    }
+
+    let bp = api.op("backpack", json!({}));
+    assert!(bp.ok, "backpack op failed: {:?}", bp.error);
+    assert_eq!(
+        bp.result["special_slots_remapped"].as_bool(),
+        Some(true),
+        "expected special_slots_remapped == true, got {}",
+        bp.result
+    );
+
+    let invs = find_instances(&api, "Il2Cpp.Inventory", true).expect("walk Inventory");
+    if invs.is_empty() {
+        println!("SKIP: no live Inventory instance (main menu)");
+        return;
+    }
+    let inv_h = handle_of(&invs[0]).expect("Inventory handle");
+
+    // 1. All 6 special equipment slots must hold their remapped negative IDs.
+    let expected_slots = [
+        ("weaponSlot1", -101_i64),
+        ("weaponSlot2", -100_i64),
+        ("weaponSlot3", -99_i64),
+        ("gasmaskSlot", -200_i64),
+        ("backpackSlot", -300_i64),
+        ("armorSlot", -400_i64),
+    ];
+    let mut weapon_slot_handles = Vec::new();
+    for (field, expected_id) in expected_slots {
+        let slot_res = api.op("read_field", json!({"handle": inv_h, "field": field}));
+        assert!(slot_res.ok, "read_field({field}) failed: {:?}", slot_res.error);
+        let slot_h = handle_of(&slot_res.result).unwrap_or_else(|| panic!("{field} has no handle"));
+        let idx = api.op(
+            "invoke_method",
+            json!({"handle": slot_h, "method": "get_index", "args": []}),
+        );
+        println!("{field}.get_index() = {}", idx.result);
+        assert_eq!(
+            idx.result.as_i64(),
+            Some(expected_id),
+            "{field}.get_index() mismatch"
+        );
+        if field == "weaponSlot1" || field == "weaponSlot2" {
+            weapon_slot_handles.push((field, slot_h, expected_id));
+        }
+    }
+
+    // 2. ConvertWeaponIndex maps -101/-100/-99 -> 1/2/3 and leaves 101/102/103 untouched.
+    for (input, expected) in [
+        (-101_i64, 1_i64),
+        (-100, 2),
+        (-99, 3),
+        (101, 101),
+        (102, 102),
+        (103, 103),
+    ] {
+        let res = api.op(
+            "invoke_method",
+            json!({"handle": inv_h, "method": "ConvertWeaponIndex", "args": [input]}),
+        );
+        assert!(res.ok, "ConvertWeaponIndex({input}) failed: {:?}", res.error);
+        println!("ConvertWeaponIndex({input}) = {}", res.result);
+        assert_eq!(
+            res.result.as_i64(),
+            Some(expected),
+            "ConvertWeaponIndex({input}) mismatch"
+        );
+    }
+
+    // 3. Backpack.ItemExists must return false for all 6 negative special slot IDs.
+    for &(_, neg_id) in &expected_slots {
+        let ex = api.op(
+            "invoke_static",
+            json!({"class": "Il2Cpp.Backpack", "method": "ItemExists", "args": [neg_id]}),
+        );
+        assert!(ex.ok, "ItemExists({neg_id}) failed: {:?}", ex.error);
+        assert_eq!(
+            ex.result.as_bool(),
+            Some(false),
+            "ItemExists({neg_id}) must be false"
+        );
+    }
+
+    // 4. When playerItems.Count > 103, backpack slots 101..=103 resolve to real items
+    //    while negative special IDs resolve to null in GetSelectedItem.
+    let item_count = bp.result["player_items_count"].as_i64().unwrap_or(0);
+    println!("player_items_count = {item_count}");
+    if item_count > 103 {
+        for idx in 101..=103_i64 {
+            let ex = api.op(
+                "invoke_static",
+                json!({"class": "Il2Cpp.Backpack", "method": "ItemExists", "args": [idx]}),
+            );
+            assert_eq!(ex.result.as_bool(), Some(true), "ItemExists({idx}) should be true");
+        }
+        let bp_item = api.op(
+            "invoke_method",
+            json!({"handle": inv_h, "method": "GetSelectedItem", "args": [101]}),
+        );
+        assert!(
+            handle_of(&bp_item.result).is_some(),
+            "GetSelectedItem(101) should return backpack item, got {}",
+            bp_item.result
+        );
+        let wp_item = api.op(
+            "invoke_method",
+            json!({"handle": inv_h, "method": "GetSelectedItem", "args": [-101]}),
+        );
+        assert!(
+            handle_of(&wp_item.result).is_none(),
+            "GetSelectedItem(-101) must be null, got {}",
+            wp_item.result
+        );
+    }
+
+    // 5. ActivateUnequipButton on weaponSlot1/weaponSlot2 matches WeaponSlotFull(1/2)
+    //    for -101/-100 and returns false for positive backpack indices 101/102.
+    let pms = find_instances(&api, "Il2Cpp.PlayerManager", true).expect("walk PlayerManager");
+    if let Some(pm_h) = pms.first().and_then(handle_of) {
+        for (i, (field, slot_h, neg_id)) in weapon_slot_handles.iter().enumerate() {
+            let slot_num = (i as i64) + 1;
+            let pos_id = 100 + slot_num;
+            let full = api
+                .op(
+                    "invoke_method",
+                    json!({"handle": pm_h, "method": "WeaponSlotFull", "args": [slot_num]}),
+                )
+                .result
+                .as_bool()
+                .unwrap_or(false);
+            let neg_unequip = api.op(
+                "invoke_method",
+                json!({"handle": slot_h, "method": "ActivateUnequipButton", "args": [*neg_id]}),
+            );
+            let pos_unequip = api.op(
+                "invoke_method",
+                json!({"handle": slot_h, "method": "ActivateUnequipButton", "args": [pos_id]}),
+            );
+            println!(
+                "{field}: WeaponSlotFull({slot_num})={full}, ActivateUnequipButton({neg_id})={}, ActivateUnequipButton({pos_id})={}",
+                neg_unequip.result, pos_unequip.result
+            );
+            assert_eq!(
+                neg_unequip.result.as_bool(),
+                Some(full),
+                "ActivateUnequipButton({neg_id}) should match WeaponSlotFull({slot_num})"
+            );
+            assert_eq!(
+                pos_unequip.result.as_bool(),
+                Some(false),
+                "ActivateUnequipButton({pos_id}) must be false (no backpack collision)"
+            );
+        }
+    }
+}

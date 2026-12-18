@@ -60,6 +60,33 @@ impl Map {
             .is_some_and(|chunk| chunk.bits[bit / 64] & (1 << (bit % 64)) != 0)
     }
 
+    /// Visit discovered cells in an inclusive rectangle. Skip unknown chunks
+    /// and walk only set bits, without materializing a second map.
+    pub fn visit_seen(&self, min: Cell, max: Cell, mut visit: impl FnMut(Cell)) {
+        if min.0 > max.0 || min.1 > max.1 {
+            return;
+        }
+        let (lo, _) = split(min);
+        let (hi, _) = split(max);
+        for cy in lo.1..=hi.1 {
+            for cx in lo.0..=hi.0 {
+                let Some(chunk) = self.chunks.get(&(cx, cy)) else { continue };
+                for (word, &bits) in chunk.bits.iter().enumerate() {
+                    let mut remaining = bits;
+                    while remaining != 0 {
+                        let bit = (word * 64 + remaining.trailing_zeros() as usize) as i32;
+                        remaining &= remaining - 1;
+                        let x = cx * CHUNK + bit % CHUNK;
+                        let y = cy * CHUNK + bit / CHUNK;
+                        if x >= min.0 && x <= max.0 && y >= min.1 && y <= max.1 {
+                            visit((x, y));
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     /// How many tiles have been seen.
     pub fn tiles_seen(&self) -> usize {
         self.chunks
@@ -177,6 +204,26 @@ impl Map {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn visible_rectangle_matches_individual_lookups_across_chunk_edges() {
+        let mut map = Map::default();
+        for x in -68..=68 {
+            for y in -68..=68 {
+                if (x + y * 3) % 7 == 0 {
+                    map.see((x, y), 5);
+                }
+            }
+        }
+        for (lo, hi) in [(-33, 32), (-32, -1), (0, 0), (31, 63), (99, 105), (2, 1)] {
+            let mut actual = Vec::new();
+            map.visit_seen((lo, lo), (hi, hi), |cell| actual.push(cell));
+            actual.sort_unstable();
+            let expected: Vec<_> = (lo..=hi).flat_map(|x| (lo..=hi).map(move |y| (x, y)))
+                .filter(|&cell| map.seen(cell)).collect();
+            assert_eq!(actual, expected);
+        }
+    }
 
     /// Two maps joined: every tile either saw, each chunk at the later
     /// tick (topside todo 11af).

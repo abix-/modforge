@@ -658,6 +658,10 @@ pub fn turned(def: &StructureDef, quarters: u32) -> StructureDef {
 pub const SLAB: f32 = 0.1;
 pub const STEP_DEPTH: f32 = 0.28;
 pub const STEP_RISE_MAX: f32 = 0.19;
+
+pub fn stair_steps(rise: f32) -> usize {
+    (rise / STEP_RISE_MAX).ceil().max(1.0) as usize
+}
 /// How thick a stair is under each tread: more than a step's rise, so the
 /// treads overlap into one stepped slab with the space under it open.
 pub const STAIR_THICK: f32 = 0.35;
@@ -777,7 +781,7 @@ pub fn parts_of(def: &StructureDef) -> Vec<Part> {
     for stair in &def.stairs {
         let dir = stair.side.outward();
         let across = Vec3::ONE - dir.abs() - Vec3::Y;
-        let steps = (stair.rise / STEP_RISE_MAX).ceil().max(1.0) as usize;
+        let steps = stair_steps(stair.rise);
         let step_rise = stair.rise / steps as f32;
         for i in 0..steps {
             // A tread on the stair's slab, not a block down to the base: the
@@ -1200,36 +1204,38 @@ pub fn tile_plan_at(def: &StructureDef, level: f32) -> Vec<TileRun> {
             tiles.insert((x, z), (kind, color, rank));
         }
     }
-    // How many floor tiles no one can walk to from the doorways, by
-    // straight steps over floor and doors.
-    fn floor_unreached(tiles: &Tiles, doorways: &[((i32, i32), (i32, i32))]) -> usize {
-        let open = |t: &(i32, i32)| {
-            tiles
-                .get(t)
-                .is_some_and(|(k, _, _)| matches!(k, TileKind::Floor | TileKind::Door))
-        };
+    // Count separate doorway groups. Starting one flood at every door
+    // simultaneously hides a partition whenever both halves have a door.
+    // A second pass checks the full two-tile approach to framed doors:
+    // a one-tile slit can vanish after navigation mesh erosion.
+    fn door_groups(tiles: &Tiles, doorways: &[((i32, i32), (i32, i32))], wide: bool) -> (usize, usize) {
+        let open = |t| tiles.get(&t)
+            .is_some_and(|(k, _, _)| matches!(k, TileKind::Floor | TileKind::Door));
+        let fits = |(x, z)| open((x, z)) && (!wide ||
+            (open((x + 1, z)) && open((x, z + 1)) && open((x + 1, z + 1))));
         let mut seen = rustc_hash::FxHashSet::default();
-        let mut todo: Vec<(i32, i32)> = doorways
-            .iter()
-            .map(|(t, _)| *t)
-            .filter(|t| open(t) && seen.insert(*t))
-            .collect();
-        while let Some(c) = todo.pop() {
-            for n in [
-                (c.0 + 1, c.1),
-                (c.0 - 1, c.1),
-                (c.0, c.1 + 1),
-                (c.0, c.1 - 1),
-            ] {
-                if open(&n) && seen.insert(n) {
-                    todo.push(n);
+        let mut todo = Vec::new();
+        let mut groups = 0;
+        for &((x, z), (dx, dz)) in doorways {
+            // A wide doorway can be approached from either side of the wall.
+            for start in [(x, z), (x - dx, z - dz)].into_iter().take(if wide { 2 } else { 1 }) {
+                if !fits(start) || !seen.insert(start) { continue; }
+                groups += 1;
+                todo.push(start);
+                while let Some((x, z)) = todo.pop() {
+                    for n in [(x + 1, z), (x - 1, z), (x, z + 1), (x, z - 1)] {
+                        if !seen.contains(&n) && fits(n) {
+                            seen.insert(n);
+                            todo.push(n);
+                        }
+                    }
                 }
             }
         }
-        tiles
-            .iter()
-            .filter(|(t, (k, _, _))| *k == TileKind::Floor && !seen.contains(*t))
-            .count()
+        let sealed = if wide { 0 } else {
+            tiles.iter().filter(|(t, (k, _, _))| *k == TileKind::Floor && !seen.contains(*t)).count()
+        };
+        (groups, sealed)
     }
     let mut tiles: Tiles = FxHashMap::default();
     const DOORWAY: u8 = 3;
@@ -1244,7 +1250,7 @@ pub fn tile_plan_at(def: &StructureDef, level: f32) -> Vec<TileRun> {
         // A room spanning this level has no floor here: its landings are.
         for z in z0..z0 + l {
             for x in x0..x0 + w {
-                if !spanning {
+                if !spanning && room.floor {
                     put(&mut tiles, x, z, TileKind::Floor, def.floor_color, floor);
                 }
             }
@@ -1376,6 +1382,8 @@ pub fn tile_plan_at(def: &StructureDef, level: f32) -> Vec<TileRun> {
         let bottom = f.center.y - f.size.y / 2.0 - level;
         bottom > -0.5 && bottom < BODY_HEIGHT && f.size.y > 2.0 * SLAB
     };
+    let mut access = door_groups(&tiles, &doorways, false);
+    let mut wide = door_groups(&tiles, &doorways, true).0;
     for f in def.furniture.iter().filter(stands) {
         let (lo, hi) = (f.center - f.size / 2.0, f.center + f.size / 2.0);
         let mut covers = Vec::new();
@@ -1390,7 +1398,6 @@ pub fn tile_plan_at(def: &StructureDef, level: f32) -> Vec<TileRun> {
         if covers.is_empty() {
             covers.push((f.center.x.floor() as i32, f.center.z.floor() as i32));
         }
-        let sealed = floor_unreached(&tiles, &doorways);
         let before: Vec<((i32, i32), Option<(TileKind, Rgb, u8)>)> =
             covers.iter().map(|t| (*t, tiles.get(t).copied())).collect();
         for t in covers.iter().filter(|t| !keep_clear.contains(t)) {
@@ -1403,7 +1410,12 @@ pub fn tile_plan_at(def: &StructureDef, level: f32) -> Vec<TileRun> {
                 TileKind::Furniture.rank(),
             );
         }
-        if floor_unreached(&tiles, &doorways) > sealed {
+        let next = door_groups(&tiles, &doorways, false);
+        let next_wide = door_groups(&tiles, &doorways, true).0;
+        if next.0 <= access.0 && next.1 <= access.1 && next_wide <= wide {
+            access = next;
+            wide = next_wide;
+        } else {
             for (t, was) in before {
                 match was {
                     Some(v) => tiles.insert(t, v),
@@ -1459,7 +1471,7 @@ pub fn damage(parts: &mut Vec<Part>, index: usize, hit: &Hit<'_>) -> Option<Part
     let part = parts.get_mut(index)?;
     let mut health = Health {
         current: part.health,
-        max: PART_HEALTH,
+        ..Health::new(PART_HEALTH)
     };
     let result = resolve_hit(hit, &mut Protection::default(), &mut health);
     part.health = health.current;
@@ -1992,6 +2004,21 @@ impl WindowState {
         }
     }
 
+    pub fn damaged_board(&self) -> bool {
+        self.boards > 0 && self.board_hp < Self::DEFAULT_BOARD_HP
+    }
+
+    /// Spend one plank on the exposed layer before adding another.
+    /// Replacement remains possible even when all board slots are full.
+    pub fn reinforce(&mut self) -> bool {
+        if self.damaged_board() {
+            self.board_hp = Self::DEFAULT_BOARD_HP;
+            true
+        } else {
+            self.add_board()
+        }
+    }
+
     /// Nail a wooden barricade plank across the window (up to 3 planks).
     pub fn add_board(&mut self) -> bool {
         if self.boards >= Self::MAX_BOARDS {
@@ -2034,6 +2061,52 @@ impl WindowState {
     /// Actors can climb or vault through when open or shattered with no boards.
     pub fn can_climb_through(&self) -> bool {
         (self.open || self.broken) && self.boards == 0
+    }
+}
+
+impl crate::universe::Structural for WindowState {
+    fn condition(&self) -> crate::universe::site_upgrades::PhysicalCondition {
+        let glass_max = Self::DEFAULT_GLASS_HP.round() as u32;
+        let glass_hp = if self.broken {
+            0
+        } else {
+            self.glass_hp.clamp(0.0, Self::DEFAULT_GLASS_HP).round() as u32
+        };
+        let board_unit = Self::DEFAULT_BOARD_HP.round() as u32;
+        let board_max = u32::from(self.boards) * board_unit;
+        let board_hp = if self.boards > 0 {
+            u32::from(self.boards - 1) * board_unit
+                + self.board_hp.clamp(0.0, Self::DEFAULT_BOARD_HP).round() as u32
+        } else {
+            0
+        };
+        crate::universe::site_upgrades::PhysicalCondition {
+            hp: glass_hp + board_hp,
+            max_hp: glass_max + board_max,
+        }
+    }
+
+    fn apply_structural_damage(&mut self, dmg: u32) -> u32 {
+        let before = self.condition().hp;
+        if dmg > 0 {
+            self.apply_damage(dmg as f32);
+        }
+        before.saturating_sub(self.condition().hp)
+    }
+
+    fn repair_structural(&mut self, amount: u32) -> u32 {
+        if amount == 0 {
+            return 0;
+        }
+        let before = self.condition().hp;
+        if self.damaged_board() {
+            self.reinforce();
+        } else if self.broken && self.boards == 0 {
+            self.repair_glass();
+        } else if !self.broken && self.glass_hp < Self::DEFAULT_GLASS_HP {
+            self.glass_hp = (self.glass_hp + amount as f32).min(Self::DEFAULT_GLASS_HP);
+        }
+        self.condition().hp.saturating_sub(before)
     }
 }
 
@@ -3109,6 +3182,34 @@ mod tests {
     /// makes them: the west room has a door east, the east room a plain
     /// gap west (monument.rs authors connected rooms that way). On the
     /// tiles, the two floors connect: no wall seals the gap.
+    #[test]
+    fn furniture_cannot_partition_a_room_between_two_doors() {
+        let room = RoomDef {
+            origin: Vec3::ZERO,
+            interior: Vec3::new(6.0, 3.0, 6.0),
+            wall_thickness: 0.2,
+            openings: [Side::North, Side::South].map(|side| Opening {
+                side, offset: 0.0, width: DOOR_BLOCK, sill: 0.0, door: true,
+            }).to_vec(),
+            floor: true,
+            ceiling: true,
+        };
+        for (width, accepted) in [(6.0, false), (5.0, false), (4.0, true)] {
+            let def = StructureDef {
+                name: "through room".into(),
+                wall_color: [0.5; 3], floor_color: [0.3; 3],
+                rooms: vec![room.clone()], stairs: vec![], hatches: vec![],
+                furniture: vec![SolidDef {
+                    center: Vec3::new(-3.0 + width / 2.0, 0.5, 0.5),
+                    size: Vec3::new(width, 1.0, 1.0),
+                    color: [0.5; 3], model: None, yaw: 0.0,
+                }],
+                lights: vec![], parts: vec![],
+            };
+            assert_eq!(tile_plan(&def).iter().any(|r| r.kind == TileKind::Furniture), accepted);
+        }
+    }
+
     #[test]
     fn a_doorway_between_rooms_is_open_on_the_tiles() {
         let room = |x: f32, opening: Opening| RoomDef {

@@ -565,13 +565,8 @@ impl InsuranceBureau {
             if !p.active {
                 continue;
             }
-            let prem = p.daily_premium.max(0) as u32;
-            let bal = *credits.entry(p.holder.clone()).or_default();
-            if bal >= prem {
-                *credits.entry(p.holder.clone()).or_default() -= prem;
-                *credits.entry(p.insurer.clone()).or_default() =
-                    credits.entry(p.insurer.clone()).or_default().saturating_add(prem);
-            } else {
+            if p.daily_premium > 0 && !u32::try_from(p.daily_premium)
+                .is_ok_and(|prem| crate::economy::transfer(credits, &p.holder, &p.insurer, prem)) {
                 p.active = false;
                 lapsed.push(p.id);
             }
@@ -783,43 +778,66 @@ impl BlackMarketExchange {
         let Some(lot) = self.lots.get_mut(&lot_id) else {
             return false;
         };
-        if amount <= lot.highest_bid {
+        let bidder = bidder.into();
+        if lot.days_left == 0 || bidder.is_empty() || bidder == lot.seller
+            || amount <= lot.highest_bid || lot.highest_bidder.as_ref() == Some(&bidder) {
             return false;
         }
         lot.highest_bid = amount;
-        lot.highest_bidder = Some(bidder.into());
+        lot.highest_bidder = Some(bidder);
         true
     }
 
     /// Wash dirty credits through a shell business; higher `wanted_heat` increases the broker cut.
     pub fn launder(&mut self, actor: &str, amount: i64, wanted_heat: f32) -> i64 {
-        let dirty = self.dirty_credits.entry(actor.to_string()).or_default();
-        let to_wash = amount.max(0).min(*dirty);
-        if to_wash == 0 {
-            return 0;
-        }
-        *dirty -= to_wash;
-        let fee_rate = (0.12 + wanted_heat.clamp(0.0, 1.0) * 0.28).min(0.45);
-        ((to_wash as f32) * (1.0 - fee_rate)).round() as i64
+        let available = self.dirty_credits.get(actor).copied().unwrap_or(0);
+        self.convert_cash(actor, amount.min(available), Some(wanted_heat), |_| true).unwrap_or(0)
     }
 
-    /// Advance auction timers and return settled lots `(item, seller, winner, price)`.
-    pub fn step_day(&mut self) -> Vec<(String, String, String, i64)> {
-        let mut settled = Vec::new();
-        let mut expired = Vec::new();
-        for (&id, lot) in &mut self.lots {
-            lot.days_left = lot.days_left.saturating_sub(1);
-            if lot.days_left == 0 {
-                expired.push(id);
-                if let Some(winner) = lot.highest_bidder.clone() {
-                    settled.push((lot.item.clone(), lot.seller.clone(), winner, lot.highest_bid));
-                }
+    pub(crate) fn credit(&mut self, receipts: &[(&str, i64)]) -> bool {
+        let mut staged = BTreeMap::new();
+        for &(owner, amount) in receipts {
+            if amount == 0 { continue; }
+            if amount < 0 || owner.is_empty() { return false; }
+            let balance = staged.entry(owner.to_owned())
+                .or_insert_with(|| self.dirty_credits.get(owner).copied().unwrap_or(0));
+            if *balance < 0 { return false; }
+            let Some(total) = balance.checked_add(amount) else { return false };
+            *balance = total;
+        }
+        self.dirty_credits.extend(staged);
+        true
+    }
+
+    /// A counter takes a flat cut. A broker uses current heat.
+    /// Both settle the exact displayed amount or retain the original balance.
+    pub(crate) fn convert_cash(&mut self, actor: &str, amount: i64, heat: Option<f32>,
+        accept: impl FnOnce(i64) -> bool) -> Option<i64> {
+        let dirty = self.dirty_credits.get_mut(actor)?;
+        if amount <= 0 || *dirty < amount { return None; }
+        let clean = match heat {
+            Some(level) => {
+                let fee = (0.12 + level.clamp(0.0, 1.0) * 0.28).min(0.45);
+                ((amount as f32) * (1.0 - fee)).round() as i64
             }
-        }
-        for id in expired {
-            self.lots.remove(&id);
-        }
-        settled
+            None => ((amount as f64) * 0.85).round() as i64,
+        };
+        if clean <= 0 || clean > amount || !accept(clean) { return None; }
+        *dirty -= amount;
+        Some(clean)
+    }
+
+    /// Only the world clock expires offers. Keep winning claims until delivery.
+    pub(crate) fn advance(&mut self) -> Vec<u64> {
+        let mut due = Vec::new();
+        self.lots.retain(|&id, lot| {
+            lot.days_left = lot.days_left.saturating_sub(1);
+            if lot.days_left > 0 { return true; }
+            if lot.highest_bidder.is_none() { return false; }
+            due.push(id);
+            true
+        });
+        due
     }
 }
 
@@ -832,11 +850,9 @@ mod tests {
         let mut bm = BlackMarketExchange::default();
         let lot = bm.post_lot("alien_transponder", "fence_k", 300, 1, 0.8);
         assert!(bm.place_bid(lot, "player", 450));
-        let settled = bm.step_day();
-        assert_eq!(
-            settled,
-            vec![("alien_transponder".into(), "fence_k".into(), "player".into(), 450)]
-        );
+        assert_eq!(bm.advance(), vec![lot]);
+        assert_eq!(bm.lots[&lot].highest_bidder.as_deref(), Some("player"));
+        assert!(!bm.place_bid(lot, "late", 500));
 
         *bm.dirty_credits.entry("player".into()).or_default() = 1000;
         let clean_low = bm.launder("player", 500, 0.0);

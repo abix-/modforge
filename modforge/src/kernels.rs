@@ -462,6 +462,7 @@ pub enum PhysVerb {
 }
 
 /// Directed/undirected room-to-room atmospheric & utility conduction network.
+#[derive(Clone)]
 pub struct RoomAtmosNetwork {
     rooms: Vec<RoomAtmos>,
     /// Canonical undirected edges `(lo, hi, conductance)` with `lo < hi`.
@@ -1009,10 +1010,15 @@ impl ConservedMarketEngine {
         if seller_shares < share_count {
             return Err("seller lacks shares".to_string());
         }
+        let Some(org) = self.orgs.get_mut(&org_id) else {
+            return Err("org not found".to_string());
+        };
+        let Some(seller_holding) = org.shares.get_mut(&seller) else {
+            return Err("seller lacks shares".to_string());
+        };
         *self.actor_cash.entry(buyer).or_insert(0) -= total_price;
         *self.actor_cash.entry(seller).or_insert(0) += total_price;
-        let org = self.orgs.get_mut(&org_id).unwrap();
-        *org.shares.get_mut(&seller).unwrap() -= share_count;
+        *seller_holding -= share_count;
         let buyer_total = org.shares.entry(buyer).or_insert(0);
         *buyer_total += share_count;
         let took_over = *buyer_total > 500 && org.owner != buyer;

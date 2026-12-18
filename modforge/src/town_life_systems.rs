@@ -799,12 +799,13 @@ impl TourismBoard {
         let s = safety.clamp(0.0, 1.0);
         for v in self.venues.values_mut() {
             let fill = (v.appeal * s).clamp(0.0, 1.0);
-            let guests = (v.capacity as f32 * fill).round() as u32;
-            v.current_guests = guests;
-            let rev = guests.saturating_mul(v.nightly_rate);
-            if rev > 0 {
-                *credits.entry(v.owner.clone()).or_default() =
-                    credits.entry(v.owner.clone()).or_default().saturating_add(rev);
+            let demand = (v.capacity as f32 * fill).round() as u32;
+            let budget = credits.get(&v.district).copied().unwrap_or(0);
+            let guests = demand.min(budget.checked_div(v.nightly_rate).unwrap_or(demand));
+            let rev = guests * v.nightly_rate;
+            v.current_guests = 0;
+            if rev == 0 || crate::economy::transfer(credits, &v.district, &v.owner, rev) {
+                v.current_guests = guests;
                 total = total.saturating_add(rev);
             }
         }
@@ -822,6 +823,7 @@ mod tests {
         let inn = board.open_venue("Main St Inn", "player", "town", 10, 25, 0.8);
         let mut credits = BTreeMap::new();
 
+        credits.insert("town".into(), 200);
         let rev_safe = board.step_day(1.0, &mut credits);
         assert_eq!(rev_safe, 200);
         assert_eq!(board.venues[&inn].current_guests, 8);
@@ -897,11 +899,13 @@ impl FameLedger {
     pub fn step_day(&mut self, credits: &mut BTreeMap<String, u32>) -> u32 {
         let mut total = 0u32;
         for (actor, p) in &self.profiles {
-            let payout = (p.active_sponsors.len() as u32 * 50) + (p.fan_count / 20);
-            if payout > 0 {
-                *credits.entry(actor.clone()).or_default() =
-                    credits.entry(actor.clone()).or_default().saturating_add(payout);
-                total = total.saturating_add(payout);
+            let mut bonus = p.fan_count / 20;
+            for sponsor in &p.active_sponsors {
+                let payout = 50 + bonus;
+                if crate::economy::transfer(credits, sponsor, actor, payout) {
+                    bonus = 0;
+                    total = total.saturating_add(payout);
+                }
             }
         }
         total
@@ -919,6 +923,7 @@ mod tests {
         assert!(fame.sign_sponsor("player", "StarCola"));
 
         let mut credits = BTreeMap::new();
+        credits.insert("StarCola".into(), 55);
         assert_eq!(fame.step_day(&mut credits), 55);
         assert_eq!(credits["player"], 55);
 
@@ -990,13 +995,9 @@ impl AcademyBoard {
             if e.graduated {
                 continue;
             }
-            let bal = *credits.entry(e.student.clone()).or_default();
-            if bal < e.daily_tuition {
+            if e.daily_tuition > 0 && !crate::economy::transfer(credits, &e.student, &e.mentor, e.daily_tuition) {
                 continue;
             }
-            *credits.entry(e.student.clone()).or_default() -= e.daily_tuition;
-            *credits.entry(e.mentor.clone()).or_default() =
-                credits.entry(e.mentor.clone()).or_default().saturating_add(e.daily_tuition);
             e.progress += 0.35;
             if e.progress >= 1.0 {
                 e.graduated = true;

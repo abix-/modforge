@@ -94,10 +94,10 @@ pub fn available_actions(
 
     // 5. Day-job shift work & hiring bodyguards.
     out.push(NpcActionOption {
-        label: format!("Work Day Shift for {npc_faction} (+35 cr)"),
+        label: "Check in for booked shift".into(),
         action: NpcAction::WorkShift {
             enterprise: npc_faction.to_string(),
-            wage: 35,
+            wage: 0,
         },
     });
     out.push(NpcActionOption {
@@ -134,16 +134,16 @@ pub fn execute_action(player: &str, npc_name: &str, action: &NpcAction, sim: &mu
                 "Too late - dispatch was already alerted.".to_string()
             }
         }
-        NpcAction::WorkShift { enterprise, wage } => {
-            let bal = sim.economy.faction_credits.entry(player.to_string()).or_default();
-            *bal = bal.saturating_add(*wage);
-            format!("Completed shift for {enterprise} (+{wage} cr).")
-        }
+        // Only a host with the active booking and a physical site can settle work.
+        NpcAction::WorkShift { .. } => "Check in at your booked workplace.".into(),
         NpcAction::LaunderCash { amount } => {
-            let clean = sim.black_market.launder(player, *amount, 0.25);
-            if clean > 0 {
-                let bal = sim.economy.faction_credits.entry(player.to_string()).or_default();
-                *bal = bal.saturating_add(clean as u32);
+            let actor = if player == "player" {
+                sim.npc_finances.accounts.iter().find_map(|(&id, a)| a.player_controlled.then_some(id))
+            } else {
+                player.strip_prefix("actor_").and_then(|id| id.parse().ok())
+            };
+            let paid = actor.and_then(|id| sim.exchange_cash(id, player, *amount, Some(0.25)));
+            if let Some(clean) = paid {
                 format!("Laundered {amount} dirty cr -> +{clean} clean cr.")
             } else {
                 "No dirty credits to launder.".to_string()

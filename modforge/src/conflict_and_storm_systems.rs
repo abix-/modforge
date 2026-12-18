@@ -1094,25 +1094,29 @@ impl PatentOffice {
         owner: impl Into<String>,
         royalty_per_day: u32,
         honeypot_sabotaged: bool,
-    ) {
+    ) -> bool {
         let t = tech_name.into();
+        let owner = owner.into();
+        if t.is_empty() || owner.is_empty() || self.patents.contains_key(&t) { return false; }
         self.patents.insert(
             t.clone(),
             PatentRecord {
                 tech_name: t,
-                owner: owner.into(),
+                owner,
                 royalty_per_day,
                 licensees: BTreeSet::new(),
                 honeypot_sabotaged,
             },
         );
+        true
     }
 
     pub fn license(&mut self, tech_name: &str, licensee: impl Into<String>) -> bool {
         let Some(p) = self.patents.get_mut(tech_name) else {
             return false;
         };
-        p.licensees.insert(licensee.into())
+        let payer = licensee.into();
+        !payer.is_empty() && payer != p.owner && p.licensees.insert(payer)
     }
 
     pub fn steal_blueprint(&self, tech_name: &str) -> TheftOutcome {
@@ -1128,15 +1132,17 @@ impl PatentOffice {
 
     /// Collect daily patent royalties from licensees into `credits`.
     pub fn step_day(&mut self, credits: &mut BTreeMap<String, u32>) -> u32 {
+        self.settle(|_, payer, owner, due| {
+            let amount = credits.get(payer).copied().unwrap_or(0).min(due);
+            if crate::economy::transfer(credits, payer, owner, amount) { amount } else { 0 }
+        })
+    }
+
+    pub(crate) fn settle(&self, mut pay: impl FnMut(&str, &str, &str, u32) -> u32) -> u32 {
         let mut total = 0u32;
         for p in self.patents.values() {
             for lic in &p.licensees {
-                let bal = credits.entry(lic.clone()).or_default();
-                let paid = (*bal).min(p.royalty_per_day);
-                *bal -= paid;
-                *credits.entry(p.owner.clone()).or_default() =
-                    credits.entry(p.owner.clone()).or_default().saturating_add(paid);
-                total = total.saturating_add(paid);
+                total = total.saturating_add(pay(&p.tech_name, lic, &p.owner, p.royalty_per_day));
             }
         }
         total

@@ -526,6 +526,11 @@ impl DrugEconomy {
     /// Advance labs, dealer distribution, addiction decay, and raid checks by one day.
     /// `enforcement_pressure` (0.0..=1.0) controls how fast prohibited labs accumulate heat.
     pub fn step_day(&mut self, enforcement_pressure: f32) -> DrugDayReport {
+        self.step_day_with_sales(enforcement_pressure, |_, _, _, _| true)
+    }
+
+    pub(crate) fn step_day_with_sales(&mut self, enforcement_pressure: f32,
+        mut settle: impl FnMut(&DealerNode, u32, u32, u32) -> bool) -> DrugDayReport {
         let mut report = DrugDayReport::default();
         let pressure = enforcement_pressure.clamp(0.0, 1.0);
 
@@ -600,7 +605,7 @@ impl DrugEconomy {
                 continue;
             }
             let price = self.street_price(&district, &substance);
-            let gross = sold.saturating_mul(price);
+            let Some(gross) = sold.checked_mul(price) else { continue };
             let status = self.legal_status(&district, &substance);
             let tax = if status == LegalStatus::LegalTaxed {
                 (gross as f32 * 0.2).round() as u32
@@ -609,14 +614,20 @@ impl DrugEconomy {
             };
             let after_tax = gross.saturating_sub(tax);
             let owner_net = (after_tax as f32 * (1.0 - cut_rate)).round() as u32;
+            if gross == 0 || owner_net > after_tax { continue; }
+            let Some(net_total) = report.dirty_revenue_by_owner.get(&employer).copied()
+                .unwrap_or(0).checked_add(owner_net) else { continue };
+            let Some(tax_total) = report.legal_tax_by_district.get(&district).copied()
+                .unwrap_or(0).checked_add(tax) else { continue };
+            if !settle(&self.dealers[&id], gross, owner_net, tax) { continue; }
 
             if let Some(d) = self.dealers.get_mut(&id) {
                 d.inventory -= sold;
             }
             report.units_sold = report.units_sold.saturating_add(sold);
-            *report.dirty_revenue_by_owner.entry(employer).or_default() += owner_net;
+            report.dirty_revenue_by_owner.insert(employer, net_total);
             if tax > 0 {
-                *report.legal_tax_by_district.entry(district).or_default() += tax;
+                report.legal_tax_by_district.insert(district, tax_total);
             }
         }
 

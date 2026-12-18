@@ -93,6 +93,19 @@ pub struct SurvivalRates {
 pub const FEAR_PER_HIT_POINT: f32 = 1.0;
 
 impl SurvivalRates {
+    /// Gear changes consumption and fatigue. Comfort changes sleep recovery.
+    /// Apply both before clamping stats so sleeping can never drain rest.
+    pub fn adjusted(self, drain: f32, comfort: f32) -> Self {
+        let drain = drain.max(0.0);
+        Self {
+            hunger_per_sec: self.hunger_per_sec * drain,
+            thirst_per_sec: self.thirst_per_sec * drain,
+            rest_per_sec: self.rest_per_sec * drain,
+            sleep_per_sec: self.sleep_per_sec * comfort.clamp(0.0, 1.0),
+            ..self
+        }
+    }
+
     /// Rates where a full stat lasts `hunger_secs` / `thirst_secs`,
     /// rest lasts `day_secs` awake and refills in a third of it
     /// asleep, and safety refills over a tenth of a day.
@@ -116,6 +129,8 @@ pub enum SurvivalError {
     EmptySlot(usize),
     /// The stack names an item the registry does not know.
     Unregistered(String),
+    /// Split off one container before changing its contents.
+    StackedContainer(usize),
     /// The container holds no water to drink.
     Empty(String),
 }
@@ -178,15 +193,6 @@ pub fn settlement_rung(
 }
 
 impl SurvivalStats {
-    /// Sleep rests by what one sleeps on (topside-town "Everything
-    /// works": "beds, couches and sleeping bags rest a person"; Project
-    /// Zomboid's beds): `comfort` of 1 rests at the full sleeping rate (a
-    /// bed), less gives back only that share of it. Called after `tick`
-    /// for someone asleep.
-    pub fn slept_on(&mut self, rates: SurvivalRates, comfort: f32, dt: f32) {
-        let lost = rates.sleep_per_sec * (1.0 - comfort.clamp(0.0, 1.0)) * dt;
-        self.rest = (self.rest - lost).max(0.0);
-    }
 
     /// Move every need for `dt` seconds under `condition`: hunger and
     /// thirst drain; rest drains awake and refills asleep; safety
@@ -284,12 +290,18 @@ impl SurvivalStats {
     /// the stack on Ok; the inventory HUD and the hotbar both enter
     /// here.
     pub fn eat(&mut self, def: &ItemDef) -> Result<f32, SurvivalError> {
+        self.eat_portion(def, 1.0)
+    }
+
+    /// Apply only the share a finite source could supply.
+    pub fn eat_portion(&mut self, def: &ItemDef, portion: f32) -> Result<f32, SurvivalError> {
         let Some(food) = def.food else {
             return Err(SurvivalError::NotFood(def.name.clone()));
         };
-        self.hunger = (self.hunger + food.hunger).min(FULL);
-        self.thirst = (self.thirst + food.thirst).min(FULL);
-        Ok(food.health)
+        let share = if portion.is_finite() { portion.clamp(0.0, 1.0) } else { 0.0 };
+        self.hunger = (self.hunger + food.hunger * share).min(FULL);
+        self.thirst = (self.thirst + food.thirst * share).min(FULL);
+        Ok(food.health * share)
     }
 
     /// Eat one item out of `slot` of `inventory`. The one path the
@@ -308,6 +320,9 @@ impl SurvivalStats {
         let Some(def) = registry.def(&stack.item) else {
             return Err(SurvivalError::Unregistered(stack.item.clone()));
         };
+        if !stack.available_for_use() {
+            return Err(SurvivalError::NotFood(stack.item.clone()));
+        }
         let health = self.eat(def)?;
         inventory.remove(slot, 1);
         Ok(health)
@@ -336,6 +351,7 @@ pub const RESPAWN_HEALTH: f32 = 0.5;
 /// full water. Everyone alike.
 pub fn respawn(health: &mut crate::combat::Health, needs: &mut SurvivalStats) {
     health.current = health.max * RESPAWN_HEALTH;
+    health.body = Default::default();
     needs.hunger = FULL;
     needs.thirst = FULL;
 }
@@ -526,6 +542,8 @@ mod tests {
             affixes: Vec::new(),
             made_day: 0.0,
             sockets: Default::default(),
+            lots: Default::default(),
+            assembled: None,
         });
         let mut stats = SurvivalStats {
             hunger: 10.0,

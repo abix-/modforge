@@ -17,6 +17,8 @@ pub enum CreatureKind {
     TownDog,
     Wolf,
     StormHunter,
+    DairyCow,
+    LayingHen,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -56,6 +58,8 @@ pub struct CreatureState {
     pub home: [f32; 3],
     /// 1.0 = full, 0.0 = starving.
     pub hunger: f32,
+    #[serde(default)]
+    pub hydration: f32,
     /// 1.0 = rested, 0.0 = exhausted.
     pub rest: f32,
     /// 0.0 = calm, 1.0 = panicked.
@@ -75,6 +79,8 @@ impl CreatureState {
             CreatureKind::RiverGull => (Temperament::WildSkittish, Locomotion::Avian, EcoNiche::Scavenger, 18.0, 0.10),
             CreatureKind::TownCat => (Temperament::Domesticated, Locomotion::Ground, EcoNiche::Scavenger, 35.0, 0.70),
             CreatureKind::TownDog => (Temperament::Domesticated, Locomotion::Ground, EcoNiche::Scavenger, 45.0, 0.85),
+            CreatureKind::DairyCow | CreatureKind::LayingHen =>
+                (Temperament::Domesticated, Locomotion::Ground, EcoNiche::Grazer, 45.0, 0.0),
             CreatureKind::Wolf => (Temperament::HostilePredator, Locomotion::Ground, EcoNiche::PackPredator, 50.0, 0.0),
             CreatureKind::StormHunter => (Temperament::HostilePredator, Locomotion::Ground, EcoNiche::PackPredator, 400.0, 0.0),
         };
@@ -93,6 +99,7 @@ impl CreatureState {
             vel: [0.0, 0.0, 0.0],
             home,
             hunger: 0.72,
+            hydration: 0.65 + (id % 11) as f32 * 0.03,
             rest: 0.76,
             fear: 0.0,
             affection,
@@ -140,9 +147,13 @@ fn hash_unit(seed: u64, salt: u64) -> f32 {
     ((x >> 40) as f32) / ((1u32 << 24) as f32)
 }
 
+pub fn accepts_attention(c: &CreatureState) -> bool {
+    matches!(c.kind, CreatureKind::TownDog | CreatureKind::TownCat) && c.fear <= 0.6 && c.health > 0.0
+}
+
 /// Pet or gently interact with a domesticated animal; returns true if accepted.
 pub fn pet_creature(c: &mut CreatureState) -> bool {
-    if c.temperament != Temperament::Domesticated || c.fear > 0.6 {
+    if !accepts_attention(c) {
         return false;
     }
     c.affection = (c.affection + 0.14).min(1.0);
@@ -153,6 +164,17 @@ pub fn pet_creature(c: &mut CreatureState) -> bool {
 
 /// Advance one creature organically based on its internal drives and world senses.
 pub fn step_creature(c: &mut CreatureState, sense: &WildlifeSense, dt: f32, seed: u64) {
+    step_with_supplies(c, sense, dt, seed, None, |_| 1.0);
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Need { Food, Water }
+
+/// Debit at arrival only. Return the fraction of a serving actually obtained.
+pub fn step_with_supplies(
+    c: &mut CreatureState, sense: &WildlifeSense, dt: f32, seed: u64,
+    water: Option<[f32; 3]>, take: impl FnOnce(Need) -> f32,
+) {
     let dt = dt.clamp(0.0, 0.25);
     if dt <= 0.0 || c.health <= 0.0 {
         return;
@@ -160,7 +182,12 @@ pub fn step_creature(c: &mut CreatureState, sense: &WildlifeSense, dt: f32, seed
 
     // Real survival metabolism
     c.hunger = (c.hunger - dt * 0.0045).clamp(0.0, 1.0);
-    let resting = matches!(c.intent, CreatureIntent::PerchRest | CreatureIntent::SunNap | CreatureIntent::SeekShelter);
+    c.hydration = (c.hydration - dt * 0.005).max(0.0);
+    let meal = sense.nearest_food.filter(|_| c.hunger < 0.48).map(|p| (Need::Food, p));
+    let drink = water.filter(|_| c.hydration < 0.48).map(|p| (Need::Water, p));
+    let supply = if c.hydration < c.hunger { drink.or(meal) } else { meal.or(drink) };
+    let resting = dist3(c.pos, c.target) <= 0.85
+        && matches!(c.intent, CreatureIntent::PerchRest | CreatureIntent::SunNap | CreatureIntent::SeekShelter);
     if resting {
         c.rest = (c.rest + dt * 0.025).clamp(0.0, 1.0);
     } else {
@@ -170,10 +197,14 @@ pub fn step_creature(c: &mut CreatureState, sense: &WildlifeSense, dt: f32, seed
     c.decision_timer -= dt;
 
     // 1. Storm danger overrides routine for all non-storm-born creatures.
-    if sense.storm_danger && c.kind != CreatureKind::StormHunter {
+    let danger = sense.storm_danger && c.kind != CreatureKind::StormHunter;
+    if danger {
         c.intent = CreatureIntent::SeekShelter;
         c.target = sense.nearest_roost.unwrap_or(c.home);
-        c.fear = (c.fear + dt * 0.35).min(1.0);
+        c.decision_timer = 0.0;
+        if sense.nearest_roost.is_none() || dist3(c.pos, c.target) > 0.85 {
+            c.fear = (c.fear + dt * 0.35).min(1.0);
+        }
     } else if let Some((tpos, tdist)) = sense.nearest_threat {
         let startle_r = match c.temperament {
             Temperament::WildSkittish => 9.5,
@@ -193,16 +224,20 @@ pub fn step_creature(c: &mut CreatureState, sense: &WildlifeSense, dt: f32, seed
     }
 
     // 2. Organic drive-based intent selection when decision timer expires.
-    if c.decision_timer <= 0.0 {
+    if !danger && c.temperament != Temperament::HostilePredator
+        && (c.intent != CreatureIntent::FleeThreat || c.decision_timer <= 0.0)
+        && let Some((_, target)) = supply
+    {
+        c.intent = CreatureIntent::Forage;
+        c.target = target;
+        c.decision_timer = 0.0;
+    } else if !danger && c.decision_timer <= 0.0 {
         c.decision_timer = 3.5 + hash_unit(seed, c.id.wrapping_add(17)) * 4.5;
         match c.temperament {
             Temperament::WildSkittish => {
                 if sense.is_night || c.rest < 0.34 {
                     c.intent = CreatureIntent::PerchRest;
                     c.target = sense.nearest_roost.unwrap_or(c.home);
-                } else if c.hunger < 0.48 {
-                    c.intent = CreatureIntent::Forage;
-                    c.target = sense.nearest_food.unwrap_or(c.home);
                 } else if hash_unit(seed, c.id.wrapping_add((c.pos[0] as i32) as u64)) < 0.38 {
                     c.intent = CreatureIntent::Forage;
                     let base = sense.nearest_food.unwrap_or(c.home);
@@ -221,9 +256,6 @@ pub fn step_creature(c: &mut CreatureState, sense: &WildlifeSense, dt: f32, seed
                 if sense.is_night || c.rest < 0.42 {
                     c.intent = CreatureIntent::SunNap;
                     c.target = sense.nearest_roost.unwrap_or(c.home);
-                } else if c.hunger < 0.45 {
-                    c.intent = CreatureIntent::Forage;
-                    c.target = sense.nearest_food.unwrap_or(c.home);
                 } else if let Some((fpos, fdist)) = sense.nearest_friendly
                     && fdist < 16.0
                     && c.affection >= 0.5
@@ -267,8 +299,11 @@ pub fn step_creature(c: &mut CreatureState, sense: &WildlifeSense, dt: f32, seed
 
     if d <= 0.85 {
         c.vel = [0.0, 0.0, 0.0];
-        if c.intent == CreatureIntent::Forage {
-            c.hunger = (c.hunger + dt * 0.25).min(1.0);
+        if c.intent == CreatureIntent::Forage && let Some((need, site)) = supply
+            && c.target == site
+        {
+            let level = match need { Need::Food => &mut c.hunger, Need::Water => &mut c.hydration };
+            *level = (*level + 0.45 * take(need).clamp(0.0, 1.0)).min(1.0);
         }
         return;
     }

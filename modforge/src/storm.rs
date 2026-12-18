@@ -567,9 +567,27 @@ impl GeneratedStorm {
     }
 
     /// True if this storm knocks out power grids at `depth`.
+    /// Resolve the outgoing forecast against built infrastructure. A storm
+    /// aimed at people outdoors cannot also shatter a protected building.
+    pub fn hits_structure(&self) -> bool {
+        matches!(self.target, StormTarget::TopsideStructuresOnly | StormTarget::Everything)
+            && self.hits(0, true, false, false)
+    }
+
+    pub fn hits_generator(&self, depth: u32, shielded: bool) -> bool {
+        !shielded && matches!(self.target, StormTarget::ElectronicsOnly | StormTarget::Everything)
+            && self.hits(depth, true, false, true)
+    }
+
     pub fn knocks_out_power(&self, depth: u32) -> bool {
         (self.penetration == StormPenetration::EmpPulse || self.hazards.contains(&StormHazard::PowerKnockout))
             && depth <= 2
+    }
+
+    /// Only a penetrating, scorching bolt can disturb soil at a direct
+    /// strike. A power outage or an electrical fault is insufficient.
+    pub fn scorches_ground_on_strike(&self) -> bool {
+        self.scorches_surface() && matches!(self.penetration, StormPenetration::VerticalBolt { .. })
     }
 
     pub fn scorches_surface(&self) -> bool {

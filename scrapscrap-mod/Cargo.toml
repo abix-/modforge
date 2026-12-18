@@ -1,0 +1,31 @@
+[package]
+name = "scrapscrap-mod"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+# SCRAPSCRAP (maisonbap, Steam AppID 5279840) mod. Rust cdylib loaded into
+# the IL2CPP game (Unity 6000.0.58f2, metadata v31) by Unityforge.Shim.Melon
+# (MelonLoader entry), the same path wanderburg-mod and nomanshome-mod run on.
+# v1 scope is the HTTP control plane for live research.
+
+[lib]
+crate-type = ["cdylib"]
+name = "scrapscrap_mod"
+
+[dependencies]
+modforge = { path = "../modforge" }
+unityforge = { path = "../unityforge" }
+serde_json = { workspace = true }
+
+# Deploy convention: the MelonLoader shim looks for exactly ONE
+# `*.unityforge.dll` in the game's Mods folder. scripts/restart.ps1
+# copies the cdylib there as `scrapscrap_mod.unityforge.dll`.
+
+[lints]
+workspace = true
+
+[package.metadata.unityforge]
+deploy_name = "scrapscrap_mod.unityforge.dll"

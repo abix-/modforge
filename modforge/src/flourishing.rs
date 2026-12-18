@@ -55,6 +55,12 @@ pub enum CozyVerb {
     Greet,
     Gift,
     PetAnimal,
+    CompletedFavor,
+    ReceivedHelp,
+    AskedFavor(u64),
+    DeclinedFavor(u64),
+    ShelterTrade,
+    PlayedTogether,
 }
 
 /// Deterministic everyday hobbies that give citizens organic personal routines.
@@ -113,6 +119,16 @@ pub enum FavorKind {
     WaterGarden,
     ShareRumor,
     TuneRadio,
+}
+
+impl FavorKind {
+    fn topic(self) -> Option<&'static str> {
+        match self {
+            Self::WaterGarden => Some("watering the carrots and potatoes"),
+            Self::DeliverParcel => Some("the Town Hall delivery"),
+            _ => None,
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -221,6 +237,14 @@ pub struct AdoptedPet {
     pub tricks_learned: Vec<PetTrick>,
 }
 
+/// Reciprocal standing tier earned through repeated committed deeds.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum StandingTier {
+    Neutral,
+    Friendly,
+    Trusted,
+}
+
 /// Single source of truth for flourishing drives, personal memories, favors, decor & pets.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -232,9 +256,89 @@ pub struct FlourishingBoard {
     pub home_decor: Vec<PlacedDecor>,
     pub plaza_amenities: BTreeMap<PlazaAmenityKind, u32>,
     pub adopted_pets: BTreeMap<String, AdoptedPet>,
+    #[serde(default)]
+    pub standing_deeds: BTreeMap<(u64, u64), u32>,
 }
 
 impl FlourishingBoard {
+    /// A station's most recent customer says nothing about who played
+    /// with the current citizen. Keep one shared result per actual pair.
+    pub fn played_with(&self, citizen: u64, other: u64) -> Option<&PersonalMemory> {
+        self.memories.get(&citizen)?.iter().rev().find(|m|
+            m.with_actor == other && m.verb == CozyVerb::PlayedTogether)
+    }
+
+    pub fn last_greeting(&self, first: u64, second: u64) -> Option<u64> {
+        [(first, second), (second, first)].into_iter().filter_map(|(who, other)| {
+            self.memories.get(&who)?.iter().rev().find(|m|
+                m.with_actor == other && matches!(m.verb, CozyVerb::Greet)).map(|m| m.tick)
+        }).max()
+    }
+
+    pub(crate) fn greet(&mut self, first: u64, second: u64, tick: u64) {
+        if first == second { return; }
+        // The first call writes both memories. Apply only the second person's drives next.
+        self.apply_cozy_verb(first, CozyVerb::Greet, Some(second), tick);
+        self.apply_cozy_verb(second, CozyVerb::Greet, None, tick);
+    }
+
+    pub fn shelter_trade(&self, recipient: u64, supplier: u64) -> Option<&PersonalMemory> {
+        self.memories.get(&recipient)?.iter().rev()
+            .find(|m| m.with_actor == supplier && m.verb == CozyVerb::ShelterTrade)
+    }
+
+    pub fn remembers_help(&self, requester: u64, helper: u64) -> bool {
+        requester != helper && self.memories.get(&requester).is_some_and(|events|
+            events.iter().any(|m| m.with_actor == helper && matches!(m.verb, CozyVerb::ReceivedHelp)))
+    }
+
+    pub fn standing_deed_count(&self, recipient: u64, helper: u64) -> u32 {
+        if recipient == helper { return 0; }
+        let recorded = self.standing_deeds.get(&(recipient, helper)).copied().unwrap_or(0);
+        if recorded > 0 {
+            recorded
+        } else {
+            u32::from(self.remembers_help(recipient, helper) || self.shelter_trade(recipient, helper).is_some())
+        }
+    }
+
+    pub fn standing_tier(&self, recipient: u64, helper: u64) -> StandingTier {
+        if recipient == helper {
+            return StandingTier::Neutral;
+        }
+        match self.standing_deed_count(recipient, helper) {
+            0 => StandingTier::Neutral,
+            1 => StandingTier::Friendly,
+            _ => StandingTier::Trusted,
+        }
+    }
+
+    pub fn clear_standing(&mut self, recipient: u64, offender: u64) {
+        self.standing_deeds.remove(&(recipient, offender));
+        if let Some(events) = self.memories.get_mut(&recipient) {
+            events.retain(|m| !(m.with_actor == offender
+                && matches!(m.verb, CozyVerb::ReceivedHelp | CozyVerb::ShelterTrade | CozyVerb::CompletedFavor)));
+        }
+    }
+
+    pub fn relocate_standing(&mut self, from: u64, to: u64) {
+        let affected: Vec<((u64, u64), u32)> = self.standing_deeds.iter()
+            .filter(|&(&(a, b), _)| a == from || b == from)
+            .map(|(&k, &v)| (k, v))
+            .collect();
+        for (old_key, count) in affected {
+            self.standing_deeds.remove(&old_key);
+            let new_key = (
+                if old_key.0 == from { to } else { old_key.0 },
+                if old_key.1 == from { to } else { old_key.1 },
+            );
+            if new_key.0 != new_key.1 {
+                let entry = self.standing_deeds.entry(new_key).or_default();
+                *entry = entry.saturating_add(count);
+            }
+        }
+    }
+
     pub fn drives_mut(&mut self, actor_id: u64) -> &mut FlourishingDrives {
         self.drives.entry(actor_id).or_default()
     }
@@ -252,50 +356,53 @@ impl FlourishingBoard {
         tick: u64,
     ) -> FlourishingDrives {
         let d = self.drives_mut(actor_id);
-        match verb {
+        let note = match verb {
+            CozyVerb::CompletedFavor | CozyVerb::ReceivedHelp | CozyVerb::ShelterTrade
+            | CozyVerb::AskedFavor(_) | CozyVerb::DeclinedFavor(_) | CozyVerb::PlayedTogether => {
+                // Only a real request, reply or settlement can create these memories.
+                return *d;
+            }
             CozyVerb::Sit => {
                 d.rest += 0.18;
                 d.pleasure += 0.08;
+                "sat together by the Plaza fountain"
             }
             CozyVerb::Coffee => {
                 d.rest += 0.12;
                 d.pleasure += 0.16;
                 d.community += 0.10;
+                "shared an espresso at the cafe patio"
             }
             CozyVerb::Fish => {
                 d.rest += 0.10;
                 d.pleasure += 0.15;
                 d.purpose += 0.12;
+                "fished together down by the river pier"
             }
             CozyVerb::Greet => {
                 d.community += 0.14;
                 d.pleasure += 0.06;
+                "stopped for a warm chat"
             }
             CozyVerb::Gift => {
                 d.community += 0.22;
                 d.pleasure += 0.12;
                 d.purpose += 0.10;
+                "exchanged a thoughtful gift in the Plaza"
             }
             CozyVerb::PetAnimal => {
                 d.pleasure += 0.18;
                 d.rest += 0.08;
                 d.community += 0.06;
+                "admired the town animals together"
             }
-        }
+        };
         d.clamp();
         let snapshot = *d;
 
         if let Some(other) = partner_id
             && other != actor_id
         {
-            let note = match verb {
-                CozyVerb::Coffee => "shared an espresso at the cafe patio",
-                CozyVerb::Gift => "exchanged a thoughtful gift in the Plaza",
-                CozyVerb::Greet => "stopped for a warm chat",
-                CozyVerb::Fish => "fished together down by the river pier",
-                CozyVerb::Sit => "sat together by the Plaza fountain",
-                CozyVerb::PetAnimal => "admired the town animals together",
-            };
             self.record_memory(other, actor_id, verb, note, tick);
             self.record_memory(actor_id, other, verb, note, tick);
         }
@@ -304,15 +411,41 @@ impl FlourishingBoard {
 
     pub fn record_memory(&mut self, speaker_id: u64, with_actor: u64, verb: CozyVerb, note: &str, tick: u64) {
         let list = self.memories.entry(speaker_id).or_default();
-        if list.len() >= 16 {
-            list.pop_front();
-        }
+        // Keep one lasting meeting and favor outcome per pair. Repeated
+        // chats cannot erase another person's help or repay meeting XP.
+        // Active postings retain their answer until the board changes.
+        let lasting = |v| matches!(v, CozyVerb::Greet | CozyVerb::ReceivedHelp | CozyVerb::CompletedFavor
+            | CozyVerb::ShelterTrade | CozyVerb::PlayedTogether);
+        let posting = |v| match v {
+            CozyVerb::AskedFavor(id) | CozyVerb::DeclinedFavor(id) => Some(id),
+            _ => None,
+        };
+        let active = |v| posting(v).filter(|&id|
+            self.favors.iter().any(|f| f.id == id && f.completed_by.is_none()));
+        let recent = |v| !lasting(v) && active(v).is_none();
+        let mut excess = (list.iter().filter(|m| recent(m.verb)).count()
+            + usize::from(recent(verb))).saturating_sub(16);
+        list.retain(|old| {
+            if lasting(old.verb) { return old.with_actor != with_actor || old.verb != verb; }
+            if let Some(id) = active(old.verb) {
+                return old.with_actor != with_actor || posting(verb) != Some(id);
+            }
+            if excess == 0 { return true; }
+            excess -= 1;
+            false
+        });
         list.push_back(PersonalMemory {
             with_actor,
             verb,
             note: note.to_string(),
             tick,
         });
+        if speaker_id != with_actor
+            && matches!(verb, CozyVerb::ReceivedHelp | CozyVerb::ShelterTrade | CozyVerb::CompletedFavor)
+        {
+            let count = self.standing_deeds.entry((speaker_id, with_actor)).or_default();
+            *count = count.saturating_add(1);
+        }
     }
 
     pub fn recent_memories_with(&self, speaker_id: u64, other_actor: u64) -> Vec<PersonalMemory> {
@@ -338,7 +471,7 @@ impl FlourishingBoard {
         self.favors.clear();
         const TEMPLATES: [(FavorKind, &str, i64); 5] = [
             (FavorKind::BringCoffee, "Bring a warm espresso to the Plaza bench", 28),
-            (FavorKind::WaterGarden, "Water the Community Garden tomato beds", 32),
+            (FavorKind::WaterGarden, "Water the Community Garden carrots and potatoes", 32),
             (FavorKind::DeliverParcel, "Drop off fresh bakery bread at Town Hall", 35),
             (FavorKind::TuneRadio, "Tune the Plaza Radio for Golden Hour", 24),
             (FavorKind::ShareRumor, "Check in on a neighbor along Riverfront Promenade", 30),
@@ -347,7 +480,16 @@ impl FlourishingBoard {
             let h = seed
                 .wrapping_add((day as u64).wrapping_mul(31))
                 .wrapping_add((slot as u64).wrapping_mul(0x517C_C1B7));
-            let (kind, desc, reward) = TEMPLATES[(h as usize) % TEMPLATES.len()];
+            // Keep the seeded mix unless the last slot would leave the
+            // whole board without a request a neighbor can discuss.
+            let start = (h as usize) % TEMPLATES.len();
+            let need_request = slot == 2 && self.favors.iter().all(|f| f.kind.topic().is_none());
+            let (kind, desc, reward) = if need_request && TEMPLATES[start].0.topic().is_none() {
+                TEMPLATES.iter().copied().cycle().skip((h >> 16) as usize % TEMPLATES.len())
+                    .take(TEMPLATES.len()).find(|(kind, ..)| kind.topic().is_some()).unwrap_or(TEMPLATES[start])
+            } else {
+                TEMPLATES[start]
+            };
             let (req_id, req_name) = if citizens.is_empty() {
                 (2 + slot as u64, format!("Neighbor #{}", slot + 1))
             } else {
@@ -366,21 +508,72 @@ impl FlourishingBoard {
         }
     }
 
+    /// Only the two participants and this posting share an answer. Silence
+    /// leaves the request unanswered, even when someone else does the work.
+    pub fn favor_answer(&self, requester: u64, helper: u64, id: u64) -> Option<CozyVerb> {
+        self.memories.get(&requester)?.iter().rev().find_map(|m| {
+            (m.with_actor == helper && matches!(m.verb,
+                CozyVerb::AskedFavor(n) | CozyVerb::DeclinedFavor(n) if n == id))
+                .then_some(m.verb)
+        })
+    }
+
+    pub fn discuss_favor(&mut self, requester: u64, helper: u64, id: u64, decline: bool, tick: u64) -> bool {
+        if requester == helper { return false; }
+        let Some(favor) = self.favors.iter().find(|f| f.id == id && f.requester_id == requester
+            && f.completed_by.is_none()) else { return false };
+        let Some(topic) = favor.kind.topic() else { return false };
+        let (verb, note) = match (self.favor_answer(requester, helper, id), decline) {
+            (None, false) => (CozyVerb::AskedFavor(id), format!("talked about {topic}")),
+            (Some(CozyVerb::AskedFavor(_)), true) =>
+                (CozyVerb::DeclinedFavor(id), format!("agreed to leave {topic} to someone else")),
+            _ => return false,
+        };
+        self.record_memory(requester, helper, verb, &note, tick);
+        self.record_memory(helper, requester, verb, &note, tick);
+        true
+    }
+
     /// Complete the first matching open favor for `helper_id` (player or NPC).
     pub fn complete_favor(&mut self, favor_id: u64, helper_id: u64, tick: u64) -> Option<(i64, String)> {
-        let pos = self.favors.iter().position(|f| f.id == favor_id && f.completed_by.is_none())?;
+        let pos = self.favors.iter().position(|f| f.id == favor_id
+            && f.requester_id != helper_id && f.completed_by.is_none())?;
         self.favors[pos].completed_by = Some(helper_id);
         let reward = self.favors[pos].reward_cash;
         let req_id = self.favors[pos].requester_id;
         let title = self.favors[pos].title.clone();
+        self.record_favor(req_id, helper_id, self.favors[pos].kind, tick);
+        Some((reward, title))
+    }
+
+    /// Called only for a newly settled delivery. A request from an older
+    /// board still belongs to its original neighbor, never today's poster.
+    pub fn delivered_favor(&mut self, favor_id: u64, requester_id: u64, helper_id: u64, tick: u64) {
+        if requester_id == helper_id { return; }
+        if self.favors.iter().any(|f| f.id == favor_id && f.requester_id == requester_id) {
+            let _ = self.complete_favor(favor_id, helper_id, tick);
+        } else {
+            self.record_favor(requester_id, helper_id, FavorKind::DeliverParcel, tick);
+        }
+    }
+
+    fn record_favor(&mut self, req_id: u64, helper_id: u64, kind: FavorKind, tick: u64) {
         let d = self.drives_mut(helper_id);
         d.purpose += 0.22;
         d.community += 0.18;
         d.pleasure += 0.10;
         d.clamp();
-        self.record_memory(req_id, helper_id, CozyVerb::Gift, "helped with a Plaza Noticeboard favor", tick);
-        self.record_memory(helper_id, req_id, CozyVerb::Gift, "completed a Plaza Noticeboard favor", tick);
-        Some((reward, title))
+        let note = format!("sorted out {}", kind.topic().unwrap_or("a Plaza Noticeboard favor"));
+        self.record_memory(req_id, helper_id, CozyVerb::ReceivedHelp, &note, tick);
+        self.record_memory(helper_id, req_id, CozyVerb::CompletedFavor, &note, tick);
+    }
+
+    pub fn requests_for(&self, helper: u64, kind: FavorKind) -> impl Iterator<Item = &NoticeboardFavor> {
+        self.open_favors(kind).filter(move |f| f.requester_id != helper)
+    }
+
+    pub fn open_favors(&self, kind: FavorKind) -> impl Iterator<Item = &NoticeboardFavor> {
+        self.favors.iter().filter(move |f| f.completed_by.is_none() && f.kind == kind)
     }
 
     pub fn next_open_favor(&self) -> Option<&NoticeboardFavor> {

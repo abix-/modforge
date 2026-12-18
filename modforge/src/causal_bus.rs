@@ -52,15 +52,19 @@ impl CausalBus {
     }
 
     pub fn drain_for_day(&mut self, day: u32) -> Vec<WorldImpulse> {
-        let batch: Vec<WorldImpulse> = self.pending.drain(..).collect();
+        let batch = std::mem::take(&mut self.pending);
+        self.record_applied(day, &batch);
+        batch
+    }
+
+    pub(crate) fn record_applied(&mut self, day: u32, batch: &[WorldImpulse]) {
         // O(1) bounded ring eviction (256 cap, 0 memmove) so saves stay lean.
-        for imp in &batch {
+        for imp in batch {
             if self.history.len() >= 256 {
                 self.history.pop_front();
             }
             self.history.push_back((day, imp.clone()));
         }
-        batch
     }
 }
 

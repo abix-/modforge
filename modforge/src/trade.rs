@@ -18,6 +18,11 @@ use crate::item::{Inventory, ItemStack};
 /// The item that is money.
 pub const CURRENCY: &str = "scrap";
 
+/// A numbered shipment stays with its courier until receipt or loss.
+pub fn tradable(stack: &ItemStack) -> bool {
+    stack.available_for_use()
+}
+
 /// Every item's value, in scrap; an item with none is worth nothing.
 #[derive(Clone, Debug, Default)]
 pub struct Values(pub HashMap<String, u32>);
@@ -41,6 +46,13 @@ pub struct Terms {
     pub buys_at: f32,
 }
 
+impl Terms {
+    /// Both the preview and the exchange use the trader's perspective.
+    pub fn quote(self, gives: u32, gets: u32) -> (f32, f32) {
+        (gives as f32 * self.sells_at, gets as f32 * self.buys_at)
+    }
+}
+
 /// A trader's prices by how they stand toward the other; none when they
 /// will not trade (hostile).
 pub fn terms(relation: Relation) -> Option<Terms> {
@@ -61,12 +73,63 @@ pub fn terms(relation: Relation) -> Option<Terms> {
 /// `gives` (their own): what they get, at what they pay, is worth at least
 /// what they give, at what they ask.
 pub fn accepts(values: &Values, terms: Terms, gives: &[ItemStack], gets: &[ItemStack]) -> bool {
-    !(gives.is_empty() && gets.is_empty())
-        && values.worth(gets) as f32 * terms.buys_at >= values.worth(gives) as f32 * terms.sells_at
+    let (ask, credit) = terms.quote(values.worth(gives), values.worth(gets));
+    // A gift is explicit. Unpriced goods cannot be taken for free or
+    // exchanged for other unpriced goods to earn a trading relationship.
+    if gives.is_empty() { return !gets.is_empty(); }
+    ask > 0.0 && credit >= ask
 }
 
 /// One side's offer: which slot of their inventory, and how many from it.
 pub type Offer = Vec<(usize, u32)>;
+
+/// Price one item from the player's pack against one stack from the trader.
+/// Prefer the requested material, then the smallest unused credit. Selection
+/// never moves goods and never offers the material we are trying to collect.
+pub fn suggest(
+    values: &Values,
+    terms: Terms,
+    mine: &Inventory,
+    theirs: &Inventory,
+    wanted: Option<&str>,
+) -> Option<(Offer, Offer)> {
+    suggest_with_limit(values, terms, mine, theirs, wanted, |_, _| u32::MAX)
+}
+
+pub fn suggest_with_limit(
+    values: &Values, terms: Terms, mine: &Inventory, theirs: &Inventory, wanted: Option<&str>,
+    limit: impl Fn(&str, &str) -> u32,
+) -> Option<(Offer, Offer)> {
+    let mut best = None;
+    for (i, own) in mine.slots.iter().enumerate() {
+        let Some(own) = own else { continue };
+        if !tradable(own) || Some(own.item.as_str()) == wanted
+            || (own.note.is_some() && crate::universe::work::Serving::read(own).is_none()) {
+            continue;
+        }
+        let value = values.of(&own.item);
+        if value == 0 { continue; }
+        for (j, other) in theirs.slots.iter().enumerate() {
+            let Some(other) = other else { continue };
+            let price = values.of(&other.item);
+            if own.item == other.item || price == 0 || !tradable(other) { continue; }
+            let mut low = 0;
+            let mut high = other.count.min(u32::MAX / price).min(limit(&own.item, &other.item));
+            while low < high {
+                let mid = low + (high - low).div_ceil(2);
+                let (ask, credit) = terms.quote(price * mid, value);
+                if ask <= credit { low = mid; } else { high = mid - 1; }
+            }
+            if low == 0 { continue; }
+            let (ask, credit) = terms.quote(price * low, value);
+            let score = (wanted != Some(other.item.as_str()), credit - ask, value, i, j, low);
+            if best.is_none_or(|previous| score < previous) {
+                best = Some(score);
+            }
+        }
+    }
+    best.map(|(_, _, _, i, j, count)| (vec![(i, 1)], vec![(j, count)]))
+}
 
 /// What someone pays for `wanted` from `purse`: scrap first, then the
 /// things they can spare (`spare` says which), one at a time, until a
@@ -78,17 +141,26 @@ pub fn pay_for(
     purse: &Inventory,
     spare: impl Fn(&str) -> bool,
 ) -> Option<Offer> {
+    pay_with_limit(values, terms, wanted, purse, spare, |_, qty| qty)
+}
+
+/// Apply the same quantity limit to currency and other goods. A caller
+/// may share a single allowance across several slots and substitutes.
+pub fn pay_with_limit(
+    values: &Values, terms: Terms, wanted: &[ItemStack], purse: &Inventory,
+    spare: impl Fn(&str) -> bool, mut limit: impl FnMut(&str, u32) -> u32,
+) -> Option<Offer> {
     let mut slots: Vec<usize> = (0..purse.slots.len())
         .filter(|&i| {
             purse.slots[i]
                 .as_ref()
-                .is_some_and(|s| s.item == CURRENCY || spare(&s.item))
+                .is_some_and(|s| tradable(s) && (s.item == CURRENCY || spare(&s.item)))
         })
         .collect();
     slots.sort_by_key(|&i| purse.slots[i].as_ref().is_some_and(|s| s.item != CURRENCY));
     let mut offer: Offer = Vec::new();
     for slot in slots {
-        let have = purse.slots[slot].as_ref().map_or(0, |s| s.count);
+        let have = purse.slots[slot].as_ref().map_or(0, |s| s.count.min(limit(&s.item, s.count)));
         for _ in 0..have {
             match offer.iter_mut().find(|(s, _)| *s == slot) {
                 Some((_, n)) => *n += 1,
@@ -107,12 +179,13 @@ pub fn pay_for(
 pub fn offered(inventory: &Inventory, offer: &Offer) -> Option<Vec<ItemStack>> {
     offer
         .iter()
-        .map(|&(slot, count)| {
+        .enumerate()
+        .map(|(index, &(slot, count))| {
+            if offer[..index].iter().any(|&(other, _)| other == slot) {
+                return None;
+            }
             let stack = inventory.slots.get(slot)?.as_ref()?;
-            (count > 0 && count <= stack.count).then(|| ItemStack {
-                count,
-                ..stack.clone()
-            })
+            (tradable(stack) && count > 0 && count <= stack.count).then(|| stack.clone().split_off_front(count))
         })
         .collect()
 }
@@ -142,13 +215,13 @@ pub fn exchange(
     let from_b = take(&mut b2, b_offers);
     for stack in from_a {
         let size = max_stack(&stack.item);
-        if b2.add(stack, size).is_some() {
+        if b2.add(stack.acquired_by(crate::world_lifecycle::ResolutionPath::Trade), size).is_some() {
             return Err("no room for it".to_string());
         }
     }
     for stack in from_b {
         let size = max_stack(&stack.item);
-        if a2.add(stack, size).is_some() {
+        if a2.add(stack.acquired_by(crate::world_lifecycle::ResolutionPath::Trade), size).is_some() {
             return Err("no room for it".to_string());
         }
     }
@@ -172,6 +245,8 @@ mod tests {
             affixes: Vec::new(),
             made_day: 0.0,
             sockets: Default::default(),
+            lots: Default::default(),
+            assembled: None,
         }
     }
 
@@ -273,6 +348,24 @@ mod tests {
             Some(vec![(1, 13)]),
             "a friend: 13 scrap (11.7 for 11)"
         );
+    }
+
+    #[test]
+    fn a_preview_prices_real_stacks_and_preserves_the_part_being_collected() {
+        let mut mine = Inventory::new(3);
+        let mut theirs = Inventory::new(2);
+        mine.add(stack("scrap", 1), 100);
+        mine.add(stack("canned food", 2), 10);
+        theirs.add(stack("scrap", 12), 100);
+        let terms = terms(Relation::Neutral).unwrap();
+        let (give, get) = suggest(&values(), terms, &mine, &theirs, Some("scrap")).unwrap();
+        assert_eq!(give, vec![(1, 1)]);
+        assert_eq!(get, vec![(0, 4)]);
+        assert_eq!(mine.count_of("canned food"), 2);
+        assert!(accepts(&values(), terms, &offered(&theirs, &get).unwrap(), &offered(&mine, &give).unwrap()));
+        assert!(exchange(&mut mine, &mut theirs, &vec![(1, 2), (1, 1)], &get, |_| 100).is_err());
+        assert_eq!(theirs.count_of("scrap"), 12);
+        assert_eq!(mine.count_of("canned food"), 2);
     }
 
     #[test]

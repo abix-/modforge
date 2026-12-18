@@ -85,6 +85,10 @@ pub enum Action {
     /// Say something to one person in reach (topside: talking, operator
     /// 2026-09-27). `to` is their ActorId.
     Talk { to: u64, said: Said },
+    /// Add one item to either side of a trade without committing the stack.
+    OfferOne { slot: crate::hud::SlotRef },
+    /// Preview a small barter on an empty table, or clear the current offer.
+    SuggestTrade,
 }
 
 /// What is said in a `Talk` (crate::talk decides what comes of it).
@@ -270,6 +274,12 @@ pub struct Stamped {
     pub action: Action,
 }
 
+impl Stamped {
+    pub fn move_person(&mut self, from: u64, dest: u64) {
+        if let Action::Talk { to, .. } = &mut self.action && *to == from { *to = dest; }
+    }
+}
+
 /// An actor's pending actions. The producer (keyboard or AI) pushes;
 /// the systems drain what applies to the current tick.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -280,6 +290,15 @@ pub struct ActionQueue {
 impl ActionQueue {
     pub fn push(&mut self, tick: u64, action: Action) {
         self.pending.push(Stamped { tick, action });
+    }
+
+    pub fn move_person(&mut self, from: u64, to: u64) {
+        for action in &mut self.pending { action.move_person(from, to); }
+    }
+
+    /// Cancel selected actions without changing the order or timing of the rest.
+    pub fn retain(&mut self, keep: impl FnMut(&Stamped) -> bool) {
+        self.pending.retain(keep);
     }
 
     /// Everything stamped at or before `tick`, in order, removed.

@@ -10,6 +10,7 @@ use unityforge::ModDef;
 
 mod backpack;
 mod settings;
+mod slot_remap;
 
 // 17188: 17172 to 17187 are held by the other Unity crates, poe2-mod,
 // contrabandpolice-mod (17186), and pureskill-mod (17187).

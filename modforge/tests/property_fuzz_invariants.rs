@@ -489,6 +489,8 @@ proptest! {
             affixes: Vec::new(),
             made_day: 0.0,
             sockets: Default::default(),
+            lots: Default::default(),
+            assembled: None,
         };
 
         let plain_def = make_def("scrap", None, 0);

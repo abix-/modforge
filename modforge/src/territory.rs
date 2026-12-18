@@ -65,14 +65,19 @@ impl TerritoryBoard {
         }
     }
 
-    /// Collect daily district tax revenue per controlling faction.
+    pub(crate) fn tax_bills(&self, tax_rate: f32) -> impl Iterator<Item = (&str, &str, u32)> {
+        self.districts.values().filter(|d| d.unrest < 0.85).map(move |d| {
+            let amount = (d.prosperity * 200.0 * tax_rate.clamp(0.0, 0.5)).round() as u32;
+            (d.society.as_str(), d.owner_faction.as_str(), amount)
+        })
+    }
+
+    /// Nominal assessments only. The daily ledger settles each payer separately.
     pub fn collect_district_taxes(&self, tax_rate: f32) -> BTreeMap<String, u32> {
         let mut out = BTreeMap::new();
-        for d in self.districts.values() {
-            if d.unrest < 0.85 {
-                let rev = (d.prosperity * 200.0 * tax_rate.clamp(0.0, 0.5)).round() as u32;
-                *out.entry(d.owner_faction.clone()).or_default() += rev;
-            }
+        for (_, owner, amount) in self.tax_bills(tax_rate) {
+            let total = out.entry(owner.to_owned()).or_insert(0u32);
+            *total = total.saturating_add(amount);
         }
         out
     }

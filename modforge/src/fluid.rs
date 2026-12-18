@@ -42,14 +42,15 @@ pub fn room(stack: &ItemStack, items: &ItemRegistry) -> f32 {
 /// holds (`from`: a store's water for a source drawn from it, or
 /// `f32::INFINITY` for one that never runs dry). Answers the litres taken.
 pub fn fill(to: &mut ItemStack, from: &mut f32, items: &ItemRegistry) -> f32 {
-    let room = room(to, items);
+    let room = fillable(to, items);
     transfer(from, &mut to.litres, room, f32::INFINITY)
 }
 
 /// Pours one container into another, as much as the one poured into has
 /// room for. Answers the litres poured.
 pub fn pour(from: &mut ItemStack, to: &mut ItemStack, items: &ItemRegistry) -> f32 {
-    let room = room(to, items);
+    if !drawable(from) { return 0.0; }
+    let room = fillable(to, items);
     transfer(&mut from.litres, &mut to.litres, room, f32::INFINITY)
 }
 
@@ -61,24 +62,86 @@ pub fn drink(from: &mut f32) -> f32 {
     transfer(from, &mut drunk, f32::INFINITY, MOUTHFUL)
 }
 
+/// Preview one slot use without changing the observed water level.
+pub fn drink_points(mut litres: f32) -> f32 {
+    drink(&mut litres) * THIRST_PER_LITRE
+}
+
+pub fn drawable(stack: &ItemStack) -> bool {
+    stack.count == 1 && stack.litres > 0.0
+}
+
+/// Whether a source can deliver water right now, without drawing it.
+/// Stacked bottles count towards supply totals but cannot be drained in place.
+pub fn can_draw(held: &Inventory) -> bool {
+    held.slots.iter().flatten().any(drawable)
+}
+
 /// Takes up to `most` litres out of what an inventory's containers hold
 /// (a store's barrel and bottles: a source drawn from it, a drink from
 /// it). Answers the litres taken.
 pub fn take_from(held: &mut Inventory, most: f32) -> f32 {
+    take_from_where(held, most, |_| true)
+}
+
+/// Personal recipes may spend only unreserved water in registered containers.
+pub fn take_personal_water(held: &mut Inventory, items: &ItemRegistry, most: f32) -> f32 {
+    take_from_where(held, most, |stack| {
+        stack.available_for_use() && stack.litres.is_finite()
+            && items.def(&stack.item).and_then(|def| def.holds_litres)
+                .is_some_and(|capacity| stack.litres <= capacity)
+    })
+}
+
+fn take_from_where(held: &mut Inventory, most: f32, eligible: impl Fn(&ItemStack) -> bool) -> f32 {
     let mut taken = 0.0;
-    for stack in held.slots.iter_mut().flatten().filter(|s| s.count == 1) {
+    for stack in held.slots.iter_mut().flatten().filter(|s| drawable(s) && eligible(s)) {
+        if taken >= most { break; }
         let left = most - taken;
         transfer(&mut stack.litres, &mut taken, f32::INFINITY, left);
     }
     taken
 }
 
+/// Only single containers can change their contents in place. Total
+/// stock and capacity still include bottles that must first be split.
+pub fn pourable_litres(held: &Inventory) -> f32 {
+    held.slots.iter().flatten().filter(|s| drawable(s)).map(|s| s.litres).sum()
+}
+
+pub fn fillable_room(held: &Inventory, items: &ItemRegistry) -> f32 {
+    held.slots.iter().flatten().map(|s| fillable(s, items)).sum()
+}
+
+pub fn fillable(stack: &ItemStack, items: &ItemRegistry) -> f32 {
+    if stack.count == 1 { room(stack, items) } else { 0.0 }
+}
+
+/// The same serving the next draw can supply, without changing the
+/// inventory. Stop reading once enough containers cover one drink.
+pub fn serving_available(tank: &Inventory) -> f32 {
+    let mut litres = 0.0;
+    for stack in tank.slots.iter().flatten().filter(|s| drawable(s)) {
+        litres += stack.litres;
+        if litres >= MOUTHFUL { return 1.0; }
+    }
+    litres / MOUTHFUL
+}
+
+/// Fraction of one fixture use supplied by the tank, including a
+/// partial last drink. The caller applies the fixture's usual effects.
+pub fn draw_serving(tank: &mut Inventory) -> f32 {
+    (take_from(tank, MOUTHFUL) / MOUTHFUL).clamp(0.0, 1.0)
+}
+
 /// Pours `from` into an inventory's containers with room (a store's
 /// barrel). Answers the litres poured.
 pub fn pour_into(held: &mut Inventory, from: &mut f32, items: &ItemRegistry) -> f32 {
     let mut poured = 0.0;
-    for stack in held.slots.iter_mut().flatten().filter(|s| s.count == 1) {
-        let room = room(stack, items);
+    for stack in held.slots.iter_mut().flatten() {
+        if *from <= 0.0 { break; }
+        let room = fillable(stack, items);
+        if room <= 0.0 { continue; }
         poured += transfer(from, &mut stack.litres, room, f32::INFINITY);
     }
     poured
@@ -143,6 +206,8 @@ mod tests {
             affixes: Vec::new(),
             made_day: 0.0,
             sockets: Default::default(),
+            lots: Default::default(),
+            assembled: None,
         }
     }
 
@@ -184,6 +249,21 @@ mod tests {
         let mut another = stack("5 L water bottle", 5.0);
         assert_eq!(pour(&mut another, &mut full, &items), 2.0, "room for 2 L");
         assert_eq!((another.litres, full.litres), (3.0, 200.0));
+    }
+
+    #[test]
+    fn an_offer_requires_water_that_can_actually_be_drawn() {
+        let mut held = Inventory::new(2);
+        let mut bottles = stack("5 L water bottle", 2.0);
+        bottles.count = 2;
+        held.slots[0] = Some(bottles);
+        assert_eq!(litres_in(&held), 4.0);
+        assert!(!can_draw(&held));
+        assert_eq!(take_from(&mut held, MOUTHFUL), 0.0);
+        held.slots[1] = Some(stack("water barrel", 0.1));
+        assert!(can_draw(&held));
+        assert_eq!(take_from(&mut held, MOUTHFUL), 0.1);
+        assert!(!can_draw(&held));
     }
 
     /// A drink is a mouthful, or what is left; litres are counted across

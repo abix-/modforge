@@ -525,26 +525,24 @@ impl UniformGrid {
     /// Append all IDs within Euclidean `radius` of `center` into `out` (clears `out` first).
     pub fn query_radius(&self, center: [f32; 2], radius: f32, out: &mut Vec<u32>) {
         out.clear();
+        out.extend(self.within_radius(center, radius));
+    }
+
+    /// Keep previews read-only and let occupancy queries stop at the first hit.
+    pub fn within_radius(&self, center: [f32; 2], radius: f32) -> impl Iterator<Item = u32> + '_ {
         let r2 = radius * radius;
         let min_cx = self.coord_x(center[0] - radius);
         let max_cx = self.coord_x(center[0] + radius);
         let min_cz = self.coord_z(center[1] - radius);
         let max_cz = self.coord_z(center[1] + radius);
-        if self.cells.is_empty() {
-            return;
-        }
-        for cz in min_cz..=max_cz {
+        (min_cz..=max_cz).flat_map(move |cz| {
             let row_off = cz * self.cols;
-            for cell in &self.cells[row_off + min_cx..=row_off + max_cx] {
-                for &(id, px, pz) in cell {
-                    let dx = px - center[0];
-                    let dz = pz - center[1];
-                    if dx * dx + dz * dz <= r2 {
-                        out.push(id);
-                    }
-                }
-            }
-        }
+            self.cells[row_off + min_cx..=row_off + max_cx].iter().flatten()
+        }).filter_map(move |&(id, px, pz)| {
+            let dx = px - center[0];
+            let dz = pz - center[1];
+            (dx * dx + dz * dz <= r2).then_some(id)
+        })
     }
 
     /// Find up to `k` nearest `(id, dist_sq)` pairs sorted ascending by distance squared.
@@ -1068,9 +1066,10 @@ impl BackgroundSaver {
                     }
                 }
                 let mut completed = 0usize;
+                let mut failure = None;
                 while let Ok(job) = rx.recv() {
                     if worker_health.is_stopped() {
-                        break;
+                        return Err("background save stopped with work pending".into());
                     }
                     let step_res = worker_health.run_supervised(|| {
                         if let Some(parent) = job.path.parent() {
@@ -1093,7 +1092,7 @@ impl BackgroundSaver {
                             if job.precompressed {
                                 f.write_all(&job.raw_bincode)
                                     .map_err(|e| format!("bg write precompressed {} failed: {e}", tmp.display()))?;
-                                let _ = f.sync_all();
+                                f.sync_all().map_err(|e| format!("bg sync {} failed: {e}", tmp.display()))?;
                             } else {
                                 let mut enc = zstd::stream::write::Encoder::new(f, job.zstd_level)
                                     .map_err(|e| format!("bg zstd encoder init failed: {e}"))?;
@@ -1102,18 +1101,22 @@ impl BackgroundSaver {
                                 let f = enc
                                     .finish()
                                     .map_err(|e| format!("bg zstd stream finish failed: {e}"))?;
-                                let _ = f.sync_all();
+                                f.sync_all().map_err(|e| format!("bg sync {} failed: {e}", tmp.display()))?;
                             }
                         }
                         fs::rename(&tmp, &job.path)
                             .map_err(|e| format!("bg rename {} failed: {e}", job.path.display()))?;
                         Ok(())
                     });
-                    if step_res.is_ok() {
-                        completed += 1;
+                    match step_res {
+                        Ok(()) => completed += 1,
+                        Err(e) => {
+                            // Finish independent jobs, but never acknowledge a partial batch.
+                            failure.get_or_insert_with(|| format!("{}: {e}", job.path.display()));
+                        }
                     }
                 }
-                Ok(completed)
+                failure.map_or(Ok(completed), Err)
             })
             .expect("spawn modforge-bg-saver thread");
         Self {
@@ -1963,6 +1966,24 @@ mod tests {
         let mut out = Vec::with_capacity(16);
         g.descendants_within_hops(first, 4, &mut out);
         assert_eq!(out.len(), 5);
+    }
+
+    #[test]
+    fn failed_save_is_reported_even_when_the_next_write_succeeds() {
+        let dir = std::env::temp_dir().join(format!("modforge_save_error_{}", std::process::id()));
+        std::fs::create_dir(&dir).unwrap();
+        let blocker = dir.join("file");
+        std::fs::write(&blocker, b"keep").unwrap();
+        let worker = BackgroundSaver::spawn();
+        worker.submit(blocker.join("bad.save"), vec![1], 1).unwrap();
+        let good = dir.join("good.save");
+        worker.submit(good.clone(), vec![2], 1).unwrap();
+        assert!(worker.flush_and_join().unwrap_err().contains("bad.save"));
+        assert!(good.is_file());
+        assert_eq!(std::fs::read(&blocker).unwrap(), b"keep");
+        std::fs::remove_file(good).unwrap();
+        std::fs::remove_file(blocker).unwrap();
+        std::fs::remove_dir(dir).unwrap();
     }
 
     #[test]

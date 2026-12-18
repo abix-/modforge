@@ -45,6 +45,31 @@ impl Fire {
     }
 }
 
+/// A hose can only start on an in-range fire. Group spreading neighbors
+/// before checking range so a partial spray cannot settle the entire call.
+pub fn incident(engine: Vec2, reach: f32, spread: f32, fires: &[Vec2]) -> Vec<usize> {
+    let mut group = put_out(engine, reach, fires);
+    let Some(first) = group.drain(..).min_by(|&a, &b|
+        engine.distance_squared(fires[a]).total_cmp(&engine.distance_squared(fires[b]))) else {
+        return Vec::new();
+    };
+    group.push(first);
+    let mut seen = vec![false; fires.len()];
+    seen[first] = true;
+    let mut cursor = 0;
+    while cursor < group.len() {
+        let origin = fires[group[cursor]];
+        for (i, &place) in fires.iter().enumerate() {
+            if !seen[i] && origin.distance_squared(place) <= spread * spread {
+                group.push(i);
+                seen[i] = true;
+            }
+        }
+        cursor += 1;
+    }
+    group
+}
+
 /// Whether a smoke detector at `at` sounds: a fire burns within its
 /// reach.
 pub fn sounds(def: &FireDef, at: Vec2, fires: impl IntoIterator<Item = Vec2>) -> bool {

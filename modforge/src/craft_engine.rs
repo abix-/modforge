@@ -1428,13 +1428,12 @@ impl CraftEngine {
         let Some(bp) = self.blueprints.get_mut(blueprint_id) else {
             return false;
         };
-        if bp.patent_filed {
+        if bp.patent_filed || !patents.register_patent(&bp.name, owner_org, royalty_per_day, false) {
             return false;
         }
         bp.patent_filed = true;
         bp.patented_by = Some(owner_org.to_string());
         bp.royalty_rate = ((royalty_per_day as f32) / 200.0).clamp(0.05, 0.5);
-        patents.register_patent(&bp.name, owner_org, royalty_per_day, false);
         true
     }
 

@@ -33,6 +33,29 @@ pub struct FarmSupply {
     pub river_fish: u32,
 }
 
+impl FarmSupply {
+    /// Whole orders supported by current ingredients, before funding or labor.
+    pub fn batches(&self, order: &Self) -> u32 {
+        [(self.milk, order.milk), (self.eggs, order.eggs), (self.wool, order.wool),
+            (self.river_fish, order.river_fish)].into_iter()
+            .filter_map(|(held, required)| held.checked_div(required)).min().unwrap_or(0)
+    }
+
+    pub fn can_supply(&self, order: &Self) -> bool {
+        self.milk >= order.milk && self.eggs >= order.eggs
+            && self.wool >= order.wool && self.river_fish >= order.river_fish
+    }
+
+    pub fn withdraw(&mut self, order: &Self) -> bool {
+        if !self.can_supply(order) { return false; }
+        self.milk -= order.milk;
+        self.eggs -= order.eggs;
+        self.wool -= order.wool;
+        self.river_fish -= order.river_fish;
+        true
+    }
+}
+
 impl Default for FarmSupply {
     fn default() -> Self {
         Self {
@@ -165,31 +188,35 @@ impl EcosystemWorld {
 
     /// Produce daily milk, eggs, wool, and river fish from living farm livestock and river schools (`Utopia Sim 2`).
     pub fn produce_farm_day(&mut self) {
-        let dom_grazers: u32 = self
-            .populations
-            .values()
-            .filter(|p| p.niche == EcoNiche::Grazer)
-            .map(|p| p.domesticated)
-            .sum();
-        let livestock_units = dom_grazers.max(4);
-        self.farm_supply.milk = (self.farm_supply.milk + livestock_units * 2).min(120);
-        self.farm_supply.eggs = (self.farm_supply.eggs + livestock_units * 3).min(180);
-        self.farm_supply.wool = (self.farm_supply.wool + livestock_units).min(80);
-        let fish_pop = self
-            .populations
-            .get("River Fish")
-            .map_or(12, |p| p.count.min(40));
-        self.farm_supply.river_fish = (self.farm_supply.river_fish + (fish_pop / 4).max(1)).min(100);
+        let count = |name: &str| self.populations.get(name).map_or(0, |p| p.domesticated);
+        self.add_farm_yield(count("Dairy Cattle"), count("Laying Hen"), count("Sheep"));
+        self.add_river_yield();
+    }
+
+    /// Counts of productive animals, shared by aggregate and individual settlements.
+    pub fn add_farm_yield(&mut self, cows: u32, hens: u32, sheep: u32) -> (u32, u32) {
+        let stock = &mut self.farm_supply;
+        let milk = cows.saturating_mul(2);
+        let eggs = hens;
+        let before = (stock.milk, stock.eggs);
+        stock.milk += milk.min(120u32.saturating_sub(stock.milk));
+        stock.eggs += eggs.min(180u32.saturating_sub(stock.eggs));
+        stock.wool += sheep.min(80u32.saturating_sub(stock.wool));
+        (stock.milk - before.0, stock.eggs - before.1)
+    }
+
+    pub fn river_yield(&self) -> u32 {
+        self.populations.get("River Fish").map_or(0, |p| p.count.min(40) / 4)
+            .min(100u32.saturating_sub(self.farm_supply.river_fish))
+    }
+
+    fn add_river_yield(&mut self) {
+        self.farm_supply.river_fish += self.river_yield();
     }
 
     /// Consume real farm milk & eggs when Bakery / Cafe / Market bakes pastries or serves lattes.
     pub fn consume_bakery_ingredients(&mut self, milk: u32, eggs: u32) -> bool {
-        if self.farm_supply.milk < milk || self.farm_supply.eggs < eggs {
-            return false;
-        }
-        self.farm_supply.milk -= milk;
-        self.farm_supply.eggs -= eggs;
-        true
+        self.farm_supply.withdraw(&FarmSupply { milk, eggs, wool: 0, river_fish: 0 })
     }
 
     /// Register or pet a town companion dog/cat, boosting affection and restoring rest.
@@ -257,7 +284,13 @@ mod tests {
 
         let milk_before = eco.farm_supply.milk;
         eco.produce_farm_day();
-        assert!(eco.farm_supply.milk > milk_before);
+        assert_eq!(eco.farm_supply.milk, milk_before);
+        eco.populations.insert("Dairy Cattle".into(), EcoPopulation {
+            species: "Dairy Cattle".into(), niche: EcoNiche::Grazer,
+            count: 0, domesticated: 1, carrying_capacity: 8, hunger_pressure: 0.0,
+        });
+        eco.produce_farm_day();
+        assert_eq!(eco.farm_supply.milk, milk_before + 2);
         assert!(eco.consume_bakery_ingredients(2, 2));
 
         eco.companions.push(CompanionBond {

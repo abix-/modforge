@@ -247,11 +247,13 @@ impl DamageRegistry {
 pub struct Health {
     pub current: f32,
     pub max: f32,
+    #[serde(default)]
+    pub body: crate::universe::movement::Body,
 }
 
 impl Health {
     pub fn new(max: f32) -> Self {
-        Self { current: max, max }
+        Self { current: max, max, body: Default::default() }
     }
 
     pub fn is_dead(&self) -> bool {
@@ -922,6 +924,8 @@ mod tests {
             affixes: Vec::new(),
             made_day: 0.0,
             sockets: Default::default(),
+            lots: Default::default(),
+            assembled: None,
         };
         let armors = [
             ("shirt", 2.0, BodyArea::Chest),

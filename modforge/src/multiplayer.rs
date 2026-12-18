@@ -255,6 +255,20 @@ impl MultiplayerServer {
 
     /// Returns true if `actor_id` is currently controlled by a connected human player
     /// (so local AI skips thinking for them).
+    /// Change the controlled body without creating a new session or
+    /// displacing another person. Update both directions together.
+    pub fn control(&mut self, client: u64, next: ActorId) -> bool {
+        let Some(session) = self.clients.get_mut(&client) else { return false };
+        let ClientRole::Player { actor_id } = &mut session.role else { return false };
+        if self.possessed_actors.get(&actor_id.0) != Some(&client) { return false; }
+        if *actor_id == next { return true; }
+        if self.possessed_actors.contains_key(&next.0) { return false; }
+        self.possessed_actors.remove(&actor_id.0);
+        *actor_id = next;
+        self.possessed_actors.insert(next.0, client);
+        true
+    }
+
     pub fn is_human_controlled(&self, actor_id: ActorId) -> bool {
         self.possessed_actors.contains_key(&actor_id.0)
     }

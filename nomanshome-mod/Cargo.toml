@@ -21,6 +21,7 @@ modforge = { path = "../modforge" }
 unityforge = { path = "../unityforge" }
 serde = { workspace = true }
 serde_json = { workspace = true }
+windows-sys = { workspace = true, features = ["Win32_System_LibraryLoader"] }
 
 # Deploy convention: the MelonLoader shim looks for exactly ONE
 # `*.unityforge.dll` in the game's Mods folder. scripts/restart.ps1

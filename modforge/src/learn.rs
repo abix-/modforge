@@ -40,23 +40,35 @@ pub fn alive_for(
     memory: &Memory,
     items: &ItemRegistry,
 ) -> f32 {
+    alive_for_with_water(needs, rates, health_fraction, (carried, 0.0), store, memory, items)
+}
+
+/// Include the actual contents of bottles in the pack and in known stores.
+/// Moving a drink from a bottle into the body should not earn it twice.
+pub fn alive_for_with_water(
+    needs: &SurvivalStats,
+    rates: SurvivalRates,
+    health_fraction: f32,
+    carried: (&[(String, u32)], f32),
+    store: Option<u64>,
+    memory: &Memory,
+    items: &ItemRegistry,
+) -> f32 {
     if health_fraction <= 0.0 {
         return 0.0;
     }
-    let (mut hunger, mut thirst) = (needs.hunger.min(FULL), needs.thirst.min(FULL));
-    let known = memory.known.iter().flat_map(|k| {
-        let share = if Some(k.key) == store {
-            1.0
-        } else {
-            KNOWN_ELSEWHERE
-        };
-        k.held.iter().flatten().map(move |held| (held, share))
-    });
-    for ((item, count), share) in carried.iter().map(|c| (c, 1.0)).chain(known) {
-        if let Some(food) = items.def(item).and_then(|d| d.food) {
-            hunger += food.hunger * *count as f32 * share;
-            thirst += food.thirst * *count as f32 * share;
-        }
+    let points = |held: &[(String, u32)], litres| {
+        crate::memory::supply_points(held.iter().map(|(k, n)| (k.as_str(), *n)), litres, items)
+    };
+    let (food, water) = points(carried.0, carried.1);
+    let mut hunger = needs.hunger.min(FULL) + food;
+    let mut thirst = needs.thirst.min(FULL) + water;
+    for known in &memory.known {
+        let Some(held) = known.held.as_deref() else { continue };
+        let share = if Some(known.key) == store { 1.0 } else { KNOWN_ELSEWHERE };
+        let (food, water) = points(held, known.litres);
+        hunger += food * share;
+        thirst += water * share;
     }
     let last = |points: f32, per_sec: f32| {
         if per_sec > 0.0 {

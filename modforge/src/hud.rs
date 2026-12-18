@@ -57,6 +57,11 @@ pub fn key_for(lock: u32) -> String {
     format!("key {lock}")
 }
 
+/// Planning and using a lock both look for its key in the same inventory.
+pub fn has_key(inventory: &Inventory, lock: u32) -> bool {
+    inventory.count_of(&key_for(lock)) > 0
+}
+
 /// What a lock is once its key has opened it: a closed door, or a box.
 pub fn unlocked(door: bool) -> InteractKind {
     if door { InteractKind::Door { open: false } } else { InteractKind::Container }
@@ -171,7 +176,7 @@ pub fn interact(
         InteractKind::Hidden { .. } => InteractResult::Nothing,
         InteractKind::HiddenSwitch { lock } => InteractResult::OpenHidden(lock),
         InteractKind::Locked { lock, door } => {
-            if player_inv.count_of(&key_for(lock)) > 0 {
+            if has_key(player_inv, lock) {
                 InteractResult::Unlock(unlocked(door))
             } else {
                 InteractResult::NeedsKey(lock)
@@ -179,9 +184,10 @@ pub fn interact(
         }
         InteractKind::Pickup => {
             if let Some(stack) = pickup_stack {
-                if player_inv.add(stack, max_stack).is_some() {
+                if player_inv.room_for(&stack, max_stack) < stack.count {
                     InteractResult::InventoryFull
                 } else {
+                    let _ = player_inv.add(stack, max_stack);
                     InteractResult::PickedUp
                 }
             } else {
@@ -237,30 +243,69 @@ pub struct Trading {
     pub name: String,
     pub mine: crate::trade::Offer,
     pub theirs: crate::trade::Offer,
+    #[serde(skip)]
+    pub terms: Option<crate::trade::Terms>,
+    #[serde(skip)]
+    pub trade_reason: Option<crate::universe::trade::TradeReason>,
+    #[serde(skip)]
+    pub shelter: crate::universe::trade::TradeShelter,
     pub refused: bool,
     pub no_room: bool,
+    /// What changed hands in the last confirmed deal, from the player's side.
+    #[serde(default)]
+    pub receipt: Option<(String, String)>,
+    #[serde(skip)]
+    pub no_match: bool,
+    /// Slots can be reused while a table is open. A quote is valid only
+    /// for the exact goods the two people offered, including their condition.
+    #[serde(skip)]
+    pub quoted: Option<(Vec<crate::item::ItemStack>, Vec<crate::item::ItemStack>)>,
 }
 
 impl Trading {
+    pub fn quote_goods(&mut self, mine: &crate::item::Inventory, theirs: &crate::item::Inventory) {
+        self.quoted = crate::trade::offered(mine, &self.mine).zip(crate::trade::offered(theirs, &self.theirs));
+    }
+
+    pub fn matches_quote(&self, give: &[crate::item::ItemStack], get: &[crate::item::ItemStack]) -> bool {
+        self.quoted.as_ref().is_some_and(|(a, b)| a.as_slice() == give && b.as_slice() == get)
+    }
+
     /// A click on a slot while trading (`Action::OfferSlot`): the whole
     /// stack (`count`) onto the table, or off it if it is on it. The
     /// player's own inventory is their side; `Holder::Theirs` is the
     /// other's.
     pub fn toggle(&mut self, slot: SlotRef, count: u32) {
+        self.change_offer(slot, count, false);
+    }
+
+    /// A partial offer never takes more than the slot currently holds.
+    /// Left-click still withdraws any offer, including a partial one.
+    pub fn offer_one(&mut self, slot: SlotRef, count: u32) {
+        self.change_offer(slot, count, true);
+    }
+
+    fn change_offer(&mut self, slot: SlotRef, count: u32, single: bool) {
         let side = match slot.holder {
             Holder::Inventory => &mut self.mine,
             Holder::Theirs => &mut self.theirs,
             _ => return,
         };
         match side.iter().position(|&(s, _)| s == slot.index) {
+            Some(i) if single && count > 0 => {
+                side[i].1 = side[i].1.saturating_add(1).min(count);
+            }
             Some(i) => {
                 side.remove(i);
             }
-            None if count > 0 => side.push((slot.index, count)),
+            None if count > 0 => side.push((slot.index, if single { 1 } else { count })),
             None => {}
         }
         self.refused = false;
         self.no_room = false;
+        self.receipt = None;
+        self.no_match = false;
+        self.quoted = None;
     }
 }
 
@@ -548,6 +593,7 @@ pub fn set_split(state: &mut HudState, holders: &Holders<'_>, amount: u32) {
 /// `n` of the stack in `from` onto `to`: into an empty slot, or onto the
 /// same item with room for all `n`. Anywhere else nothing moves.
 fn move_some(holders: &mut Holders<'_>, from: SlotRef, to: SlotRef, n: u32, max_stack: u32) {
+    if from == to || n == 0 || n > max_stack { return; }
     let Some(moving) = holders.stack(from).cloned() else {
         return;
     };
@@ -555,12 +601,12 @@ fn move_some(holders: &mut Holders<'_>, from: SlotRef, to: SlotRef, n: u32, max_
         None => holders
             .get(to.holder)
             .is_some_and(|inv| to.index < inv.slots.len()),
-        Some(there) => there.stacks_with(&moving) && there.count + n <= max_stack,
+        Some(there) => there.stacks_with(&moving) && there.count <= max_stack - n,
     };
     if !fits {
         return;
     }
-    let Some(taken) = holders
+    let Some(mut taken) = holders
         .get_mut(from.holder)
         .and_then(|inv| inv.remove(from.index, n))
     else {
@@ -571,7 +617,7 @@ fn move_some(holders: &mut Holders<'_>, from: SlotRef, to: SlotRef, n: u32, max_
         .and_then(|inv| inv.slots.get_mut(to.index))
     {
         match slot {
-            Some(there) => there.count += taken.count,
+            Some(there) => there.merge_from(&mut taken, n),
             None => *slot = Some(taken),
         }
     }
@@ -669,7 +715,7 @@ pub fn socket_drop(
     if let Some(src) = holders.get_mut(from.holder).and_then(|inv| inv.slots.get_mut(from.index))
         && let Some(s) = src.as_mut()
     {
-        s.count -= 1;
+        s.discard(1);
         if s.count == 0 {
             *src = None;
         }
@@ -704,20 +750,14 @@ pub fn transfer_slot(
     let Some((src, dst)) = holders.pair_mut(slot.holder, other) else {
         return;
     };
-    let count = match (half, src.slots.get(slot.index).and_then(|s| s.as_ref())) {
-        (_, None) => return,
-        (true, Some(stack)) => stack.count.div_ceil(2),
-        (false, Some(stack)) => stack.count,
-    };
+    let Some(stack) = src.slots.get(slot.index).and_then(|s| s.as_ref()) else { return };
+    let requested = if half { stack.count.div_ceil(2) } else { stack.count };
+    let count = requested.min(dst.room_for(stack, max_stack));
+    if count == 0 { return; }
     let Some(taken) = src.remove(slot.index, count) else {
         return;
     };
-    if let Some(rest) = dst.add(taken, max_stack) {
-        // Put back what did not fit; the slot may have been emptied.
-        if let Some(left) = src.add(rest.clone(), max_stack) {
-            src.slots[slot.index] = Some(left);
-        }
-    }
+    let _ = dst.add(taken, max_stack);
 }
 
 /// Slots in the hotbar: its own small [`Inventory`] on the actor,
@@ -786,6 +826,9 @@ pub fn use_slot(
     let Some(stack) = inv.slots.get(slot).and_then(|s| s.as_ref()) else {
         return Err(SurvivalError::EmptySlot(slot));
     };
+    if !stack.available_for_use() {
+        return Err(SurvivalError::NotFood(stack.item.clone()));
+    }
     let Some(def) = registry.def(&stack.item) else {
         return Err(SurvivalError::Unregistered(stack.item.clone()));
     };
@@ -807,6 +850,9 @@ pub fn use_slot(
             let Some(held) = inv.slots[slot].as_mut() else {
                 return Err(SurvivalError::EmptySlot(slot));
             };
+            if held.count != 1 {
+                return Err(SurvivalError::StackedContainer(slot));
+            }
             let drunk = crate::fluid::drink(&mut held.litres);
             if drunk <= 0.0 {
                 return Err(SurvivalError::Empty(held.item.clone()));
@@ -889,8 +935,7 @@ pub fn move_stack(inv: &mut Inventory, from: usize, to: usize, max_stack: u32) {
         }
         (Some(s), Some(d)) if s.stacks_with(d) => {
             let moved = s.count.min(max_stack.saturating_sub(d.count));
-            d.count += moved;
-            s.count -= moved;
+            d.merge_from(s, moved);
             if s.count == 0 {
                 *src = None;
             }
@@ -905,6 +950,22 @@ pub fn move_stack(inv: &mut Inventory, from: usize, to: usize, max_stack: u32) {
 mod tests {
     use super::*;
     use crate::item::ItemStack;
+
+    #[test]
+    fn partial_offers_are_bounded_and_can_be_withdrawn_on_either_side() {
+        let mut t = Trading::default();
+        for holder in [Holder::Inventory, Holder::Theirs] {
+            let slot = SlotRef { holder, index: 3 };
+            t.offer_one(slot, 2);
+            let side = |t: &Trading| if holder == Holder::Inventory { t.mine.clone() } else { t.theirs.clone() };
+            assert_eq!(side(&t), [(3, 1)]);
+            t.offer_one(slot, 2);
+            t.offer_one(slot, 2);
+            assert_eq!(side(&t), [(3, 2)]);
+            t.toggle(slot, 2);
+            assert!(side(&t).is_empty());
+        }
+    }
 
     #[test]
     fn a_click_puts_a_stack_on_the_table_and_a_second_takes_it_off() {
@@ -1033,6 +1094,8 @@ mod tests {
             affixes: Vec::new(),
             made_day: 0.0,
             sockets: Default::default(),
+            lots: Default::default(),
+            assembled: None,
         }
     }
 

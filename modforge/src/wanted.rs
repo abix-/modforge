@@ -162,6 +162,51 @@ impl PartialEq for WantedWorld {
 }
 
 impl WantedWorld {
+    pub fn resident_key(id: u64) -> String { format!("actor_{id}") }
+
+    pub fn account_key(id: u64, household: u64) -> String {
+        if id == household { "player".into() } else { Self::resident_key(id) }
+    }
+
+    /// Move the alias, including unfinished reports, in every jurisdiction.
+    /// Callers vacate the destination before promoting the next citizen.
+    pub(crate) fn reassign(&mut self, from: &str, to: &str) {
+        if from == to { return; }
+        let keys: Vec<_> = self.profiles.keys().filter(|(_, id)| id == from).cloned().collect();
+        for key in keys {
+            if let Some(profile) = self.profiles.remove(&key) {
+                self.profiles.insert((key.0, to.to_owned()), profile);
+            }
+        }
+        for report in &mut self.pending_witnesses {
+            if report.suspect == from { to.clone_into(&mut report.suspect); }
+        }
+        for order in &mut self.dispatches {
+            if order.suspect == from { to.clone_into(&mut order.suspect); }
+        }
+        self.hot_profiles.clear();
+    }
+
+    pub fn pending(&self, society: &str, suspect: &str) -> bool {
+        self.pending_witnesses.iter().any(|r| !r.stopped && r.society == society && r.suspect == suspect)
+    }
+
+    pub fn current_case(&self, society: &str, suspect: &str) -> (u8, Option<([f32; 3], u64)>) {
+        let profile = self.profile(society, suspect);
+        let stars = self.pending_witnesses.iter()
+            .filter(|r| !r.stopped && r.society == society && r.suspect == suspect)
+            .fold(profile.stars, |n, report| n.max(report.severity_stars));
+        let seen = profile.last_seen_pos.filter(|_| stars > 0).map(|pos| (pos, profile.last_seen_tick));
+        (stars, seen)
+    }
+
+    /// Only an actual settlement closes all outstanding reports for this case.
+    pub fn resolve(&mut self, society: &str, suspect: &str) {
+        self.pending_witnesses.retain(|r| r.society != society || r.suspect != suspect);
+        self.dispatches.retain(|d| d.society != society || d.suspect != suspect);
+        self.clear_suspect(society, suspect);
+    }
+
     fn alloc(&mut self) -> u64 {
         self.next_id += 1;
         self.next_id
@@ -178,6 +223,7 @@ impl WantedWorld {
     }
 
     fn sync_hot_entry(&mut self, society: &str, suspect: &str, prof: &WantedProfile) {
+        self.sync_hot_if_needed();
         let s_id = self.sym.intern(society);
         let u_id = self.sym.intern(suspect);
         self.hot_profiles.insert((s_id, u_id), prof.clone());

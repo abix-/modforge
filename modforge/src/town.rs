@@ -137,6 +137,54 @@ pub struct Street {
     pub width: f32,
 }
 
+/// A residential driveway strip from a house's garage/front apron to its street.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct DrivewaySpec {
+    pub lot_idx: usize,
+    pub tier: u32,
+    pub center: Vec2,
+    pub front: Vec2,
+    pub width: f32,
+    pub length: f32,
+    pub surface: crate::ground::Ground,
+    pub parking_spot: Vec2,
+}
+
+/// One exterior doorway opening on a built lot (house or commercial place).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ExteriorDoorway {
+    pub lot_idx: usize,
+    pub pos: Vec2,
+    pub outward: Vec2,
+    pub width: f32,
+}
+
+fn driveway_tier_style(tier: u32) -> (crate::ground::Ground, f32) {
+    match tier {
+        0 => (crate::ground::Ground::Dirt, 3.0),
+        1 => (crate::ground::Ground::Road, 3.4),
+        2 => (crate::ground::Ground::Sidewalk, 3.8),
+        _ => (crate::ground::Ground::Plaza, 4.8),
+    }
+}
+
+/// Inputs of the generated town. The terrain seed can change independently
+/// and also selects storefront stock and services.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct TownLayout {
+    pub terrain: u64,
+    pub run: u64,
+    pub bunkers: u32,
+    pub shuffles: u32,
+    pub wipes: u32,
+}
+
+impl TownLayout {
+    pub fn shuffled_from(self, old: Self) -> bool {
+        self.shuffles > old.shuffles && Self { shuffles: old.shuffles, ..self } == old
+    }
+}
+
 /// A town laid out: its streets, the turning circles at its cul-de-sacs'
 /// ends (a middle and a radius), its lots, and every tile its streets lie
 /// on.
@@ -151,9 +199,12 @@ pub struct Town {
     plaza_tiles: BTreeSet<Cell>,
     bike_lanes: Vec<Street>,
     bike_lane_tiles: BTreeSet<Cell>,
+    driveway_tiles: rustc_hash::FxHashMap<Cell, crate::ground::Ground>,
+    walkway_tiles: rustc_hash::FxHashSet<Cell>,
     plaza_portals: Vec<(Vec2, Vec2)>,
     house: HouseDef,
     seed: u64,
+    layout: TownLayout,
     /// The house lots over a bunker, the first the home one.
     over: Vec<usize>,
     residents: (String, (u32, u32)),
@@ -169,7 +220,64 @@ pub struct Town {
     lot: Vec2,
 }
 
+impl Street {
+    fn nearest(&self, p: Vec2) -> Vec2 {
+        let d = self.to - self.from;
+        self.from + d * ((p - self.from).dot(d) / d.length_squared().max(f32::EPSILON)).clamp(0.0, 1.0)
+    }
+}
+
 impl Town {
+    pub fn layout(&self, terrain: u64) -> TownLayout {
+        TownLayout { terrain, ..self.layout }
+    }
+
+    pub const CYCLE_RADIUS: f32 = 16.0;
+
+    /// Follow the painted line when riding along it. Crossing or turning off
+    /// a lane remains under the rider's control, including at intersections.
+    pub fn cycle_velocity(&self, p: Vec2, input: Vec2) -> Vec2 {
+        let forward = input.normalize_or_zero();
+        let mut best = 0.72;
+        let mut result = input;
+        for lane in &self.bike_lanes {
+            let offset = lane.nearest(p) - p;
+            if offset.length_squared() > 1.5 * 1.5 { continue; }
+            let axis = (lane.to - lane.from).normalize_or_zero();
+            let dot = axis.dot(forward);
+            if dot.abs() <= best { continue; }
+            best = dot.abs();
+            let lateral = offset - axis * offset.dot(axis);
+            result = (axis * dot.signum() + lateral * 0.55).normalize_or_zero() * input.length();
+        }
+        result
+    }
+
+    /// A car already inside after a load can leave, but cannot drive deeper.
+    pub fn car_destination(&self, from: Vec2, to: Vec2) -> Vec2 {
+        let d = from - self.plaza_center;
+        let axis = if d.x.abs() > d.y.abs() { Vec2::X * d.x.signum() } else { Vec2::Y * d.y.signum() };
+        let limit = (self.plaza_half + 1.5).min(d.dot(axis));
+        to + axis * (limit - (to - self.plaza_center).dot(axis)).max(0.0)
+    }
+
+    /// Connect a park or public apron to the nearest unobstructed lane.
+    pub fn connect_cycle_stop(&mut self, stop: Vec2) {
+        let mut options: Vec<_> = self.bike_lanes.iter().map(|s| s.nearest(stop)).collect();
+        options.sort_by(|a, b| a.distance_squared(stop).total_cmp(&b.distance_squared(stop)));
+        for from in options {
+            let steps = (from.distance(stop) * 2.0).ceil().max(1.0) as usize;
+            if (0..=steps).any(|i| {
+                let p = from.lerp(stop, i as f32 / steps as f32);
+                self.lots.iter().any(|lot| lot.covers(p) && !lot.covers(stop))
+                    || self.inside_any_building(p, 0.6)
+            }) { continue; }
+            self.bike_lanes.push(Street { part: Part::Residential, from, to: stop, width: 2.0 });
+            self.bike_lane_tiles = self.lay_bike_lanes();
+            break;
+        }
+    }
+
     /// The town `def` lays out from `seed`, with `bunkers` of its houses
     /// over a bunker, placed so the first bunker, under the house nearest
     /// the town's middle, is at `home`. The same every time for a seed.
@@ -196,7 +304,7 @@ impl Town {
 
         for q in 0..4u32 {
             // Pinwheel corner portal (car-free cobblestone corridor from 20..44m)
-            plaza_portals.push((rot_q(q, Vec2::new(-16.0, plaza_half)), rot_q(q, Vec2::new(0.0, -1.0))));
+            plaza_portals.push((rot_q(q, Vec2::new(-Self::CYCLE_RADIUS, plaza_half)), rot_q(q, Vec2::new(0.0, -1.0))));
 
             // 2 shoulder-to-shoulder inward-facing Plaza storefronts per edge (8 total)
             for cx in [0.0_f32, 24.0_f32] {
@@ -212,30 +320,38 @@ impl Town {
             // Ring 2 converging radial avenue (cars stop at 44m; cobbles + bike lane enter Plaza)
             streets.push(Street {
                 part: Part::MainStreet,
-                from: rot_q(q, Vec2::new(-16.0, portal_end)),
-                to: rot_q(q, Vec2::new(-16.0, ring_r)),
+                from: rot_q(q, Vec2::new(-Self::CYCLE_RADIUS, portal_end)),
+                to: rot_q(q, Vec2::new(-Self::CYCLE_RADIUS, ring_r)),
                 width: s,
             });
             // Continuous 2.0m terracotta bike lane running right into the Plaza entrance
             bike_lanes.push(Street {
                 part: Part::Plaza,
-                from: rot_q(q, Vec2::new(-10.8, plaza_half)),
-                to: rot_q(q, Vec2::new(-10.8, ring_r - 4.0)),
+                from: rot_q(q, Vec2::new(-Self::CYCLE_RADIUS, Self::CYCLE_RADIUS)),
+                to: rot_q(q, Vec2::new(-Self::CYCLE_RADIUS, ring_r)),
+                width: 2.0,
+            });
+            for radius in [Self::CYCLE_RADIUS, ring_r] {
+                bike_lanes.push(Street {
+                    part: Part::Plaza,
+                    from: rot_q(q, Vec2::new(-radius, radius)),
+                    to: rot_q(q, Vec2::new(radius, radius)),
+                    width: 2.0,
+                });
+            }
+            bike_lanes.push(Street {
+                part: Part::Residential,
+                from: rot_q(q, Vec2::new(-Self::CYCLE_RADIUS, 82.0)),
+                to: rot_q(q, Vec2::new(ring_r, 82.0)),
                 width: 2.0,
             });
 
             // Leafy Ring 2 residential collector street across the quadrant + connecting bike lane
             streets.push(Street {
                 part: Part::Residential,
-                from: rot_q(q, Vec2::new(-16.0, 82.0)),
+                from: rot_q(q, Vec2::new(-Self::CYCLE_RADIUS, 82.0)),
                 to: rot_q(q, Vec2::new(ring_r, 82.0)),
                 width: s,
-            });
-            bike_lanes.push(Street {
-                part: Part::Residential,
-                from: rot_q(q, Vec2::new(-10.8, 76.8)),
-                to: rot_q(q, Vec2::new(ring_r - 6.0, 76.8)),
-                width: 2.0,
             });
 
             // Inner quadrant civic/commercial overflow lot (4 total across the 4 quadrants)
@@ -374,9 +490,12 @@ impl Town {
             plaza_tiles: BTreeSet::new(),
             bike_lanes,
             bike_lane_tiles: BTreeSet::new(),
+            driveway_tiles: rustc_hash::FxHashMap::default(),
+            walkway_tiles: rustc_hash::FxHashSet::default(),
             plaza_portals,
             house: def.house.clone(),
             seed,
+            layout: TownLayout { terrain: seed, run: seed, bunkers, shuffles: 0, wipes: 0 },
             over,
             residents: def.residents.clone(),
             places: Vec::new(),
@@ -429,6 +548,8 @@ impl Town {
                 town.places.push((free.remove(k), plan.clone()));
             }
         }
+        town.driveway_tiles = town.lay_driveways();
+        town.walkway_tiles = town.lay_walkways();
         town
     }
 
@@ -440,7 +561,10 @@ impl Town {
     /// over each bunker too.
     pub fn rerolled(mut self, wipes: u32) -> Self {
         if wipes > 0 {
+            self.layout.wipes = wipes;
             self.seed = tile_hash(self.seed, (wipes as i32, 0), TOWN_SALT + 0x5B);
+            self.driveway_tiles = self.lay_driveways();
+            self.walkway_tiles = self.lay_walkways();
         }
         self
     }
@@ -450,6 +574,7 @@ impl Town {
     /// edge's) trade lots among themselves, rolled from the town's seed.
     /// The houses and the bunkers under them stay.
     pub fn shuffled(mut self, times: u32) -> Self {
+        self.layout.shuffles = self.layout.shuffles.saturating_add(times);
         for time in 0..times {
             for part in [Part::Plaza, Part::MainStreet, Part::Edge] {
                 let mut lots: Vec<usize> = self.places.iter().map(|(lot, _)| *lot).filter(|&i| self.lots[i].part == part).collect();
@@ -465,6 +590,10 @@ impl Town {
                     }
                 }
             }
+        }
+        if times > 0 {
+            self.driveway_tiles = self.lay_driveways();
+            self.walkway_tiles = self.lay_walkways();
         }
         self
     }
@@ -663,13 +792,8 @@ impl Town {
             let (lo, hi) = (cell_of(bl.from.min(bl.to) - half), cell_of(bl.from.max(bl.to) + half));
             for y in lo.1..=hi.1 {
                 for x in lo.0..=hi.0 {
-                    if self.street_tiles.contains(&(x, y)) || self.plaza_tiles.contains(&(x, y)) {
-                        continue;
-                    }
                     let p = centre((x, y));
-                    let along = bl.to - bl.from;
-                    let t = ((p - bl.from).dot(along) / along.length_squared().max(f32::EPSILON)).clamp(0.0, 1.0);
-                    if (bl.from + along * t).distance(p) <= half {
+                    if bl.nearest(p).distance(p) <= half {
                         out.insert((x, y));
                     }
                 }
@@ -776,13 +900,210 @@ impl Town {
         lanes
     }
 
-    /// Whether `p` is in the town: on a street, plaza, bike lane, sidewalk, or lot.
+    /// Real ground-floor exterior doorways across every built lot (houses and places).
+    pub fn exterior_doorways(&self) -> Vec<ExteriorDoorway> {
+        let mut out: Vec<ExteriorDoorway> = Vec::new();
+        for (i, lot) in self.lots.iter().enumerate() {
+            let def = if lot.house {
+                Some(self.house_on(i))
+            } else {
+                self.place_on(i)
+            };
+            let Some(def) = def else {
+                continue;
+            };
+            let ground_rooms: Vec<&crate::structure::RoomDef> = def
+                .rooms
+                .iter()
+                .filter(|r| r.origin.y.abs() < 0.5)
+                .collect();
+            for room in &ground_rooms {
+                for opening in room.openings.iter().filter(|o| o.door) {
+                    let tiles = crate::structure::opening_tiles(room, opening);
+                    let (Some(&(x0, z0)), Some(&(x1, z1))) = (tiles.first(), tiles.last()) else {
+                        continue;
+                    };
+                    let door_local = Vec2::new((x0 + x1 + 1) as f32, (z0 + z1 + 1) as f32) * 0.5;
+                    let out3 = opening.side.outward();
+                    let out_2d = Vec2::new(out3.x, out3.z);
+                    let probe = door_local + out_2d * 0.6;
+                    let inside_any_room = ground_rooms.iter().any(|r| {
+                        let hx = r.interior.x * 0.5 + 0.15;
+                        let hz = r.interior.z * 0.5 + 0.15;
+                        (probe.x - r.origin.x).abs() <= hx && (probe.y - r.origin.z).abs() <= hz
+                    });
+                    if inside_any_room {
+                        continue;
+                    }
+                    let pos = lot.at + door_local;
+                    if out.iter().any(|e| e.lot_idx == i && e.pos.distance_squared(pos) < 0.25) {
+                        continue;
+                    }
+                    out.push(ExteriorDoorway {
+                        lot_idx: i,
+                        pos,
+                        outward: out_2d,
+                        width: opening.width,
+                    });
+                }
+            }
+        }
+        out
+    }
+
+    /// Wealth-tiered residential driveways from every house lot to its street.
+    pub fn driveways(&self) -> Vec<DrivewaySpec> {
+        let mut out = Vec::new();
+        for (i, lot) in self.lots.iter().enumerate() {
+            if !lot.house {
+                continue;
+            }
+            let tier = self.tier_of(i);
+            let (surface, width) = driveway_tier_style(tier);
+            let front = lot.front.normalize_or_zero();
+            if front.length_squared() < 0.5 {
+                continue;
+            }
+            let side = front.perp();
+            let (_min_s, _max_s, _min_f, max_f) =
+                self.building_footprint(i).unwrap_or((-9.0, 9.0, -9.5, 9.5));
+            let raw_local = crate::house::driveway(lot.front);
+            let lat = raw_local.dot(side);
+            let start_f = max_f + 0.5;
+            let start_pt = lot.at + side * lat + front * start_f;
+
+            let mut street_dist = None;
+            let mut step = 0.5_f32;
+            while step <= 16.0 {
+                let p = start_pt + front * step;
+                if self.is_street(cell_of(p)) {
+                    street_dist = Some(step);
+                    break;
+                }
+                step += 0.5;
+            }
+            let length = street_dist.unwrap_or(7.5).clamp(5.5, 14.0);
+            let center = lot.at + side * lat + front * (start_f + length * 0.5);
+
+            let min_park_f = max_f + 2.4;
+            let max_park_f = start_f + length - 2.6;
+            let mid_f = start_f + length * 0.5;
+            let park_f = if min_park_f <= max_park_f {
+                mid_f.clamp(min_park_f, max_park_f)
+            } else {
+                ((min_park_f + max_park_f) * 0.5).clamp(start_f + 0.5, start_f + length - 0.5)
+            };
+            let parking_spot = lot.at + side * lat + front * park_f;
+
+            out.push(DrivewaySpec {
+                lot_idx: i,
+                tier,
+                center,
+                front,
+                width,
+                length,
+                surface,
+                parking_spot,
+            });
+        }
+        out
+    }
+
+    fn lay_driveways(&self) -> rustc_hash::FxHashMap<Cell, crate::ground::Ground> {
+        let mut out = rustc_hash::FxHashMap::default();
+        for d in self.driveways() {
+            let front = d.front.normalize_or_zero();
+            let side = front.perp();
+            let hw = d.width * 0.5;
+            let hl = d.length * 0.5;
+            let extent = hw.max(hl) + 1.0;
+            let (lo, hi) = (cell_of(d.center - extent), cell_of(d.center + extent));
+            for y in lo.1..=hi.1 {
+                for x in lo.0..=hi.0 {
+                    let c = (x, y);
+                    if self.is_street(c) || self.is_plaza(c) || self.is_bike_lane(c) {
+                        continue;
+                    }
+                    let rel = centre(c) - d.center;
+                    if rel.dot(side).abs() <= hw && rel.dot(front).abs() <= hl {
+                        out.insert(c, d.surface);
+                    }
+                }
+            }
+        }
+        out
+    }
+
+    fn lay_walkways(&self) -> rustc_hash::FxHashSet<Cell> {
+        let mut out = rustc_hash::FxHashSet::default();
+        for door in self.exterior_doorways() {
+            let lot = &self.lots[door.lot_idx];
+            let lot_front = lot.front.normalize_or_zero();
+            if door.outward.dot(lot_front) < 0.5 {
+                continue;
+            }
+            if lot.house && door.width >= 2.4 {
+                continue;
+            }
+            let outward = door.outward.normalize_or_zero();
+            let side = outward.perp();
+            let mut dist = None;
+            let mut step = 0.5_f32;
+            while step <= 16.0 {
+                let c = cell_of(door.pos + outward * step);
+                if self.is_sidewalk(c) || self.is_street(c) || self.is_plaza(c) {
+                    dist = Some(step);
+                    break;
+                }
+                step += 0.5;
+            }
+            let walk_len = dist.unwrap_or(6.0).clamp(1.0, 14.0);
+            let half_w = 0.7_f32;
+            let end = door.pos + outward * walk_len;
+            let (lo, hi) = (
+                cell_of(door.pos.min(end) - (half_w + 1.0)),
+                cell_of(door.pos.max(end) + (half_w + 1.0)),
+            );
+            for y in lo.1..=hi.1 {
+                for x in lo.0..=hi.0 {
+                    let c = (x, y);
+                    if self.is_street(c)
+                        || self.is_plaza(c)
+                        || self.is_bike_lane(c)
+                        || self.driveway_tiles.contains_key(&c)
+                    {
+                        continue;
+                    }
+                    let rel = centre(c) - door.pos;
+                    let along = rel.dot(outward);
+                    if along >= -0.2 && along <= walk_len + 0.2 && rel.dot(side).abs() <= half_w {
+                        out.insert(c);
+                    }
+                }
+            }
+        }
+        out
+    }
+
+    /// O(1) lookup for a residential driveway surface at tile `t`.
+    pub fn driveway_surface_at(&self, t: Cell) -> Option<crate::ground::Ground> {
+        self.driveway_tiles.get(&t).copied()
+    }
+
+    /// O(1) lookup for a front-door pedestrian walkway strip at tile `t`.
+    pub fn is_walkway(&self, t: Cell) -> bool {
+        self.walkway_tiles.contains(&t)
+    }
+
+    /// Whether `p` is in the town: on a street, plaza, bike lane, sidewalk, driveway, walkway, or lot.
     pub fn covers(&self, p: Vec2) -> bool {
         let c = cell_of(p);
         self.is_street(c)
             || self.is_plaza(c)
             || self.is_bike_lane(c)
             || self.is_sidewalk(c)
+            || self.driveway_surface_at(c).is_some()
+            || self.is_walkway(c)
             || self.lots.iter().any(|l| l.covers(p))
     }
 
@@ -1476,5 +1797,93 @@ mod town_zone_tests {
             }
         }
         assert_eq!(seen_rotations.len(), 4, "must test all 4 90-degree town rotations");
+    }
+
+    #[test]
+    fn driveways_and_exterior_doorways_cover_houses_tiers_and_shops() {
+        let shop: PlanDef = serde_json::from_str(
+            r#"{
+                "name": "cafe",
+                "columns": [8.0, 4.0],
+                "rows": [6.0, 4.0],
+                "rooms": [
+                    {"at": [0, 0], "name": "floor"}, {"at": [1, 0], "name": "office"},
+                    {"at": [0, 1], "name": "stockroom"}, {"at": [1, 1], "name": "restroom"}
+                ],
+                "ways": [
+                    {"from": [0, 0], "side": "east", "door": true},
+                    {"from": [0, 0], "side": "north", "door": true}
+                ],
+                "exits": [{"from": [0, 0], "side": "south", "width": 2.0}],
+                "walls": [[0.8, 0.8, 0.7]],
+                "floor": [0.5, 0.5, 0.5],
+                "furniture colour": [0.4, 0.3, 0.2],
+                "height": 3.0
+            }"#,
+        )
+        .expect("valid shop plan");
+
+        let def = TownDef {
+            houses: 16,
+            lot: Vec2::new(20.0, 30.0),
+            street: 8.0,
+            main_lots: 8,
+            main_lot: Vec2::new(24.0, 22.0),
+            cul_de_sacs: (2, 4),
+            cul_de_sac_lots: 3,
+            edge_lots: 4,
+            edge_lot: Vec2::new(40.0, 60.0),
+            house: crate::house::HouseDef {
+                walls: vec![[0.8, 0.8, 0.8]],
+                floors: vec![[0.5, 0.4, 0.3]],
+                furniture: vec![[0.4, 0.3, 0.2]],
+                extras: 0,
+                back_windows: 500,
+                height: 2.8,
+            },
+            residents: ("wanderer".into(), (1, 3)),
+            places: vec![shop],
+            tiers: 6,
+            usual_tiers: Vec::new(),
+            pieces: Vec::new(),
+            briefs: Vec::new(),
+            boarded: None,
+            tier_every: 50.0,
+        };
+
+        // Wealth tiers map to distinct surfaces and widths.
+        assert_eq!(driveway_tier_style(0), (crate::ground::Ground::Dirt, 3.0));
+        assert_eq!(driveway_tier_style(1), (crate::ground::Ground::Road, 3.4));
+        assert_eq!(driveway_tier_style(2), (crate::ground::Ground::Sidewalk, 3.8));
+        assert_eq!(driveway_tier_style(3), (crate::ground::Ground::Plaza, 4.8));
+        assert_eq!(driveway_tier_style(6), (crate::ground::Ground::Plaza, 4.8));
+
+        let town = Town::around(&def, Vec2::ZERO, 7, 2);
+        let driveways = town.driveways();
+        assert_eq!(driveways.len(), town.lots.iter().filter(|l| l.house).count());
+        for d in &driveways {
+            let surface = town.driveway_surface_at(cell_of(d.parking_spot));
+            assert_eq!(
+                surface,
+                Some(d.surface),
+                "lot {} parking_spot {:?} must sit on its driveway surface",
+                d.lot_idx,
+                d.parking_spot
+            );
+            assert_ne!(d.surface, crate::ground::Ground::Grass);
+            assert!(town.covers(d.parking_spot));
+        }
+
+        let doors = town.exterior_doorways();
+        // Fixed house has 3 exterior doors: front door, garage door (width 3.0), back door.
+        let first_house_idx = town.lots.iter().position(|l| l.house).expect("at least one house");
+        let house_doors: Vec<&ExteriorDoorway> = doors.iter().filter(|d| d.lot_idx == first_house_idx).collect();
+        assert_eq!(house_doors.len(), 3, "fixed house should expose front, garage, and back doors");
+        assert!(house_doors.iter().any(|d| d.width >= 2.5), "expected garage door");
+
+        // Shop place exposes its exterior exit door and excludes interior room-to-room doors.
+        let shop_lot = town.places().first().expect("cafe placed").0;
+        let shop_doors: Vec<&ExteriorDoorway> = doors.iter().filter(|d| d.lot_idx == shop_lot).collect();
+        assert_eq!(shop_doors.len(), 1, "cafe should expose only its 1 exterior exit door");
     }
 }

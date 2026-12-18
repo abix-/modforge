@@ -2372,12 +2372,8 @@ impl MercenaryBoard {
             if !c.active {
                 continue;
             }
-            let wage = c.daily_wage.max(0) as u32;
-            let bal = *credits.entry(c.employer.clone()).or_default();
-            if bal >= wage {
-                *credits.entry(c.employer.clone()).or_default() -= wage;
-                *credits.entry(c.company.clone()).or_default() =
-                    credits.entry(c.company.clone()).or_default().saturating_add(wage);
+            if let Ok(wage) = u32::try_from(c.daily_wage)
+                && crate::economy::transfer(credits, &c.employer, &c.company, wage) {
                 paid_total = paid_total.saturating_add(wage);
                 c.unpaid_days = 0;
                 c.morale = (c.morale + 0.05).min(1.0);
@@ -2562,6 +2558,16 @@ pub enum ResolutionPath {
     Trade,
     Scavenge,
     Theft,
+    // Append to preserve the saved discriminants of older lots.
+    Mined,
+}
+
+impl ResolutionPath {
+    /// Mining is a specific source of scavenged material. Existing
+    /// collection permissions still apply to the same physical goods.
+    pub fn allowed_by(self, paths: &[Self]) -> bool {
+        paths.is_empty() || paths.contains(&self) || (self == Self::Mined && paths.contains(&Self::Scavenge))
+    }
 }
 
 /// Declarative YAML definition for one physical facility or shelter deficit (`First-Hour 1`).
@@ -2590,6 +2596,41 @@ pub struct FacilityDeficitState {
     pub resolved: bool,
     pub resolved_by: Option<u64>,
     pub resolved_via: Option<ResolutionPath>,
+    #[serde(default)]
+    pub materials: crate::universe::recovery::MaterialLots,
+}
+
+impl FacilityDeficitState {
+    pub fn operating(&self, powered: bool) -> bool {
+        self.resolved && (powered || self.def.watts_restored <= 0.0)
+    }
+}
+
+impl crate::universe::Structural for FacilityDeficitState {
+    fn condition(&self) -> crate::universe::site_upgrades::PhysicalCondition {
+        crate::universe::site_upgrades::PhysicalCondition {
+            hp: u32::from(self.resolved) * 100,
+            max_hp: 100,
+        }
+    }
+
+    fn apply_structural_damage(&mut self, dmg: u32) -> u32 {
+        if dmg > 0 && self.resolved {
+            self.resolved = false;
+            100
+        } else {
+            0
+        }
+    }
+
+    fn repair_structural(&mut self, amount: u32) -> u32 {
+        if amount > 0 && !self.resolved {
+            self.resolved = true;
+            100
+        } else {
+            0
+        }
+    }
 }
 
 /// Immediate physical payoff returned when a deficit is resolved.
@@ -2620,10 +2661,32 @@ impl FacilityDeficitBoard {
                     resolved: false,
                     resolved_by: None,
                     resolved_via: None,
+                    materials: Default::default(),
                 },
             );
         }
         Self { entries }
+    }
+
+    /// Spend the definition's actual material cost once. Validate the path
+    /// against a staged repair before touching either inventory.
+    pub fn install(&mut self, id: &str, actor: u64,
+        bag: &mut crate::item::Inventory, belt: Option<&mut crate::item::Inventory>,
+    ) -> Result<DeficitResolution, String> {
+        let state = self.entries.get_mut(id).ok_or_else(|| format!("unknown facility deficit '{id}'"))?;
+        let mut staged = state.clone();
+        let def = &state.def;
+        if state.resolved { return Err(format!("facility deficit '{id}' is already resolved")); }
+        let materials = state.parts(bag, belt.as_deref())
+            .ok_or_else(|| format!("{} requires {}x {} from accepted sources.", def.label, def.required_qty, def.required_item))?;
+        let via = match materials.units() { [(source, _)] => *source, _ => None };
+        let result = Self::resolve(&mut staged, id, actor, via, &def.required_item, def.required_qty)?;
+        staged.materials = materials;
+        if !crate::universe::recovery::spend_parts(bag, belt, &def.required_item, def.required_qty) {
+            return Err(format!("{} requires {}x {}.", def.label, def.required_qty, def.required_item));
+        }
+        *state = staged;
+        Ok(result)
     }
 
     pub fn resolve_deficit(
@@ -2637,10 +2700,16 @@ impl FacilityDeficitBoard {
         let Some(state) = self.entries.get_mut(id) else {
             return Err(format!("unknown facility deficit '{id}'"));
         };
+        Self::resolve(state, id, actor_id, Some(path), supplied_item, supplied_qty)
+    }
+
+    fn resolve(state: &mut FacilityDeficitState, id: &str, actor_id: u64, path: Option<ResolutionPath>,
+        supplied_item: &str, supplied_qty: u32,
+    ) -> Result<DeficitResolution, String> {
         if state.resolved {
             return Err(format!("facility deficit '{id}' is already resolved"));
         }
-        if !state.def.allowed_paths.is_empty() && !state.def.allowed_paths.contains(&path) {
+        if let Some(path) = path && !path.allowed_by(&state.def.allowed_paths) {
             return Err(format!("path {path:?} is not allowed for deficit '{id}'"));
         }
         if !supplied_item.eq_ignore_ascii_case(&state.def.required_item) {
@@ -2657,7 +2726,7 @@ impl FacilityDeficitBoard {
         }
         state.resolved = true;
         state.resolved_by = Some(actor_id);
-        state.resolved_via = Some(path);
+        state.resolved_via = path;
         Ok(DeficitResolution {
             id: state.def.id.clone(),
             facility: state.def.facility.clone(),
@@ -2680,10 +2749,16 @@ impl FacilityDeficitBoard {
     }
 
     /// Sum of `(watts_restored, seal_restored, comfort_bonus)` across all resolved deficits for `facility`.
+    /// A restored powered filter contributes to the seal only with supply.
+    /// Passive repairs keep working during a blackout.
     pub fn restored_bonuses_for(&self, facility: &str) -> (f32, f32, f32) {
+        self.operating_bonuses_for(facility, true)
+    }
+
+    pub fn operating_bonuses_for(&self, facility: &str, powered: bool) -> (f32, f32, f32) {
         self.entries
             .values()
-            .filter(|e| e.resolved && e.def.facility == facility)
+            .filter(|e| e.def.facility == facility && e.operating(powered))
             .fold((0.0, 0.0, 0.0), |(w, s, c), e| {
                 (w + e.def.watts_restored, s + e.def.seal_restored, c + e.def.comfort_bonus)
             })
@@ -3228,6 +3303,8 @@ pub struct AftermathReport {
     pub shift_num: u32,
     pub permadeath_losses: usize,
     pub damaged_windows: usize,
+    #[serde(default)]
+    pub damaged_generators: usize,
     pub grid_blackout_occurred: bool,
     pub new_craters: usize,
     pub mourning_urge: f32,
@@ -3256,10 +3333,41 @@ impl WorldShiftAftermath {
     }
 
     pub fn record_shift_diff(&mut self, before: ShiftSnapshot, after: ShiftSnapshot) -> &AftermathReport {
-        let permadeath_losses = before.living_actors.saturating_sub(after.living_actors);
         let damaged_windows = before.intact_windows.saturating_sub(after.intact_windows);
-        let grid_blackout_occurred = before.grid_powered && !after.grid_powered;
-        let new_craters = after.active_craters.saturating_sub(before.active_craters);
+        self.record_shift_with_damage(before, after, damaged_windows)
+    }
+
+    /// Prefer confirmed storm breakage when a world can replace buildings
+    /// or residents can repair glass between the two snapshots.
+    pub fn record_shift_with_damage(
+        &mut self,
+        before: ShiftSnapshot,
+        after: ShiftSnapshot,
+        damaged_windows: usize,
+    ) -> &AftermathReport {
+        self.record_impacts(before, after, damaged_windows, 0)
+    }
+
+    pub fn record_impacts(
+        &mut self,
+        before: ShiftSnapshot,
+        after: ShiftSnapshot,
+        damaged_windows: usize,
+        damaged_generators: usize,
+    ) -> &AftermathReport {
+        self.record_observations(before, after, damaged_windows, damaged_generators, false,
+            after.active_craters.saturating_sub(before.active_craters))
+    }
+
+    /// A restored outage still happened. Address-aware observers can also
+    /// distinguish a new impact from an older site that left the survey.
+    pub fn record_observations(
+        &mut self, before: ShiftSnapshot, after: ShiftSnapshot,
+        damaged_windows: usize, damaged_generators: usize,
+        witnessed_outage: bool, new_craters: usize,
+    ) -> &AftermathReport {
+        let permadeath_losses = before.living_actors.saturating_sub(after.living_actors);
+        let grid_blackout_occurred = witnessed_outage || (before.grid_powered && !after.grid_powered);
 
         let mourning_urge = ((permadeath_losses as f32) * self.config.mourning_weight).clamp(0.0, 1.0);
         let scavenge_urge = ((new_craters as f32 + usize::from(grid_blackout_occurred) as f32)
@@ -3283,6 +3391,7 @@ impl WorldShiftAftermath {
             shift_num: after.shift_num,
             permadeath_losses,
             damaged_windows,
+            damaged_generators,
             grid_blackout_occurred,
             new_craters,
             mourning_urge,
@@ -3299,6 +3408,16 @@ impl WorldShiftAftermath {
 
     /// Thin demo beat hook: triggers only after the configured shift and (when required)
     /// once the player walks outside into the aftermath and inspects a crater, outage, or clue.
+    pub fn report_for(&self, shift: u32) -> Option<&AftermathReport> {
+        self.last_report.as_ref().filter(|report| report.shift_num == shift)
+    }
+
+    /// A saved inspection and a later report must not combine to unlock an ending.
+    pub fn inspected_report(&self, shift: u32, feature: &str) -> bool {
+        self.report_for(shift).is_some() && self.inspected_feature.as_deref() == Some(feature)
+            && self.should_trigger_demo_cta(shift)
+    }
+
     pub fn should_trigger_demo_cta(&self, shifts: u32) -> bool {
         if shifts < self.config.demo_cta_min_shift {
             return false;

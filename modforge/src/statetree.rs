@@ -1,9 +1,9 @@
 //! The StateTree (docs/statetree.md): the one way a person decides. States
 //! form a tree; what a person is doing is one path from the root down to
 //! one leaf, kept in their `Record`, the one record of what they are
-//! doing. Each think the leaf's task runs, then the transitions are
-//! checked from the leaf up to the root; a state is chosen again only
-//! when one fires, or when the task ends. Unreal's StateTree is the
+//! doing. Interrupts are checked before resuming a task. Outcome
+//! transitions are checked after it runs. Both start at the leaf and
+//! walk up to the root. Unreal's StateTree is the
 //! model: "a general-purpose hierarchical state machine that combines
 //! the Selectors from behavior trees with States and Transitions from
 //! state machines".
@@ -43,6 +43,11 @@ pub enum Target {
     /// Someone carrying more than they need of what answers `need`, to
     /// trade with (crate::trade): who, and where they were.
     Trader { who: ActorId, at: Vec3, need: Need },
+    /// A venue serves this need on arrival. The need reading from departure
+    /// lets the same trip survive a save and confirms actual service.
+    Service { at: Vec3, need: Need, before: f32 },
+    /// A reserved position for an assignment. Ordinary points allow arm's reach.
+    Standing(Vec3),
 }
 
 /// What a person is doing: the active leaf and what it is about. The
@@ -51,6 +56,18 @@ pub enum Target {
 pub struct Record {
     pub state: Option<StateId>,
     pub target: Target,
+}
+
+impl Record {
+    /// Finished tasks retain their target for context until the next selection.
+    pub fn active_need(&self) -> Option<Need> {
+        self.state?;
+        match self.target {
+            Target::Service { need, .. } | Target::Trader { need, .. } | Target::Need(need) => Some(need),
+            Target::Thing { need, .. } => need,
+            _ => None,
+        }
+    }
 }
 
 /// A task's answer each think.
@@ -94,7 +111,10 @@ pub enum When<X: Context> {
     Succeeded,
     /// The active task failed.
     Failed,
-    /// This holds, checked every think.
+    /// Check before resuming a saved task, using fresh perceptions.
+    /// Newly selected tasks have already been chosen from those perceptions.
+    Interrupt(Holds<X>),
+    /// Check after a task runs, including changes made by that task.
     Holds(Holds<X>),
 }
 
@@ -187,7 +207,7 @@ impl<X: Context> StateTree<X> {
         }
     }
 
-    /// One think: run the active task, fire the first transition from
+    /// One think: check for interruption, run the task, then fire the first transition from
     /// the leaf up, and choose again only then, starting where it
     /// points. A state chosen by a transition runs in the same think so
     /// the person acts on it at once; a state already run this think is
@@ -198,8 +218,18 @@ impl<X: Context> StateTree<X> {
     pub fn think(&self, ctx: &mut X::Of<'_>, record: &mut Record) -> Vec<Choice> {
         let mut chose = Vec::new();
         let mut ran: Vec<StateId> = Vec::new();
+        // Select before emitting actions. A change of destination can
+        // select the very same walking leaf again. Running the old task
+        // first would leave its action in place under the new target.
         let mut from = match record.state {
-            Some(_) => None,
+            Some(leaf) => self.up_from(leaf).find_map(|state| {
+                self.states[state].transitions.iter().find_map(|transition| {
+                    match transition.when {
+                        When::Interrupt(holds) if holds(ctx, &record.target) => Some(transition.to),
+                        _ => None,
+                    }
+                })
+            }),
             None => Some(ROOT),
         };
         loop {
@@ -228,6 +258,7 @@ impl<X: Context> StateTree<X> {
                     .transitions
                     .iter()
                     .find(|t| match t.when {
+                        When::Interrupt(_) => false,
                         When::Succeeded => status == Status::Succeeded,
                         When::Failed => status == Status::Failed,
                         When::Holds(holds) => holds(ctx, &target),

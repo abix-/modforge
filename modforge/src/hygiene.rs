@@ -36,11 +36,15 @@ impl Hygiene {
 
     /// A wash, with soap or without.
     pub fn wash(&mut self, wash: Wash, soap: bool) {
+        self.wash_portion(wash, soap, 1.0);
+    }
+
+    pub fn wash_portion(&mut self, wash: Wash, soap: bool, portion: f32) {
         let takes = match wash {
             Wash::Whole => FILTHY,
             Wash::Hands => 20.0,
         } * if soap { 2.0 } else { 1.0 };
-        self.dirt = (self.dirt - takes).max(0.0);
+        self.dirt = (self.dirt - takes * portion.clamp(0.0, 1.0)).max(0.0);
     }
 
     pub fn filthy(&self) -> bool {

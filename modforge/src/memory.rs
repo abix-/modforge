@@ -85,10 +85,8 @@ impl Known {
 /// What a remembered thing is worth for hunger or thirst, the RimWorld
 /// way (topside life.md "What things are good for"): a box does not
 /// feed anyone, the food seen inside it does. The best `food` number
-/// among the kinds seen inside, from the registry; zero for any other
-/// need, and zero until someone has looked inside. A source (a well, a
-/// river's water, a berry bush) is worth its own `food`: it is eaten or
-/// drunk from where it stands and never runs out.
+/// among the kinds seen inside, including a drink of stored water.
+/// A source has its own food value. The game checks whether it is dry.
 pub fn food_worth(known: &Known, need: Need, items: &crate::item::ItemRegistry) -> f32 {
     let fills = |food: crate::item::FoodStats| match need {
         Need::Hunger => food.hunger,
@@ -103,10 +101,33 @@ pub fn food_worth(known: &Known, need: Need, items: &crate::item::ItemRegistry) 
     let Some(held) = &known.held else {
         return 0.0;
     };
+    // Compare one drink with one serving of food. Score a copy of the
+    // last observation, leaving the actual water for the slot action.
+    let water = if need == Need::Thirst && known.litres > 0.0 {
+        crate::fluid::drink_points(known.litres)
+    } else {
+        0.0
+    };
     held.iter()
         .filter_map(|(kind, _)| items.def(kind).and_then(|d| d.food))
         .map(fills)
-        .fold(0.0, f32::max)
+        .fold(water, f32::max)
+}
+
+/// One inventory's food and water, in the same points as survival needs.
+pub(crate) fn supply_points<'a>(
+    supplies: impl IntoIterator<Item = (&'a str, u32)>,
+    litres: f32,
+    items: &crate::item::ItemRegistry,
+) -> (f32, f32) {
+    let (mut hunger, mut thirst) = (0.0, litres * crate::fluid::THIRST_PER_LITRE);
+    for (kind, count) in supplies {
+        if let Some(food) = items.def(kind).and_then(|d| d.food) {
+            hunger += food.hunger * count as f32;
+            thirst += food.thirst * count as f32;
+        }
+    }
+    (hunger, thirst)
 }
 
 /// How many days the food in `supplies` (each kind with how many) and
@@ -120,13 +141,7 @@ pub fn days_of<'a>(
     per_day: (f32, f32),
     items: &crate::item::ItemRegistry,
 ) -> (f32, f32) {
-    let (mut hunger, mut thirst) = (0.0, litres * crate::fluid::THIRST_PER_LITRE);
-    for (kind, count) in supplies {
-        if let Some(food) = items.def(kind).and_then(|d| d.food) {
-            hunger += food.hunger * count as f32;
-            thirst += food.thirst * count as f32;
-        }
-    }
+    let (hunger, thirst) = supply_points(supplies, litres, items);
     let days = |have: f32, per: f32| {
         if per * people as f32 > 0.0 {
             have / (per * people as f32)
@@ -227,6 +242,23 @@ pub enum Did {
 }
 
 impl Did {
+    fn remap_person(&mut self, from: ActorId, to: ActorId) {
+        let who = match self {
+            Self::Hit(id, _) | Self::Killed(id) | Self::HeardKnocking(id)
+            | Self::Traded(id, ..) | Self::TradeRefused(id) | Self::Talked(id, _)
+            | Self::Heard(id, _) | Self::Saw(id) | Self::TalkEnded(id)
+            | Self::WasHit(Some(id), _) | Self::Died(Some(id), _) => id,
+            Self::WasTold(id, _, event) => {
+                event.remap_person(from, to);
+                id
+            }
+            Self::Ate(_) | Self::Read(_) | Self::Slept | Self::Took(..) | Self::Stocked(..)
+            | Self::WasHit(None, _) | Self::Died(None, _) | Self::Respawned | Self::Doorway
+            | Self::Knocked | Self::Done(_) | Self::Failed(..) => return,
+        };
+        if *who == from { *who = to; }
+    }
+
     /// What kind of thing it was, for counting: "ate", "slept", "took",
     /// "put in", "hit", "was hit", "killed", "died", "respawned",
     /// "doorway".
@@ -319,6 +351,27 @@ pub const DONE_KEPT: usize = 1024;
 pub const FORGET_AFTER: u64 = 3 * 72_000;
 
 impl Memory {
+    pub(crate) fn retire_person(&mut self, live: ActorId) {
+        if self.last_threat.is_some_and(|(who, ..)| who == live) {
+            self.last_threat = None;
+        }
+    }
+
+    pub(crate) fn move_person(&mut self, live: ActorId, retired: ActorId) {
+        for (_, event) in &mut self.done {
+            event.remap_person(live, retired);
+        }
+        for known in &mut self.known {
+            if known.told_by == Some(live) { known.told_by = Some(retired); }
+        }
+        for (who, _) in &mut self.hurt_by {
+            if *who == live { *who = retired; }
+        }
+        if let Some((who, ..)) = &mut self.last_threat && *who == live {
+            *who = retired;
+        }
+    }
+
     /// Note a thing seen now. An already known thing is refreshed
     /// (its seen tick and position), never duplicated.
     pub fn see(&mut self, key: u64, kind: &str, position: Vec3, now: u64) {
@@ -432,8 +485,28 @@ impl Memory {
 
     /// Drop what is too old to trust.
     pub fn forget_old(&mut self, now: u64) {
-        self.known
-            .retain(|k| now.saturating_sub(k.seen_at) < FORGET_AFTER);
+        self.expire(now, None);
+    }
+
+    /// Seeing the outside of a box refreshes its location, never its
+    /// contents. Once the observation expires, look inside again before
+    /// relying on a remembered meal or assuming the box is still empty.
+    pub fn forget_stale(&mut self, now: u64, contents_age: u64) {
+        self.expire(now, Some(contents_age));
+    }
+
+    fn expire(&mut self, now: u64, contents_age: Option<u64>) {
+        self.known.retain_mut(|k| {
+            if now.saturating_sub(k.seen_at) >= FORGET_AFTER { return false; }
+            if k.held.is_some() && let Some(age) = contents_age
+                && k.checked_at.is_some_and(|when| now.saturating_sub(when) >= age)
+            {
+                k.checked_at = None;
+                k.held = None;
+                k.litres = 0.0;
+            }
+            true
+        });
         if let Some((_, _, when)) = self.last_threat
             && now.saturating_sub(when) >= FORGET_AFTER
         {
