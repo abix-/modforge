@@ -1,6 +1,9 @@
 default = "bossgangsters-mod"
 
-# ---- Unity Mono / IL2CPP mods (unityforge) ----
+[task.abioticfactor-host]
+cmd = "pwsh -NoProfile -File abioticfactor-mod/scripts/host_save.ps1 {args}"
+
+# ---- Unity Mono mods (BepInEx + cs-shim-mono) ----
 
 [target.bossgangsters-mod]
 kind = "mod"
@@ -32,6 +35,7 @@ target_triple = "x86_64-pc-windows-msvc"
 output_name = "graveyardkeeper2_mod.unityforge.dll"
 game_dir = "C:\\Games\\Steam\\steamapps\\common\\Graveyard Keeper 2"
 dest = "{game_dir}\\BepInEx\\plugins\\graveyardkeeper2-mod"
+stop_processes = ["GraveyardKeeper2"]
 hot_reload_pattern = "{stem}.gen{n}.{ext}"
 steam_app_id = "4358690"
 health_url = "http://127.0.0.1:17178/op"
@@ -53,6 +57,7 @@ target_triple = "x86_64-pc-windows-msvc"
 output_name = "obenseuer_mod.unityforge.dll"
 game_dir = "C:\\Games\\Steam\\steamapps\\common\\Obenseuer"
 dest = "{game_dir}\\BepInEx\\plugins\\obenseuer-mod"
+stop_processes = ["Obenseuer"]
 hot_reload_pattern = "{stem}.gen{n}.{ext}"
 steam_app_id = "951240"
 health_url = "http://127.0.0.1:17175/op"
@@ -74,6 +79,7 @@ target_triple = "x86_64-pc-windows-msvc"
 output_name = "terrainvicta_mod.unityforge.dll"
 game_dir = "C:\\Games\\Steam\\steamapps\\common\\Terra Invicta"
 dest = "{game_dir}\\BepInEx\\plugins\\terrainvicta-mod"
+stop_processes = ["TerraInvicta"]
 hot_reload_pattern = "{stem}.gen{n}.{ext}"
 steam_app_id = "1176470"
 health_url = "http://127.0.0.1:17179/op"
@@ -87,37 +93,50 @@ shim_output = "unityforge/cs-shim-mono/bin/Release/netstandard2.1/Unityforge.Shi
 BepInExDir = "{game_dir}\\BepInEx"
 UnityDir = "{unity_dir}"
 
-[target.pureskill-mod]
+[target.wwm-mod]
 kind = "mod"
-package = "pureskill-mod"
+package = "wwm-mod"
 profile = "release"
 target_triple = "x86_64-pc-windows-msvc"
-output_name = "pureskill_mod.unityforge.dll"
-verify_marker = "pureskill-mod: ready"
-game_dir = "C:\\Games\\Steam\\steamapps\\common\\Pure Skill Demo"
-dest = "{game_dir}\\BepInEx\\plugins\\pureskill-mod"
+output_name = "wwm_mod.unityforge.dll"
+game_name_regex = "Where Winds Meet"
+dest = "{game_dir}\\BepInEx\\plugins\\wwm-mod"
 hot_reload_pattern = "{stem}.gen{n}.{ext}"
-steam_app_id = "5503090"
-health_url = "http://127.0.0.1:17187/op"
-health_method = "POST"
-health_body = '{"op":"ping","args":{}}'
-health_timeout_secs = 180
+shim_csproj = "unityforge/cs-shim-mono/Unityforge.Shim.Mono.csproj"
+shim_output = "unityforge/cs-shim-mono/bin/Release/netstandard2.1/Unityforge.Shim.Mono.dll"
 
-[target.hobotoughlife-mod]
+[target.wwm-mod.shim_props]
+BepInExDir = "{game_dir}\\BepInEx"
+UnityDir = "{unity_dir}"
+
+[target.sevendaystodie-mod]
 kind = "mod"
-package = "hobotoughlife-mod"
+package = "sevendaystodie-mod"
 profile = "release"
 target_triple = "x86_64-pc-windows-msvc"
-output_name = "hobotoughlife_mod.unityforge.dll"
-game_dir = "C:\\Games\\Steam\\steamapps\\common\\Hobo Tough Life"
-dest = "{game_dir}\\BepInEx\\plugins\\hobotoughlife-mod"
-stop_processes = ["HoboRPG"]
+output_name = "sevendaystodie_mod.unityforge.dll"
+game_dir = "C:\\Games\\Steam\\steamapps\\common\\7 Days To Die"
+dest = "{game_dir}\\Mods\\Unityforge"
+stop_processes = ["7DaysToDie"]
 hot_reload_pattern = "{stem}.gen{n}.{ext}"
-steam_app_id = "632300"
-health_url = "http://127.0.0.1:17180/op"
+health_url = "http://127.0.0.1:17182/op"
 health_method = "POST"
 health_body = '{"op":"ping","args":{}}'
 health_timeout_secs = 180
+shim_csproj = "unityforge/cs-shim-sevendaystodie/Unityforge.Shim.SevenDaysToDie.csproj"
+
+[target.survivalist-mod]
+kind = "mod"
+package = "survivalist-mod"
+profile = "release"
+target_triple = "x86_64-pc-windows-msvc"
+output_name = "survivalist_mod.unityforge.dll"
+game_dir = "C:\\Games\\Steam\\steamapps\\common\\Survivalist Invisible Strain"
+dest = "{game_dir}\\Survivalist Invisible Strain_Data\\StreamingAssets\\Mods\\survivalist-mod"
+hot_reload_pattern = "{stem}.gen{n}.{ext}"
+shim_csproj = "unityforge/cs-shim-survivalist/Unityforge.Shim.Survivalist.csproj"
+
+# ---- Unity IL2CPP / MelonLoader mods (cs-shim-melonloader) ----
 
 [target.schedule1-mod]
 kind = "mod"
@@ -126,7 +145,7 @@ profile = "release"
 target_triple = "x86_64-pc-windows-msvc"
 output_name = "schedule1_mod.unityforge.dll"
 game_dir = "C:\\Games\\Steam\\steamapps\\common\\Schedule I"
-dest = "{game_dir}\\Mods\\schedule1-mod"
+dest = "{game_dir}\\Mods"
 stop_processes = ["Schedule I"]
 hot_reload_pattern = "{stem}.gen{n}.{ext}"
 steam_app_id = "3164500"
@@ -134,22 +153,11 @@ health_url = "http://127.0.0.1:17175/op"
 health_method = "POST"
 health_body = '{"op":"ping","args":{}}'
 health_timeout_secs = 180
+shim_csproj = "unityforge/cs-shim-melonloader/Unityforge.Shim.Melon.csproj"
+shim_output = "unityforge/cs-shim-melonloader/bin/Release/net6.0/Unityforge.Shim.Melon.dll"
 
-[target.thewalkingtrade-mod]
-kind = "mod"
-package = "thewalkingtrade-mod"
-profile = "release"
-target_triple = "x86_64-pc-windows-msvc"
-output_name = "thewalkingtrade_mod.unityforge.dll"
-game_dir = "C:\\Games\\Steam\\steamapps\\common\\The Walking Trade"
-dest = "{game_dir}\\BepInEx\\plugins\\thewalkingtrade-mod"
-stop_processes = ["The Walking Trade"]
-hot_reload_pattern = "{stem}.gen{n}.{ext}"
-steam_app_id = "3398110"
-health_url = "http://127.0.0.1:17181/op"
-health_method = "POST"
-health_body = '{"op":"ping","args":{}}'
-health_timeout_secs = 180
+[target.schedule1-mod.shim_props]
+MelonLoaderDir = "{game_dir}\\MelonLoader"
 
 [target.contrabandpolice-mod]
 kind = "mod"
@@ -159,13 +167,46 @@ target_triple = "x86_64-pc-windows-msvc"
 output_name = "contrabandpolice_mod.unityforge.dll"
 verify_marker = "contrabandpolice-mod: ready"
 game_dir = "C:\\Games\\Steam\\steamapps\\common\\Contraband Police"
-dest = "{game_dir}\\BepInEx\\plugins\\contrabandpolice-mod"
+dest = "{game_dir}\\Mods"
+stop_processes = ["ContrabandPolice"]
+melonloader_ref = "C:\\Games\\Steam\\steamapps\\common\\Schedule I"
+melonloader_interop_wait = true
 hot_reload_pattern = "{stem}.gen{n}.{ext}"
 steam_app_id = "756800"
 health_url = "http://127.0.0.1:17186/op"
 health_method = "POST"
 health_body = '{"op":"ping","args":{}}'
 health_timeout_secs = 180
+shim_csproj = "unityforge/cs-shim-melonloader/Unityforge.Shim.Melon.csproj"
+shim_output = "unityforge/cs-shim-melonloader/bin/Release/net6.0/Unityforge.Shim.Melon.dll"
+
+[target.contrabandpolice-mod.shim_props]
+MelonLoaderDir = "{game_dir}\\MelonLoader"
+NoSchedule1 = "true"
+
+[target.hobotoughlife-mod]
+kind = "mod"
+package = "hobotoughlife-mod"
+profile = "release"
+target_triple = "x86_64-pc-windows-msvc"
+output_name = "hobotoughlife_mod.unityforge.dll"
+game_dir = "C:\\Games\\Steam\\steamapps\\common\\Hobo Tough Life"
+dest = "{game_dir}\\Mods"
+stop_processes = ["HoboRPG"]
+melonloader_ref = "C:\\Games\\Steam\\steamapps\\common\\Schedule I"
+melonloader_interop_wait = true
+hot_reload_pattern = "{stem}.gen{n}.{ext}"
+steam_app_id = "632300"
+health_url = "http://127.0.0.1:17180/op"
+health_method = "POST"
+health_body = '{"op":"ping","args":{}}'
+health_timeout_secs = 180
+shim_csproj = "unityforge/cs-shim-melonloader/Unityforge.Shim.Melon.csproj"
+shim_output = "unityforge/cs-shim-melonloader/bin/Release/net6.0/Unityforge.Shim.Melon.dll"
+
+[target.hobotoughlife-mod.shim_props]
+MelonLoaderDir = "{game_dir}\\MelonLoader"
+NoSchedule1 = "true"
 
 [target.mechabellum-mod]
 kind = "mod"
@@ -175,13 +216,22 @@ target_triple = "x86_64-pc-windows-msvc"
 output_name = "mechabellum_mod.unityforge.dll"
 verify_marker = "mechabellum-mod: ready"
 game_dir = "C:\\Games\\Steam\\steamapps\\common\\Mechabellum"
-dest = "{game_dir}\\BepInEx\\plugins\\mechabellum-mod"
+dest = "{game_dir}\\Mods"
+stop_processes = ["Mechabellum"]
+melonloader_ref = "C:\\Games\\Steam\\steamapps\\common\\Schedule I"
+melonloader_interop_wait = true
 hot_reload_pattern = "{stem}.gen{n}.{ext}"
 steam_app_id = "669330"
 health_url = "http://127.0.0.1:17184/op"
 health_method = "POST"
 health_body = '{"op":"ping","args":{}}'
 health_timeout_secs = 180
+shim_csproj = "unityforge/cs-shim-melonloader/Unityforge.Shim.Melon.csproj"
+shim_output = "unityforge/cs-shim-melonloader/bin/Release/net6.0/Unityforge.Shim.Melon.dll"
+
+[target.mechabellum-mod.shim_props]
+MelonLoaderDir = "{game_dir}\\MelonLoader"
+NoSchedule1 = "true"
 
 [target.megabonk-mod]
 kind = "mod"
@@ -191,13 +241,22 @@ target_triple = "x86_64-pc-windows-msvc"
 output_name = "megabonk_mod.unityforge.dll"
 verify_marker = "megabonk-mod: ready"
 game_dir = "C:\\Games\\Steam\\steamapps\\common\\Megabonk"
-dest = "{game_dir}\\BepInEx\\plugins\\megabonk-mod"
+dest = "{game_dir}\\Mods"
+stop_processes = ["Megabonk"]
+melonloader_ref = "C:\\Games\\Steam\\steamapps\\common\\Schedule I"
+melonloader_interop_wait = true
 hot_reload_pattern = "{stem}.gen{n}.{ext}"
 steam_app_id = "3405340"
 health_url = "http://127.0.0.1:17183/op"
 health_method = "POST"
 health_body = '{"op":"ping","args":{}}'
 health_timeout_secs = 180
+shim_csproj = "unityforge/cs-shim-melonloader/Unityforge.Shim.Melon.csproj"
+shim_output = "unityforge/cs-shim-melonloader/bin/Release/net6.0/Unityforge.Shim.Melon.dll"
+
+[target.megabonk-mod.shim_props]
+MelonLoaderDir = "{game_dir}\\MelonLoader"
+NoSchedule1 = "true"
 
 [target.nomanshome-mod]
 kind = "mod"
@@ -207,13 +266,47 @@ target_triple = "x86_64-pc-windows-msvc"
 output_name = "nomanshome_mod.unityforge.dll"
 verify_marker = "nomanshome-mod: ready"
 game_name_regex = "No Man"
-dest = "{game_dir}\\BepInEx\\plugins\\nomanshome-mod"
+dest = "{game_dir}\\Mods"
+stop_processes = ["NoMansHome"]
+melonloader_ref = "C:\\Games\\Steam\\steamapps\\common\\Schedule I"
+melonloader_interop_wait = true
 hot_reload_pattern = "{stem}.gen{n}.{ext}"
 steam_app_id = "3626760"
 health_url = "http://127.0.0.1:17188/op"
 health_method = "POST"
 health_body = '{"op":"ping","args":{}}'
 health_timeout_secs = 180
+shim_csproj = "unityforge/cs-shim-melonloader/Unityforge.Shim.Melon.csproj"
+shim_output = "unityforge/cs-shim-melonloader/bin/Release/net6.0/Unityforge.Shim.Melon.dll"
+
+[target.nomanshome-mod.shim_props]
+MelonLoaderDir = "{game_dir}\\MelonLoader"
+NoSchedule1 = "true"
+
+[target.pureskill-mod]
+kind = "mod"
+package = "pureskill-mod"
+profile = "release"
+target_triple = "x86_64-pc-windows-msvc"
+output_name = "pureskill_mod.unityforge.dll"
+verify_marker = "pureskill-mod: ready"
+game_dir = "C:\\Games\\Steam\\steamapps\\common\\Pure Skill Demo"
+dest = "{game_dir}\\Mods"
+stop_processes = ["PureSkill"]
+melonloader_ref = "C:\\Games\\Steam\\steamapps\\common\\Schedule I"
+melonloader_interop_wait = true
+hot_reload_pattern = "{stem}.gen{n}.{ext}"
+steam_app_id = "5503090"
+health_url = "http://127.0.0.1:17187/op"
+health_method = "POST"
+health_body = '{"op":"ping","args":{}}'
+health_timeout_secs = 180
+shim_csproj = "unityforge/cs-shim-melonloader/Unityforge.Shim.Melon.csproj"
+shim_output = "unityforge/cs-shim-melonloader/bin/Release/net6.0/Unityforge.Shim.Melon.dll"
+
+[target.pureskill-mod.shim_props]
+MelonLoaderDir = "{game_dir}\\MelonLoader"
+NoSchedule1 = "true"
 
 [target.scrapscrap-mod]
 kind = "mod"
@@ -223,27 +316,46 @@ target_triple = "x86_64-pc-windows-msvc"
 output_name = "scrapscrap_mod.unityforge.dll"
 verify_marker = "scrapscrap-mod: ready"
 game_dir = "C:\\Games\\Steam\\steamapps\\common\\SCRAPSCRAP"
-dest = "{game_dir}\\BepInEx\\plugins\\scrapscrap-mod"
+dest = "{game_dir}\\Mods"
+stop_processes = ["scrapscrap"]
+melonloader_ref = "C:\\Games\\Steam\\steamapps\\common\\Schedule I"
+melonloader_interop_wait = true
 hot_reload_pattern = "{stem}.gen{n}.{ext}"
 steam_app_id = "5279840"
 health_url = "http://127.0.0.1:17189/op"
 health_method = "POST"
 health_body = '{"op":"ping","args":{}}'
 health_timeout_secs = 180
+shim_csproj = "unityforge/cs-shim-melonloader/Unityforge.Shim.Melon.csproj"
+shim_output = "unityforge/cs-shim-melonloader/bin/Release/net6.0/Unityforge.Shim.Melon.dll"
 
-[target.sevendaystodie-mod]
+[target.scrapscrap-mod.shim_props]
+MelonLoaderDir = "{game_dir}\\MelonLoader"
+NoSchedule1 = "true"
+
+[target.thewalkingtrade-mod]
 kind = "mod"
-package = "sevendaystodie-mod"
+package = "thewalkingtrade-mod"
 profile = "release"
 target_triple = "x86_64-pc-windows-msvc"
-output_name = "sevendaystodie_mod.unityforge.dll"
-game_dir = "C:\\Games\\Steam\\steamapps\\common\\7 Days To Die"
-dest = "{game_dir}\\BepInEx\\plugins\\sevendaystodie-mod"
+output_name = "thewalkingtrade_mod.unityforge.dll"
+game_dir = "C:\\Games\\Steam\\steamapps\\common\\The Walking Trade"
+dest = "{game_dir}\\Mods"
+stop_processes = ["The Walking Trade"]
+melonloader_ref = "C:\\Games\\Steam\\steamapps\\common\\Schedule I"
+melonloader_interop_wait = true
 hot_reload_pattern = "{stem}.gen{n}.{ext}"
-health_url = "http://127.0.0.1:17182/op"
+steam_app_id = "3398110"
+health_url = "http://127.0.0.1:17181/op"
 health_method = "POST"
 health_body = '{"op":"ping","args":{}}'
 health_timeout_secs = 180
+shim_csproj = "unityforge/cs-shim-melonloader/Unityforge.Shim.Melon.csproj"
+shim_output = "unityforge/cs-shim-melonloader/bin/Release/net6.0/Unityforge.Shim.Melon.dll"
+
+[target.thewalkingtrade-mod.shim_props]
+MelonLoaderDir = "{game_dir}\\MelonLoader"
+NoSchedule1 = "true"
 
 [target.wanderburg-mod]
 kind = "mod"
@@ -253,13 +365,22 @@ target_triple = "x86_64-pc-windows-msvc"
 output_name = "wanderburg_mod.unityforge.dll"
 verify_marker = "wanderburg-mod: ready"
 game_dir = "C:\\Games\\Steam\\steamapps\\common\\Wanderburg Game"
-dest = "{game_dir}\\BepInEx\\plugins\\wanderburg-mod"
+dest = "{game_dir}\\Mods"
+stop_processes = ["Wanderburg"]
+melonloader_ref = "C:\\Games\\Steam\\steamapps\\common\\Schedule I"
+melonloader_interop_wait = true
 hot_reload_pattern = "{stem}.gen{n}.{ext}"
 steam_app_id = "3624140"
 health_url = "http://127.0.0.1:17177/op"
 health_method = "POST"
 health_body = '{"op":"ping","args":{}}'
 health_timeout_secs = 180
+shim_csproj = "unityforge/cs-shim-melonloader/Unityforge.Shim.Melon.csproj"
+shim_output = "unityforge/cs-shim-melonloader/bin/Release/net6.0/Unityforge.Shim.Melon.dll"
+
+[target.wanderburg-mod.shim_props]
+MelonLoaderDir = "{game_dir}\\MelonLoader"
+NoSchedule1 = "true"
 
 # ---- UE4SS mods (ueforge) ----
 
@@ -289,6 +410,8 @@ target_triple = "x86_64-pc-windows-msvc"
 output_name = "main.dll"
 verify_marker = "abioticfactor_mod.log"
 game_dir = "C:\\Games\\Steam\\steamapps\\common\\AbioticFactor"
+ue4ss_dir = "{game_dir}\\AbioticFactor\\Binaries\\Win64\\ue4ss"
+ue4ss_ref = "C:\\Games\\Steam\\steamapps\\common\\MISERY\\MISERY\\Binaries\\Win64"
 mod_folder_name = "AbioticFactorMod"
 dest = "{game_dir}\\AbioticFactor\\Binaries\\Win64\\ue4ss\\Mods\\AbioticFactorMod\\dlls"
 mods_txt_dir = "{game_dir}\\AbioticFactor\\Binaries\\Win64\\ue4ss\\Mods"
@@ -298,7 +421,7 @@ hot_reload_file = "main-new.dll"
 steam_app_id = "427410"
 health_url = "http://127.0.0.1:31260/debug"
 health_method = "POST"
-health_body = '{"op":"ping","args":{}}'
+health_body = '{"op":"list_ops","args":{}}'
 health_timeout_secs = 180
 
 [target.alchemyfactory-mod]
@@ -309,6 +432,8 @@ target_triple = "x86_64-pc-windows-msvc"
 output_name = "main.dll"
 verify_marker = "alchemyfactory_mod.log"
 game_dir = "C:\\Games\\Steam\\steamapps\\common\\Alchemy Factory"
+ue4ss_dir = "{game_dir}\\AlchemyFactory\\Binaries\\Win64\\ue4ss"
+ue4ss_ref = "C:\\Games\\Steam\\steamapps\\common\\MISERY\\MISERY\\Binaries\\Win64"
 mod_folder_name = "AlchemyFactoryMod"
 dest = "{game_dir}\\AlchemyFactory\\Binaries\\Win64\\ue4ss\\Mods\\AlchemyFactoryMod\\dlls"
 mods_txt_dir = "{game_dir}\\AlchemyFactory\\Binaries\\Win64\\ue4ss\\Mods"
@@ -329,6 +454,8 @@ target_triple = "x86_64-pc-windows-msvc"
 output_name = "main.dll"
 verify_marker = "corsaircove_mod.log"
 game_dir = "C:\\Games\\Steam\\steamapps\\common\\CorsairCove"
+ue4ss_dir = "{game_dir}\\CorsairCove\\Binaries\\Win64\\ue4ss"
+ue4ss_ref = "C:\\Games\\Steam\\steamapps\\common\\MISERY\\MISERY\\Binaries\\Win64"
 mod_folder_name = "CorsairCoveMod"
 dest = "{game_dir}\\CorsairCove\\Binaries\\Win64\\ue4ss\\Mods\\CorsairCoveMod\\dlls"
 mods_txt_dir = "{game_dir}\\CorsairCove\\Binaries\\Win64\\ue4ss\\Mods"
@@ -349,6 +476,8 @@ target_triple = "x86_64-pc-windows-msvc"
 output_name = "main.dll"
 verify_marker = "mainsequence_mod.log"
 game_dir = "C:\\Games\\Steam\\steamapps\\common\\Main Sequence\\Windows"
+ue4ss_dir = "{game_dir}\\MainSequence\\Binaries\\Win64\\ue4ss"
+ue4ss_ref = "C:\\Games\\Steam\\steamapps\\common\\MISERY\\MISERY\\Binaries\\Win64"
 mod_folder_name = "MainSequenceMod"
 dest = "{game_dir}\\MainSequence\\Binaries\\Win64\\ue4ss\\Mods\\MainSequenceMod\\dlls"
 mods_txt_dir = "{game_dir}\\MainSequence\\Binaries\\Win64\\ue4ss\\Mods"
@@ -389,6 +518,8 @@ target_triple = "x86_64-pc-windows-msvc"
 output_name = "main.dll"
 verify_marker = "nuclearepoch_mod.log"
 game_dir = "C:\\Games\\Steam\\steamapps\\common\\Nuclear Epoch"
+ue4ss_dir = "{game_dir}\\ProjectC\\Binaries\\Win64\\ue4ss"
+ue4ss_ref = "C:\\Games\\Steam\\steamapps\\common\\MISERY\\MISERY\\Binaries\\Win64"
 mod_folder_name = "NuclearEpochMod"
 dest = "{game_dir}\\ProjectC\\Binaries\\Win64\\ue4ss\\Mods\\NuclearEpochMod\\dlls"
 mods_txt_dir = "{game_dir}\\ProjectC\\Binaries\\Win64\\ue4ss\\Mods"
@@ -409,6 +540,9 @@ target_triple = "x86_64-pc-windows-msvc"
 output_name = "main.dll"
 verify_marker = "queensdomain_mod.log"
 game_dir = "C:\\Games\\Steam\\steamapps\\common\\QueensDomain"
+ue4ss_dir = "{game_dir}\\QueensDomain\\Binaries\\Win64\\ue4ss"
+ue4ss_ref = "C:\\Games\\Steam\\steamapps\\common\\MISERY\\MISERY\\Binaries\\Win64"
+ue4ss_gui_console = true
 mod_folder_name = "QueensDomainMod"
 dest = "{game_dir}\\QueensDomain\\Binaries\\Win64\\ue4ss\\Mods\\QueensDomainMod\\dlls"
 mods_txt_dir = "{game_dir}\\QueensDomain\\Binaries\\Win64\\ue4ss\\Mods"
@@ -429,6 +563,8 @@ target_triple = "x86_64-pc-windows-msvc"
 output_name = "main.dll"
 verify_marker = "sintopia_mod.log"
 game_dir = "C:\\Games\\Steam\\steamapps\\common\\Sintopia"
+ue4ss_dir = "{game_dir}\\Sintopia\\Binaries\\Win64\\ue4ss"
+ue4ss_ref = "C:\\Games\\Steam\\steamapps\\common\\MISERY\\MISERY\\Binaries\\Win64"
 mod_folder_name = "SintopiaMod"
 dest = "{game_dir}\\Sintopia\\Binaries\\Win64\\ue4ss\\Mods\\SintopiaMod\\dlls"
 mods_txt_dir = "{game_dir}\\Sintopia\\Binaries\\Win64\\ue4ss\\Mods"
