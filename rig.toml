@@ -1,0 +1,33 @@
+default = "bossgangsters-mod"
+
+[target.bossgangsters-mod]
+kind = "mod"
+package = "bossgangsters-mod"
+profile = "release"
+target_triple = "x86_64-pc-windows-msvc"
+output_name = "bossgangsters_mod.dll"
+game_dir = "C:\\Games\\Steam\\steamapps\\common\\The Boss Gangsters Nightlife"
+dest = "{game_dir}\\BepInEx\\plugins\\bossgangsters-mod"
+hot_reload_pattern = "{stem}.unityforge.gen{n}.{ext}"
+shim_csproj = "unityforge/cs-shim-mono/Unityforge.Shim.Mono.csproj"
+shim_output = "unityforge/cs-shim-mono/bin/Release/netstandard2.1/Unityforge.Shim.Mono.dll"
+
+[target.bossgangsters-mod.shim_props]
+BepInExDir = "{game_dir}\\BepInEx"
+UnityDir = "{unity_dir}"
+
+[target.grounded2-mod]
+kind = "mod"
+package = "grounded2-mod"
+profile = "release"
+target_triple = "x86_64-pc-windows-msvc"
+output_name = "main.dll"
+game_name_regex = "Grounded"
+game_sub_path = "Augusta/Binaries/WinGRTS"
+mod_folder_name = "Grounded2Mod"
+dest = "{game_dir}\\Augusta\\Binaries\\WinGRTS\\ue4ss\\Mods\\Grounded2Mod\\dlls"
+mods_txt_dir = "{game_dir}\\Augusta\\Binaries\\WinGRTS\\ue4ss\\Mods"
+dist_name = "grounded2-mod.zip"
+with = [
+    { src = "grounded2-mod/settings.example.json", dst = "../settings.example.json", optional = true },
+]
