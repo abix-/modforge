@@ -27,3 +27,7 @@ obenseuer-mod/output/
 # C# shim build output (dotnet build artifacts)
 unityforge/cs-shim-*/bin/
 unityforge/cs-shim-*/obj/
+
+# Large decompiled dumps live in private git.internal/abix/re-graveyard
+horsey-mod/research/decompiled/*
+!horsey-mod/research/decompiled/README.md
