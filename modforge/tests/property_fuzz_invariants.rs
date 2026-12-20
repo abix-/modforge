@@ -4,7 +4,7 @@
 //! randomized operation streams, extreme boundary/NaN inputs, and truncated/corrupt byte
 //! slices so edge-case panics and conservation leaks are caught automatically.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 use glam::Vec2;
 use modforge::banking::BankingSystem;
@@ -12,10 +12,6 @@ use modforge::causal_bus::{CausalBus, WorldImpulse};
 use modforge::combat::BodyArea;
 use modforge::craft_engine::{
     MaterialSample, ProcessKind, ProcessParams, ToolingTier, run_process,
-};
-use modforge::craft_feel::{ComfortItem, GatherFlow, compute_comfort};
-use modforge::dialogue_gen::{
-    SpeakerTone, SpeechIntent, WorldContext as DialogueWorldContext, compose_line,
 };
 use modforge::drug_economy::{ChemVector as DrugChemVector, DrugEconomy, SpeciesBiology};
 use modforge::economy::{FenceNetwork, MarketBoard};
@@ -27,25 +23,20 @@ use modforge::fire::{Fire, FireDef, put_out as fire_put_out, sounds as fire_soun
 use modforge::flourishing::{CozyVerb, FlourishingBoard, hobby_of};
 use modforge::forensics::{ForensicsLab, TraceKind};
 use modforge::gen_world::EcoNiche;
-use modforge::gun_feel::GunFlow;
 use modforge::item::{
     Armor, BASE_INVENTORY_SLOTS, Equipment, Inventory, ItemDef, ItemKind, ItemRegistry, ItemStack,
     MAX_INVENTORY_SLOTS,
 };
-use modforge::loot_juice::fanfare_for_tier;
-use modforge::movement_feel::MovementFlow;
 use modforge::npc_finances::ShopKind;
 use modforge::organizations::{
     DiplomaticStance, OrgKind, OrganizationLedger, generate_org_identity,
 };
-use modforge::parry_block::GuardFlow;
 use modforge::power::{MunicipalGrid, share as power_share};
 use modforge::prison::{InmateStatus, PrisonSystem};
 use modforge::property::{ParcelBounds, PropertyKind, PropertyLedger};
 use modforge::rituals::active_ritual;
 use modforge::rules::{RuleGraph, Trigger};
 use modforge::stealth_takedown::{DistractionLure, is_behind_target, lure_attracts_guard};
-use modforge::style_meter::StyleMeter;
 use modforge::wanted::{ClueKind as WantedClueKind, WantedState, WantedWorld};
 use modforge::kernels::advanced::{
     FactionKind, MetaSymmetryEngine, PatentAndFactoryEngine, StructuralGraph, StructuralPiece,
@@ -556,89 +547,6 @@ proptest! {
     }
 
     #[test]
-    fn prop_parry_block_guard_flow_never_nans_and_bounds_damage(
-        ops in prop::collection::vec((0u8..4, 0.0f32..200.0f32), 1..80)
-    ) {
-        let mut g = GuardFlow::default();
-        for (op, dmg) in ops {
-            match op {
-                0 => g.set_blocking(true),
-                1 => g.set_blocking(false),
-                2 => g.tick(),
-                _ => {
-                    let res = g.on_incoming_hit(dmg);
-                    prop_assert!(res.damage_taken_mult.is_finite());
-                    prop_assert!((0.0..=1.0).contains(&res.damage_taken_mult));
-                }
-            }
-            prop_assert!(g.posture.is_finite());
-        }
-    }
-
-    #[test]
-    fn prop_gun_feel_active_reload_and_bloom_stay_finite_and_bounded(
-        ops in prop::collection::vec((0u8..4, 0.001f32..0.5f32), 1..80)
-    ) {
-        let mut gun = GunFlow::default();
-        for (op, val) in ops {
-            match op {
-                0 => gun.start_reload(),
-                1 => {
-                    let _ = gun.tap_active_reload();
-                }
-                2 => {
-                    let (spread, recoil) = gun.on_shot(val);
-                    prop_assert!(spread.is_finite() && spread >= 0.0);
-                    prop_assert!(recoil.is_finite() && recoil >= 0.0);
-                }
-                _ => {
-                    let _ = gun.tick(val, 1.8);
-                }
-            }
-        }
-        let (trauma, hz) = GunFlow::impact_feedback(true, true);
-        prop_assert!(trauma.is_finite() && (0.0..=1.0).contains(&trauma));
-        if let Some(freq) = hz {
-            prop_assert!(freq.is_finite() && freq > 0.0);
-        }
-    }
-
-    #[test]
-    fn prop_movement_feel_coyote_buffer_and_slide_stay_finite(
-        ops in prop::collection::vec((0u8..3, any::<bool>(), any::<bool>()), 1..80)
-    ) {
-        let mut mv = MovementFlow::default();
-        for (op, grounded, sprinting) in ops {
-            match op {
-                0 => mv.press_jump(),
-                1 => {
-                    let _ = mv.try_slide(grounded, sprinting);
-                }
-                _ => {
-                    let (_jumped, speed_mult) = mv.tick(grounded);
-                    prop_assert!(speed_mult.is_finite() && speed_mult > 0.0);
-                }
-            }
-        }
-    }
-
-    #[test]
-    fn prop_style_meter_ranks_and_hype_stay_finite_and_bounded(
-        ops in prop::collection::vec((any::<bool>(), 0.0f32..250.0f32, 0.0f32..3.0f32), 1..60)
-    ) {
-        let mut meter = StyleMeter::default();
-        for (is_event, pts, dt) in ops {
-            if is_event {
-                let _ = meter.record_event("COMBO", pts, pts > 100.0);
-            } else {
-                meter.tick(dt);
-            }
-            let hype = meter.viewer_hype_mult();
-            prop_assert!(hype.is_finite() && hype >= 1.0);
-        }
-    }
-
-    #[test]
     fn prop_stealth_takedown_behind_check_and_lures_handle_degenerate_vectors(
         ax in -200.0f32..200.0f32,
         az in -200.0f32..200.0f32,
@@ -679,65 +587,6 @@ proptest! {
             prop_assert!(combo.damage.is_finite() && combo.damage >= 0.0);
             prop_assert!(combo.knockback.is_finite());
         }
-    }
-
-    #[test]
-    fn prop_loot_juice_fanfare_monotonic_height_and_ascending_chimes(
-        t1 in 0u8..=10u8,
-        t2 in 0u8..=10u8,
-    ) {
-        let (lo, hi) = if t1 <= t2 { (t1, t2) } else { (t2, t1) };
-        let f_lo = fanfare_for_tier(lo);
-        let f_hi = fanfare_for_tier(hi);
-        prop_assert!(f_lo.beam_height_m <= f_hi.beam_height_m);
-        for f in [&f_lo, &f_hi] {
-            for c in f.beam_rgb {
-                prop_assert!(c.is_finite() && (0.0..=1.0).contains(&c));
-            }
-            for w in f.chime_chord_hz.windows(2) {
-                prop_assert!(w[0].is_finite() && w[1].is_finite() && w[0] < w[1]);
-            }
-        }
-    }
-
-    #[test]
-    fn prop_craft_feel_gather_weakspot_and_valheim_comfort_monotonic(
-        hits in prop::collection::vec((any::<bool>(), any::<bool>()), 1..40),
-        item_mask in any::<u8>(),
-    ) {
-        let mut gf = GatherFlow::default();
-        for (weakspot, finished) in hits {
-            let s = gf.on_gather_hit(weakspot, finished);
-            prop_assert!(s.yield_mult.is_finite() && s.yield_mult >= 1.0);
-            prop_assert!(s.streak <= 6);
-            prop_assert!(s.chime_hz.is_finite() && s.chime_hz > 0.0);
-        }
-
-        let all_items = [
-            ComfortItem::ShelterRoof,
-            ComfortItem::Bed,
-            ComfortItem::HearthOrFurnace,
-            ComfortItem::Workbench,
-            ComfortItem::Rug,
-            ComfortItem::TableAndChair,
-            ComfortItem::ArtOrTrophy,
-            ComfortItem::Television,
-        ];
-        let mut set = BTreeSet::new();
-        for (bit, &item) in all_items.iter().enumerate() {
-            if (item_mask & (1u8 << bit)) != 0 {
-                set.insert(item);
-            }
-        }
-        let base = compute_comfort(&set);
-        prop_assert!(base.duration_secs.is_finite() && base.duration_secs >= 0.0);
-        prop_assert!(base.stamina_regen_mult.is_finite() && base.stamina_regen_mult >= 1.0);
-        prop_assert!(base.health_regen_per_min.is_finite() && base.health_regen_per_min >= 0.0);
-
-        set.insert(ComfortItem::Bed);
-        let with_bed = compute_comfort(&set);
-        prop_assert!(with_bed.comfort_score >= base.comfort_score);
-        prop_assert!(with_bed.duration_secs >= base.duration_secs);
     }
 
     #[test]
@@ -862,66 +711,6 @@ proptest! {
             let now_sum = credits["owner"] + credits["rival"];
             prop_assert_eq!(now_sum, initial_sum, "patent royalties must conserve credits");
         }
-    }
-
-    #[test]
-    fn prop_dialogue_gen_compose_line_deterministic_nonempty_and_bounded(
-        seed in any::<u64>(),
-        hour in 0u8..24u8,
-        storm in any::<bool>(),
-        tone_idx in 0usize..6usize,
-        intent_idx in 0usize..6usize,
-    ) {
-        let tones = [
-            SpeakerTone::Warm,
-            SpeakerTone::Formal,
-            SpeakerTone::Bold,
-            SpeakerTone::Abrasive,
-            SpeakerTone::Nervous,
-            SpeakerTone::Weary,
-        ];
-        let intents = [
-            SpeechIntent::SocialGreeting {
-                listener_name: "Alex".into(),
-                affinity: 40,
-            },
-            SpeechIntent::PoliceHalt {
-                officer_name: "Deputy".into(),
-                stars: 2,
-                suspect_armed: false,
-            },
-            SpeechIntent::PolicePursuit {
-                officer_name: "Deputy".into(),
-                stars: 3,
-                suspect_armed: true,
-            },
-            SpeechIntent::WitnessCallout {
-                witness_name: "Mara".into(),
-                crime_label: "theft".into(),
-                stars: 1,
-            },
-            SpeechIntent::ShopPitch {
-                shop_name: "Bakery".into(),
-                item_name: "bread".into(),
-                price: 12,
-            },
-            SpeechIntent::RumorShare {
-                subject_name: "Dell".into(),
-                org_name: "Mill".into(),
-            },
-        ];
-        let ctx = DialogueWorldContext {
-            sim_hour: hour,
-            storm_warning: storm,
-            pleasure: 0.6,
-            town_unrest: 0.2,
-        };
-        let line1 = compose_line(&intents[intent_idx], tones[tone_idx], &ctx, seed);
-        let line2 = compose_line(&intents[intent_idx], tones[tone_idx], &ctx, seed);
-        prop_assert_eq!(&line1, &line2);
-        prop_assert!(!line1.trim().is_empty());
-        let has_brace = line1.contains('{') || line1.contains('}');
-        prop_assert!(!has_brace, "composed dialogue line leaked raw template braces");
     }
 
     #[test]

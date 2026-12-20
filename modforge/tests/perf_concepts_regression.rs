@@ -24,20 +24,16 @@ use modforge::causal_bus::{CausalBus, WorldImpulse};
 use modforge::faction::EnforcerKind;
 use modforge::fire::{Fire, FireDef};
 use modforge::forensics::{ForensicsLab, TraceKind};
-use modforge::gun_feel::GunFlow;
 use modforge::item::ItemStack;
 use modforge::kernels::advanced::*;
 use modforge::kernels::sim::*;
-use modforge::movement_feel::MovementFlow;
 use modforge::organizations::{OrgKind, OrganizationLedger};
-use modforge::parry_block::GuardFlow;
 use modforge::property::PropertyLedger;
 use modforge::ram_index::town_goap::*;
 use modforge::ram_index::{
     BackgroundSaver, CausalGraph, DEFAULT_ZSTD_LEVEL, ReusableGoapPlanner, UniformGrid, WorldIndex,
     ZSTD_MAGIC, decode_compressed_snapshot,
 };
-use modforge::style_meter::StyleMeter;
 use modforge::universe::UniverseSim;
 use modforge::wanted::{ClueKind as WantedClueKind, WantedProfile, WantedWorld};
 use serde::{Deserialize, Serialize};
@@ -681,10 +677,6 @@ fn concept_hot_struct_cache_line_size_ratchet() {
         ("FireDef", size_of::<FireDef>(), 16),
         ("RoomAtmos", size_of::<RoomAtmos>(), 80),
         ("ChemVector", size_of::<ChemVector>(), 20),
-        ("GuardFlow", size_of::<GuardFlow>(), 8),
-        ("MovementFlow", size_of::<MovementFlow>(), 8),
-        ("GunFlow", size_of::<GunFlow>(), 20),
-        ("StyleMeter", size_of::<StyleMeter>(), 40),
         ("ItemStack", size_of::<ItemStack>(), 216),
         ("WantedProfile", size_of::<WantedProfile>(), 56),
     ];

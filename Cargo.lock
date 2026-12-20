@@ -1864,6 +1864,8 @@ dependencies = [
  "clap",
  "crossbeam-channel",
  "fastrand",
+ "fixedbitset",
+ "foldhash 0.2.0",
  "glam 0.32.1",
  "hex",
  "hudhook",
@@ -1871,24 +1873,20 @@ dependencies = [
  "insta",
  "kfc-base",
  "memchr",
+ "noise",
  "object",
- "pane-ai",
- "pane-ctrl",
- "pane-econ",
- "pane-mcp",
- "pane-ops",
- "pane-rpg",
- "pane-universe",
- "pane-worldgen",
  "parking_lot",
  "patternsleuth",
  "pdb",
+ "petgraph",
  "proptest",
  "regex",
  "region 4.0.0",
  "retour",
+ "rustc-hash 2.1.4",
  "serde",
  "serde_json",
+ "slotmap",
  "smallvec",
  "socket2",
  "tiny_http",
@@ -2022,113 +2020,6 @@ dependencies = [
  "serde",
  "serde_json",
  "ueforge",
-]
-
-[[package]]
-name = "pane-ai"
-version = "0.2.0"
-dependencies = [
- "bincode",
- "fixedbitset",
- "foldhash 0.2.0",
- "pane-rpg",
- "pane-win",
- "pane-worldgen",
- "parking_lot",
- "petgraph",
- "rustc-hash 2.1.4",
- "serde",
- "serde_json",
- "slotmap",
- "zstd",
-]
-
-[[package]]
-name = "pane-ctrl"
-version = "0.2.0"
-dependencies = [
- "serde",
- "serde_json",
-]
-
-[[package]]
-name = "pane-econ"
-version = "0.2.0"
-dependencies = [
- "pane-worldgen",
- "serde",
-]
-
-[[package]]
-name = "pane-mcp"
-version = "0.2.0"
-dependencies = [
- "pane-ctrl",
- "serde",
- "serde_json",
-]
-
-[[package]]
-name = "pane-ops"
-version = "0.2.0"
-dependencies = [
- "pane-ctrl",
- "pane-mcp",
- "parking_lot",
- "serde_json",
-]
-
-[[package]]
-name = "pane-rpg"
-version = "0.2.0"
-dependencies = [
- "arc-swap",
- "parking_lot",
- "serde",
- "serde_json",
- "smallvec",
-]
-
-[[package]]
-name = "pane-universe"
-version = "0.2.0"
-dependencies = [
- "bincode",
- "fastrand",
- "fixedbitset",
- "foldhash 0.2.0",
- "glam 0.32.1",
- "noise",
- "pane-ai",
- "pane-econ",
- "pane-ops",
- "pane-rpg",
- "pane-worldgen",
- "parking_lot",
- "petgraph",
- "rustc-hash 2.1.4",
- "serde",
- "serde_json",
- "slotmap",
- "smallvec",
- "zstd",
-]
-
-[[package]]
-name = "pane-win"
-version = "0.2.0"
-dependencies = [
- "windows-sys 0.61.2",
-]
-
-[[package]]
-name = "pane-worldgen"
-version = "0.2.0"
-dependencies = [
- "fastrand",
- "glam 0.32.1",
- "rustc-hash 2.1.4",
- "serde",
 ]
 
 [[package]]

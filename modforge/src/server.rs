@@ -20,9 +20,18 @@ use tiny_http::{Header, Method, Response, Server};
 /// 1 MiB is ~1000x the largest legitimate op payload we ship.
 const MAX_BODY_BYTES: u64 = 1 << 20;
 
-/// Constant-time byte-string compare backed by `pane-ctrl`.
+/// Constant-time byte-string compare. Avoids the early-exit timing
+/// signal in `==` for auth-token equality. Localhost weakens the
+/// attacker model but the fix is ~5 LoC. No excuse to skip it.
 fn ct_eq(a: &[u8], b: &[u8]) -> bool {
-    pane_ctrl::ct_eq(a, b)
+    if a.len() != b.len() {
+        return false;
+    }
+    let mut diff: u8 = 0;
+    for i in 0..a.len() {
+        diff |= a[i] ^ b[i];
+    }
+    diff == 0
 }
 
 /// Configuration for the embedded server.
