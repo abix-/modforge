@@ -11,8 +11,6 @@
 //! async runtime. Connect with
 //! `claude mcp add --transport http <name> http://127.0.0.1:<port>/mcp`.
 
-use serde_json::{Value as Json, json};
-
 use crate::ops::OP_REGISTRY;
 
 /// Serve the op registry as MCP tools on `127.0.0.1:<port>/mcp`. `name`
@@ -31,54 +29,20 @@ where
 /// The answer to one POSTed JSON-RPC message: its response's bytes, or no
 /// bytes for a notification (the listener answers 202).
 pub fn answer(body: &str, name: &str) -> Vec<u8> {
-    let srv = pane_mcp::McpServer::new(
-        name,
-        env!("CARGO_PKG_VERSION"),
-        "ops lists every op the game has registered with its arguments and what it does; op runs one by name with its arguments as a JSON object.",
-    )
-    .tool(
-        pane_mcp::ToolDef::new(
-            "ops",
-            "Every op the game has registered: its name, what it does, and an example of its arguments.",
-            json!({"type": "object", "properties": {
-                "name": {"type": "string", "description": "only the ops whose name holds this"}
-            }}),
-        ),
-        |args| {
-            let filter = args.get("name").and_then(Json::as_str).unwrap_or_default();
-            let mut list = OP_REGISTRY.list_json();
-            if let Some(ops) = list["ops"].as_array_mut() {
-                ops.retain(|o| o["name"].as_str().is_some_and(|n| n.contains(filter)));
-            }
-            pane_mcp::ToolResult::ok_json(&list)
-        },
-    )
-    .tool(
-        pane_mcp::ToolDef::new(
-            "op",
-            "Run one registered op by name with its JSON arguments, as the game's control plane does, and give its result.",
-            json!({"type": "object", "properties": {
-                "name": {"type": "string", "description": "the op's name, as ops gives it"},
-                "args": {"type": "object", "description": "the op's arguments; leave out for none"}
-            }, "required": ["name"]}),
-        ),
-        |args| match args.get("name").and_then(Json::as_str) {
-            Some(op) => match OP_REGISTRY
-                .dispatch(op, &args.get("args").cloned().unwrap_or(Json::Null))
-                .unwrap_or_else(|| Err(format!("no op named {op}; ops lists them")))
-            {
-                Ok(value) => pane_mcp::ToolResult::ok_json(&value),
-                Err(e) => pane_mcp::ToolResult::err(e),
-            },
-            None => pane_mcp::ToolResult::err("name: the op's name"),
-        },
-    );
-    srv.handle_json(body).unwrap_or_default()
+    OP_REGISTRY
+        .to_mcp_server(
+            name,
+            env!("CARGO_PKG_VERSION"),
+            "ops lists every op the game has registered with its arguments and what it does; op runs one by name with its arguments as a JSON object.",
+        )
+        .handle_json(body)
+        .unwrap_or_default()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::{Value as Json, json};
 
     fn asked(body: Json) -> Json {
         serde_json::from_slice(&answer(&body.to_string(), "test")).unwrap()
