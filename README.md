@@ -5,6 +5,14 @@
 A Rust toolkit for building mods across Unreal Engine, Unity,
 and native games.
 
+## Visibility and Standalone Build
+
+`abix-/modforge` is **public and 100% self-contained** (zero private
+dependencies). It holds 42 hook/UE/Unity runtime modules plus 127 shared
+simulation modules consumed by public mods and games. Anyone cloning this
+repository can build directly with `cargo check -p modforge` or
+`cargo check -p <mod-crate>`.
+
 Ueforge supports UE5 mods, Unityforge supports Unity mods, and
 native games such as Horsey Game use Modforge directly.
 
