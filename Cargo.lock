@@ -462,9 +462,9 @@ dependencies = [
 
 [[package]]
 name = "cookie"
-version = "0.18.2"
+version = "0.18.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1a373e3602691c3cdea496d2f0ee5935151e6168fe87739483c463db1b2f2f87"
+checksum = "6d1051564d50bd034562c2205b1757823903e6bdf5f9cc4b0bb1d3d757889010"
 dependencies = [
  "percent-encoding",
  "time",
@@ -594,9 +594,9 @@ dependencies = [
 
 [[package]]
 name = "ctutils"
-version = "0.4.2"
+version = "0.4.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7d5515a3834141de9eafb9717ad39eea8247b5674e6066c404e8c4b365d2a29e"
+checksum = "46e5308b8efe0682b61acf9a49226e64aadfad52dfe9d6e21566550b0bc3ae13"
 dependencies = [
  "cmov",
 ]
@@ -792,9 +792,9 @@ checksum = "77ce24cb58228fbb8aa041425bb1050850ac19177686ea6e0f41a70416f56fdb"
 
 [[package]]
 name = "form_urlencoded"
-version = "1.2.2"
+version = "1.2.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "cb4cb245038516f5f85277875cdaa4f7d2c9a0fa0468de06ed190163b1581fcf"
+checksum = "afa489199eaffb1211795df1c6236ce1ad0d41a6fa45250add73e3b02420f06e"
 dependencies = [
  "percent-encoding",
 ]
@@ -1864,8 +1864,6 @@ dependencies = [
  "clap",
  "crossbeam-channel",
  "fastrand",
- "fixedbitset",
- "foldhash 0.2.0",
  "glam 0.32.1",
  "hex",
  "hudhook",
@@ -1873,20 +1871,24 @@ dependencies = [
  "insta",
  "kfc-base",
  "memchr",
- "noise",
  "object",
+ "pane-ai",
+ "pane-ctrl",
+ "pane-econ",
+ "pane-mcp",
+ "pane-ops",
+ "pane-rpg",
+ "pane-universe",
+ "pane-worldgen",
  "parking_lot",
  "patternsleuth",
  "pdb",
- "petgraph",
  "proptest",
  "regex",
  "region 4.0.0",
  "retour",
- "rustc-hash 2.1.4",
  "serde",
  "serde_json",
- "slotmap",
  "smallvec",
  "socket2",
  "tiny_http",
@@ -2020,6 +2022,113 @@ dependencies = [
  "serde",
  "serde_json",
  "ueforge",
+]
+
+[[package]]
+name = "pane-ai"
+version = "0.2.0"
+dependencies = [
+ "bincode",
+ "fixedbitset",
+ "foldhash 0.2.0",
+ "pane-rpg",
+ "pane-win",
+ "pane-worldgen",
+ "parking_lot",
+ "petgraph",
+ "rustc-hash 2.1.4",
+ "serde",
+ "serde_json",
+ "slotmap",
+ "zstd",
+]
+
+[[package]]
+name = "pane-ctrl"
+version = "0.2.0"
+dependencies = [
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "pane-econ"
+version = "0.2.0"
+dependencies = [
+ "pane-worldgen",
+ "serde",
+]
+
+[[package]]
+name = "pane-mcp"
+version = "0.2.0"
+dependencies = [
+ "pane-ctrl",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "pane-ops"
+version = "0.2.0"
+dependencies = [
+ "pane-ctrl",
+ "pane-mcp",
+ "parking_lot",
+ "serde_json",
+]
+
+[[package]]
+name = "pane-rpg"
+version = "0.2.0"
+dependencies = [
+ "arc-swap",
+ "parking_lot",
+ "serde",
+ "serde_json",
+ "smallvec",
+]
+
+[[package]]
+name = "pane-universe"
+version = "0.2.0"
+dependencies = [
+ "bincode",
+ "fastrand",
+ "fixedbitset",
+ "foldhash 0.2.0",
+ "glam 0.32.1",
+ "noise",
+ "pane-ai",
+ "pane-econ",
+ "pane-ops",
+ "pane-rpg",
+ "pane-worldgen",
+ "parking_lot",
+ "petgraph",
+ "rustc-hash 2.1.4",
+ "serde",
+ "serde_json",
+ "slotmap",
+ "smallvec",
+ "zstd",
+]
+
+[[package]]
+name = "pane-win"
+version = "0.2.0"
+dependencies = [
+ "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "pane-worldgen"
+version = "0.2.0"
+dependencies = [
+ "fastrand",
+ "glam 0.32.1",
+ "rustc-hash 2.1.4",
+ "serde",
 ]
 
 [[package]]
@@ -2645,9 +2754,9 @@ dependencies = [
 
 [[package]]
 name = "serde_json"
-version = "1.0.151"
+version = "1.0.157"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c841b55ecdae098c80dcae9cf767f6f8a0c2cdb3416bbef72181df4d0fe73f14"
+checksum = "debc07d7854b58dfc9e9b75c1ed833dbc8fa7e5a1458fc0c7e33d217567eb9cc"
 dependencies = [
  "itoa",
  "memchr",
@@ -2886,7 +2995,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "32497e9a4c7b38532efcdebeef879707aa9f794296a4f0244f6f69e9bc8574bd"
 dependencies = [
  "fastrand",
- "getrandom 0.4.3",
+ "getrandom 0.3.4",
  "once_cell",
  "rustix",
  "windows-sys 0.61.2",
@@ -3190,9 +3299,9 @@ dependencies = [
 
 [[package]]
 name = "url"
-version = "2.5.8"
+version = "2.5.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ff67a8a4397373c3ef660812acab3268222035010ab8680ec4215f38ba3d0eed"
+checksum = "f00cd2407bb42c0ef17be88d4cf020f5cceffd121665bac9b8b9493a369b3b1a"
 dependencies = [
  "form_urlencoded",
  "idna",
@@ -3789,27 +3898,27 @@ dependencies = [
 
 [[package]]
 name = "zstd"
-version = "0.13.3"
+version = "0.13.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e91ee311a569c327171651566e07972200e76fcfe2242a4fa446149a3881c08a"
+checksum = "b04655dc7bf4abd8ebe23dac6bef20fceea52a29ad19e37a4101b3951d7e8b45"
 dependencies = [
  "zstd-safe",
 ]
 
 [[package]]
 name = "zstd-safe"
-version = "7.2.4"
+version = "7.4.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "8f49c4d5f0abb602a93fb8736af2a4f4dd9512e36f7f570d66e65ff867ed3b9d"
+checksum = "df2575690b2a3eccad509fe7898cdde32a5afca06a06449ff4dcfb318c7b7281"
 dependencies = [
  "zstd-sys",
 ]
 
 [[package]]
 name = "zstd-sys"
-version = "2.0.16+zstd.1.5.7"
+version = "2.2.0+zstd.1.6.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "91e19ebc2adc8f83e43039e79776e3fda8ca919132d68a1fed6a5faca2683748"
+checksum = "c3f4089cda6dda4dc43c43dd9f8964140064fd2f752f3da46c3a483c3c175160"
 dependencies = [
  "cc",
  "pkg-config",

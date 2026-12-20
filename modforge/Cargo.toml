@@ -28,10 +28,14 @@ crate-type = ["rlib"]
 pdb = { version = "0.8", optional = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
+pane-ai = { path = "../../pane/crates/pane-ai" }
 pane-ctrl = { path = "../../pane/crates/pane-ctrl" }
+pane-econ = { path = "../../pane/crates/pane-econ" }
 pane-mcp = { path = "../../pane/crates/pane-mcp" }
 pane-ops = { path = "../../pane/crates/pane-ops" }
 pane-rpg = { path = "../../pane/crates/pane-rpg" }
+pane-universe = { path = "../../pane/crates/pane-universe" }
+pane-worldgen = { path = "../../pane/crates/pane-worldgen" }
 parking_lot = { workspace = true }
 arc-swap = { workspace = true }
 anyhow = { workspace = true }
@@ -56,22 +60,6 @@ windows-sys = { workspace = true, features = [
     "Win32_Graphics_Gdi",
 ] }
 tiny_http = { workspace = true }
-# Structure vocabulary math used by the runtime and integrations.
-# The same glam as Bevy 0.19 (0.32), so topside passes Bevy's Vec2 and
-# Vec3 straight in; move only when Bevy moves. serde: a person's state
-# is saved (topside saves).
-glam = { version = "0.32", features = ["serde"] }
-# Terrain noise for modforge::worldgen (the crate Endless used).
-noise = "0.9"
-# Fast-in-RAM indexed world storage, sparse graphs, and compressed saves
-# (benchmarked winners already present in topside's Cargo.lock. Zero net-new deps).
-slotmap = { version = "1.1", features = ["serde"] }
-fixedbitset = "0.5"
-rustc-hash = "2.1"
-foldhash = "0.2"
-petgraph = { version = "0.8", features = ["serde-1"] }
-bincode = { version = "2", features = ["serde"] }
-zstd = "0.13"
 socket2 = { workspace = true }
 ureq = { workspace = true, optional = true }
 hex = { workspace = true, optional = true }
@@ -166,8 +154,11 @@ workspace = true
 optional = true
 
 [dev-dependencies]
+bincode = { version = "2", features = ["serde"] }
+glam = { version = "0.32", features = ["serde"] }
 insta = { workspace = true }
 proptest = { workspace = true }
+zstd = "0.13"
 
 [lints]
 workspace = true
