@@ -1,15 +1,16 @@
 # grounded2mods workspace docs
 
-> **Authoritative on:** workspace-level concerns. Cross-cutting
-> open work, chronology of milestones across all crates. Per-crate
-> docs live next to the code in each crate's `docs/` folder.
+> **Authoritative on:** workspace-level concerns: chronology of
+> milestones across all crates. Per-crate docs live next to the code
+> in each crate's `docs/` folder. Open work is the todo on each
+> project's onelog page.
 
 ## What's here
 
 | File | Authoritative on |
 |---|---|
 | [building.md](building.md) | Workspace build prerequisites. |
-| [todo.md](todo.md) | Open work across the workspace, ordered by leverage. |
+| [input-key.md](input-key.md) | What live testing on MISERY proved about Unreal's keyboard input. |
 | [changelog.md](changelog.md) | Chronological history of milestones, investigations, and design pivots across every crate. |
 | [credits.md](credits.md) | Projects, tools, authors, and game studios credited by the workspace. |
 | [decomp](../decomp/README.md) | Decompiler implementation, build instructions, sample output, and the retired Falcon prototype. |
@@ -37,8 +38,12 @@ When you add a new game mod to the workspace:
    crate.
 3. Per-feature deep-dives go in that `docs/` folder.
 4. Update the table above so the workspace index lists it.
-5. Cross-cutting open work for the new mod lives in this
-   workspace `todo.md`.
+5. Open work for the new mod lives in the todo on its own
+   onelog page; work shared by several mods goes on `modforge`.
+
+## Moving code out of Survivalist
+
+Survivalist extraction means moving existing engine-independent code out of the mod. Do not invent new planner, queue, registry, definition, or state types just to generalize it. Prefer direct code moves and small pure functions over new framework APIs. Survivalist keeps its existing game-specific control flow, Unity access, content, and behavior. An extraction row is complete only when the reusable code has moved without adding a speculative system.
 
 ## Doc rules
 

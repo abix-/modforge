@@ -879,7 +879,7 @@ same `ApplyDamage` entry as damage, but with negative `Damage` and
 This makes the current implementation of `impact_resistance` a
 **hard regression on a core gameplay item**. The skill is unusable
 as currently shipped without crippling healing. The path forward is
-the status-effect migration tracked in [`todo.md`](todo.md):
+the status-effect migration tracked in the `grounded2-mod` onelog todo:
 move `impact_resistance` to `EStatusEffectType::DamageReductionMultiplier`
 (or `FallDamage`), filtered by damage type so healing events are
 not affected. Until that lands, players must keep the skill toggled

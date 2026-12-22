@@ -166,8 +166,8 @@ Framework-side optimization opportunities (REGISTRY mutex ->
 atomic, `AddUObjectCreateListener` integration, the
 `in_synthetic_refresh` AtomicBool) live in ueforge's
 [`PERFORMANCE.md`](../../ueforge/docs/PERFORMANCE.md) "What
-ueforge already does for you" and the open work in the
-workspace [`docs/todo.md`](../../docs/todo.md).
+ueforge already does for you" and the todo on the `modforge`
+onelog page.
 
 ## Methodology + confidence
 

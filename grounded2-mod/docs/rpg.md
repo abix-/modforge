@@ -4,7 +4,7 @@
 > skills, kill detection, persistence, the ImGui tab, and how the
 > apply step writes skill values into the running game.
 
-For the project's open work see [`todo.md`](todo.md). For the
+The project's open work is the todo on its onelog page. For the
 distribution / loader story see [`ue4ss-port.md`](ue4ss-port.md).
 For build instructions see [`building.md`](building.md).
 
@@ -162,7 +162,7 @@ catches nothing. The multicast path was the right answer; see
 Some legitimate player kills resolve `InstigatorController` to
 `/Script/CoreUObject (Package)` (object index 0, the
 default-constructed FWeakObjectPtr). Player loses XP for those
-kills. Tracked in [`todo.md`](todo.md). Investigation plan:
+kills. Tracked in the `grounded2-mod` onelog todo. Investigation plan:
 hook `ApplyDamageFromInfo` upstream and cache the killer per
 HealthComponent before the multicast fires.
 
@@ -330,8 +330,8 @@ Impact, Lifesteal, Crit, Thorns, Max Health, Armor, Attack
 Damage all map to existing `EStatusEffectType` enum values).
 The `StatusEffectApply` Effect type in ueforge
 covers that surface; migration of individual skills from
-CDO-write to status-effect is tracked in
-[`todo.md`](todo.md) and [`damage.md`](damage.md).
+CDO-write to status-effect is tracked in the
+`grounded2-mod` onelog todo and [`damage.md`](damage.md).
 
 ## ImGui tab
 
@@ -395,7 +395,7 @@ on top of the user's base.
 
 ## What's next
 
-Open work tracked in [`todo.md`](todo.md). Highlights:
+Open work is the todo on the `grounded2-mod` onelog page. Highlights:
 
 - Live-instance writes for remaining combat-side skills.
 - Collision / Impact Damage Resistance so high-mobility builds stop

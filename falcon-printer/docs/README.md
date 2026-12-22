@@ -42,8 +42,6 @@
 
 ## Cross-references
 
-- Workspace TODO entry: [`../../docs/todo.md`](../../docs/todo.md)
-  "RE-to-Rust pipeline (falcon-printer)".
 - Source: [`../src/main.rs`](../src/main.rs) (single binary, four subcommands).
 - Sample artifacts produced by this crate:
   [`../../horsey-mod/research/decompiled/rust/`](../../horsey-mod/research/decompiled/rust/).
