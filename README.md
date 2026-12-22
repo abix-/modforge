@@ -119,7 +119,6 @@ See [`unityforge/README.md`](unityforge/README.md) and
 
 Workspace-level docs live in [`docs/`](docs/):
 [`input-key.md`](docs/input-key.md),
-[`changelog.md`](docs/changelog.md),
 [`unityforge-plan.md`](docs/unityforge-plan.md).
 Per-mod docs are linked in the table above. Framework docs:
 [`ueforge/`](ueforge/README.md),

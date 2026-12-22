@@ -888,7 +888,7 @@ off (or refunded) when they want to heal.
 The toggle now properly clears the mask. The apply step writes
 either `mask` (when level>0 AND enabled) or the captured vanilla
 value (when level==0 OR disabled). See
-[`changelog.md`](changelog.md) 2026-05-09 entry.
+the finished 2026-05-09 rows on the `modforge` page in onelog.
 
 #### Observed traces (rock collision and hazard)
 

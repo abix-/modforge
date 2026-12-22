@@ -73,7 +73,8 @@ from the NPC base, with explicit human rendering and the base controller.
 Her faction is copied from the human before the first combat tick. Follow,
 native knife damage, self-defense and replacement passed. The earlier Grunt
 prototype established combat against Pest and Exor; custom-body Exor combat
-has not been rerun. See npc-ai.md and changelog.md.
+has not been rerun. See npc-ai.md and the finished rows on the
+`abioticfactor-mod` page in onelog.
 Inventory, skills and player customization are deferred, not combat prerequisites.
 
 Goal: play on Hard with scaled rewards, raise max skill level from 20 to 100.

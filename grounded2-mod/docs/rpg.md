@@ -155,7 +155,8 @@ kills.
 `Kill` is `Final|Native`. The engine's internal damage path calls
 the C++ method directly, bypassing ProcessEvent. Hooking it
 catches nothing. The multicast path was the right answer; see
-[`changelog.md`](changelog.md) for the full investigation.
+the finished 2026-05-05 rows on the `modforge` page in onelog for the
+full investigation.
 
 ### Known issue: pkg(0) instigator
 
@@ -320,8 +321,8 @@ mechanisms because the underlying damage paths differ. See
   work normally because the reversal only fires on environmental
   damage, not heals or creature combat. This replaced the older
   binary-mask approach (`RequiredDamageTypeFlags = 0xFFFFFFFF`)
-  which blocked bandage heal-ticks; see changelog 2026-05-09
-  for the migration. Full sqrt-curve scaling now works (level
+  which blocked bandage heal-ticks; see the finished
+  2026-05-09 rows on the `modforge` page in onelog for the migration. Full sqrt-curve scaling now works (level
   1 ~10%, level 100 = 100%).
 
 The `UStatusEffectComponent` at +0x1378 is still the

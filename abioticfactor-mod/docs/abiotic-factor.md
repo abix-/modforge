@@ -20,4 +20,4 @@ input. See the RPC reference for the implementation, commands and remaining limi
 | [NPC AI: targets and fighting](npc-ai.md) | Soldier rows, perception numbers, decoded target scoring, the character's attack functions, what Sophia reuses |
 | [Performance](performance.md) | Game-thread cost rules, what is cached, what was measured |
 
-Open and finished work is the todo on the `abioticfactor-mod` page in onelog. [Sophia](sophia.md) holds her readiness and scope; [changelog](changelog.md) is old history. Research findings belong in the topic documents, with their source/test evidence and remaining unknowns. The bot joins and acts through UDP; HTTP supports investigation through permanent Rust tests.
+Open and finished work is the todo on the `abioticfactor-mod` page in onelog. [Sophia](sophia.md) holds her readiness and scope. Research findings belong in the topic documents, with their source/test evidence and remaining unknowns. The bot joins and acts through UDP; HTTP supports investigation through permanent Rust tests.

@@ -37,4 +37,4 @@ The mod's own docs:
 | What the mod costs: loading alongside, mod start, memory | [`performance.md`](performance.md) |
 | Running tests against the live game, recovering, investigating | [`testing.md`](testing.md) |
 | Open work | the todo on the `obenseuer-mod` page in onelog |
-| Done work | [`changelog.md`](changelog.md) |
+| Done work | the finished rows of the same todo |

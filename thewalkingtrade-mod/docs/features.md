@@ -8,9 +8,9 @@ Settings: `thewalkingtrade.json` in the game folder (next to the game exe),
 written with defaults on first run and watched, so edits apply without a
 restart.
 
-Status: **proven** means shown in the live game (see `changelog.md`);
-**not proven** means built and deployed, proof still open (see the todo on
-the `thewalkingtrade-mod` page in onelog).
+Status: **proven** means shown in the live game (a finished row in the todo
+on the `thewalkingtrade-mod` page in onelog); **not proven** means built and
+deployed, proof still open (an open row there).
 
 | Feature | What it does | How | Setting | Status |
 |---|---|---|---|---|

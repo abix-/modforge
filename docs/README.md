@@ -11,7 +11,6 @@
 |---|---|
 | [building.md](building.md) | Workspace build prerequisites. |
 | [input-key.md](input-key.md) | What live testing on MISERY proved about Unreal's keyboard input. |
-| [changelog.md](changelog.md) | Chronological history of milestones, investigations, and design pivots across every crate. |
 | [credits.md](credits.md) | Projects, tools, authors, and game studios credited by the workspace. |
 | [decomp](../decomp/README.md) | Decompiler implementation, build instructions, sample output, and the retired Falcon prototype. |
 | [decomp retrospective](../decomp/docs/retrospective.md) | Assessment of the decompilation work and whether further investment is worthwhile. |
@@ -49,7 +48,8 @@ Survivalist extraction means moving existing engine-independent code out of the 
 
 - **Co-locate.** A doc lives in the same crate as the code it
   documents. The exception is this directory. Only for
-  workspace-spanning concerns (todo, changelog).
+  workspace-spanning concerns. Work, open and finished, is the todo
+  on each project's page in onelog, not a doc.
 - **Authoritative + dated.** Every doc states what it owns at the
   top. Updates note their date.
 - **Update with the change.** When you change behavior, update

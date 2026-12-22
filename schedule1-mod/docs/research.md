@@ -1,7 +1,7 @@
 # schedule1-mod: research
 
 How to read and change the live game. No scores here; scores
-live in [status.md](status.md). Claims about vanilla internals
+live on the `schedule1-mod` page in onelog. Claims about vanilla internals
 are tracked in [certainty-tracking.md](certainty-tracking.md).
 
 ## Control plane

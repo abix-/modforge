@@ -39,7 +39,7 @@
 /// **NOT `#[non_exhaustive]`**: every consumer constructs `ModDef`
 /// as a struct literal in their `lib.rs`. Adding a field IS a
 /// breaking change for all consumers, but in this monorepo we
-/// update them atomically. Document new fields in `changelog.md`.
+/// update them atomically. Document new fields in their doc comments.
 pub struct ModDef {
     /// Display name (UTF-8). Becomes UE4SS `ModName`.
     pub name: &'static str,

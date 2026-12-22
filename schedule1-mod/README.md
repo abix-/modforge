@@ -50,10 +50,9 @@ Copy both DLLs into the MelonLoader mods directory:
 
 ## Documentation
 
-- [Current status](docs/status.md)
 - [Research](docs/research.md)
 - [Certainty tracking](docs/certainty-tracking.md)
-- Open issues: the schedule1-mod todo in onelog
+- Current status and work: the schedule1-mod page in onelog
 - [Plan](docs/plan.md)
 
 ## File layout

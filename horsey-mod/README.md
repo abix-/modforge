@@ -125,8 +125,8 @@ add a small launcher EXE that combines "start Horsey via Steam" with
 ## Current work
 
 Resolver hardening, extended-gene population support, safe sidecar
-persistence, and scene automation are tracked in
-[`docs/todo.md`](docs/todo.md).
+persistence, and scene automation are tracked in the `horsey-mod` todo
+in onelog.
 
 ## Files
 
