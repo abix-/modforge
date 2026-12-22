@@ -1,6 +1,6 @@
 # LAN research method and evidence
 
-[Research index](abiotic-factor.md) | [Todo](todo.md)
+[Research index](abiotic-factor.md) | [Sophia](sophia.md)
 
 ## LAN co-op protocol research (2026-09-12)
 

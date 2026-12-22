@@ -1,7 +1,7 @@
 //! What does the live game give an AI player to work with?
 //!
 //! Pure discovery against a loaded save. Each test closes one row in
-//! `docs/todo.md`: navigation data, the character's movement values
+//! the mod's onelog todo: navigation data, the character's movement values
 //! that decide jump and crouch links, the Enhanced Input setup, and
 //! the split-screen setting. Nothing here changes game state.
 //!

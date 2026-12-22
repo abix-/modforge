@@ -1,6 +1,6 @@
 # Character saves, disconnect, and persistence
 
-[Research index](abiotic-factor.md) | [Todo](todo.md)
+[Research index](abiotic-factor.md) | [Sophia](sophia.md)
 
 ## save system
 

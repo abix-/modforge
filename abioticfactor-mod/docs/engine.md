@@ -1,8 +1,8 @@
 # Engine and modding
 
-[Research index](abiotic-factor.md) | [Todo](todo.md)
+[Research index](abiotic-factor.md) | [Sophia](sophia.md)
 
-The original research priorities at the end are historical. Current work is tracked in [todo](todo.md).
+The original research priorities at the end are historical. Current work is the todo on the `abioticfactor-mod` page in onelog.
 
 ## Game
 

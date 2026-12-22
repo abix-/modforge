@@ -1,6 +1,6 @@
 # Abiotic Factor mod performance
 
-[Research index](abiotic-factor.md) | [Todo](todo.md)
+[Research index](abiotic-factor.md) | [Sophia](sophia.md)
 
 The mod runs inside the host's game process. Every op that touches game
 objects runs on the game thread while the frame waits, so the cost of an op

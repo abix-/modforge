@@ -1,6 +1,6 @@
 # Character health, stats, and input
 
-[Research index](abiotic-factor.md) | [Todo](todo.md)
+[Research index](abiotic-factor.md) | [Sophia](sophia.md)
 
 ## body part health
 

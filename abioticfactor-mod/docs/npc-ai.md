@@ -1,8 +1,8 @@
 # Persistent AI players and native NPC behavior
 
-[Research index](abiotic-factor.md) | [Todo](todo.md)
+[Research index](abiotic-factor.md) | [Sophia](sophia.md)
 
-[Sophia readiness table](todo.md#sophia-readiness-playing-alongside-the-human)
+[Sophia readiness table](sophia.md#sophia-readiness-playing-alongside-the-human)
 is the single category-by-category status, done criteria and score record.
 
 Read from the live hosted save on 2026-09-12 with the permanent tests in
@@ -311,7 +311,7 @@ Those defense checks used health-loss sampling and LastPointDamage. Source
 now uses the shared native Actor damage observer, but live acceptance of that
 replacement is pending. Multiple attackers, armor-absorbed attacks and
 simultaneous healing are not established by the earlier results. The final
-event-path acceptance remains in todo.md. UI rendering is implemented;
+event-path acceptance remains in the onelog todo. UI rendering is implemented;
 automated tests exercise its command path, not the visible ImGui panel.
 
 Acceptance for the first implementation:
