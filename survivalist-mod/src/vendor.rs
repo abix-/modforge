@@ -1,5 +1,5 @@
 //! Traveling vendor: a storyteller event, the opportunity kind
-//! (docs/status.md "Storyteller / director"; the event menu).
+//! (docs/design.md "Storyteller / director"; the event menu).
 //!
 //! When the director fires it, a well-stocked camp sends a member
 //! out as a traveling merchant: real wares loaded from the home

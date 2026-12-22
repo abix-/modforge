@@ -1,5 +1,5 @@
 //! Clear the threat: the second work kind of the work pillar
-//! (docs/status.md "More to do (ecosystem-generated work)").
+//! (docs/design.md "More to do (ecosystem-generated work)").
 //!
 //! A camp with raiders at its door pays the player to wipe them
 //! out. The game's own Threat records define the trouble

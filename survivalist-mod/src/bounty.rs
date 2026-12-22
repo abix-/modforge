@@ -1,4 +1,4 @@
-//! Bounty: the first work kind of the work pillar (docs/status.md
+//! Bounty: the first work kind of the work pillar (docs/design.md
 //! "More to do (ecosystem-generated work)").
 //!
 //! A camp AT WAR posts a public bounty on its enemy's LEADER: a

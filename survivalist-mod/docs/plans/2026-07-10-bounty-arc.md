@@ -4,7 +4,7 @@
 > watching. No subagents (operator rule). Steps use checkbox
 > (`- [ ]`) syntax for tracking.
 
-**Goal:** First slice of the work pillar (docs/status.md "More to
+**Goal:** First slice of the work pillar (docs/design.md "More to
 do"): a camp at war posts a bounty on its enemy's leader; if the
 player's people make the kill while the offer stands, the hirer
 loads real payment from its stores onto a courier who walks it to
@@ -88,7 +88,7 @@ in-game chronicle.
   on_member_died).
 
 Verification is compile + deploy + live ops, matching the repo's
-live-verification discipline (docs/status.md "Scoring
+live-verification discipline (docs/design.md "Scoring
 discipline"). There is no offline test harness for bridge code;
 do not invent one.
 
@@ -117,7 +117,7 @@ Reference patterns an implementer should read first:
 - [ ] **Step 1: write bounty.rs**
 
 ```rust
-//! Bounty: the first slice of the work pillar (docs/status.md
+//! Bounty: the first slice of the work pillar (docs/design.md
 //! "More to do (ecosystem-generated work)").
 //!
 //! A camp AT WAR posts a public bounty on its enemy's LEADER: a
@@ -928,11 +928,12 @@ claims the kill and fails when the offer lapses.
 ### Task 5: record it
 
 **Files:**
-- Modify: `survivalist-mod/docs/status.md` (the "More to do" row)
+- Modify: `survivalist-mod/docs/design.md` (the "More to do" row's
+  notes); the score is on the survivalist-mod page in onelog
 
 - [ ] **Step 1: re-rate the row**
 
-Rewrite the row's "Where it stands now, and next" against what
+Rewrite the row's dated build notes against what
 was actually WATCHED in Task 3 step 6 (dated), per the scoring
 discipline: what fired live, what is still unwatched (the organic
 scan-cadence offer, the lapse branches, the deadbeat branch), and
@@ -942,7 +943,7 @@ offer watched without bounty_post, then the second offer kind.
 
 - [ ] **Step 2: commit**
 
-`git commit survivalist-mod/docs/status.md -m "survivalist status: bounty arc live-verified; re-rate the work pillar row" && git push`
+`git commit survivalist-mod/docs/design.md -m "survivalist design: bounty arc live-verified" && git push`
 
 ---
 

@@ -1,4 +1,4 @@
-# Quality-variant generator (docs/status.md "Quality system",
+# Quality-variant generator (docs/design.md "Quality system",
 # design in faction-war.md "The quality system").
 #
 # Reads every vanilla weapon and armor definition from the game's

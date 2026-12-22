@@ -1,4 +1,4 @@
-//! The work pillar's payment courier (docs/status.md "More to do
+//! The work pillar's payment courier (docs/design.md "More to do
 //! (ecosystem-generated work)"): when a debt to the player comes
 //! due, the hirer loads real non-food stacks from its stores onto
 //! its first free member, who walks them to the player's gate as

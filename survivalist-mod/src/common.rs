@@ -225,7 +225,7 @@ pub fn carry_off_stored_goods(
         // Per pass: find the most VALUABLE item the filter wants
         // (the world values quality: every act that loads loot or
         // payment through here grabs the good blade first, docs/
-        // status.md "Quality system"); Take() shrinks the
+        // design.md "Quality system"); Take() shrinks the
         // container, so re-scan each time.
         loop {
             let count = inv.list_len().unwrap_or(0);

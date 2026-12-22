@@ -43,8 +43,8 @@ game's official mod loader (`Story.LoadDLLs`), not BepInEx.
 | [Chronicle](src/chronicle.rs) | Narrates public events through the game HUD. | 3/10 |
 | [Control plane](src/lib.rs) | HTTP inspection and control on port 17173. | 9/10 |
 
-[Current status](docs/status.md) separates code-landed features
-from behavior verified in the running game.
+[Design](docs/design.md) separates code-landed features from behavior
+verified in the running game, with dated notes.
 
 ## Build
 
@@ -73,7 +73,7 @@ and accepts `-GameDir`, `-ModName`, `-NoCopy`, and `-Hot`.
 
 ## Documentation
 
-- [Current status](docs/status.md)
+- [Goal, priorities and pillars](docs/design.md)
 - [Faction simulation and design](docs/faction-war.md)
 - [Runtime research](docs/research.md)
 - [Settlement upgrades](docs/plans/2026-07-11-settlement-upgrades.md)

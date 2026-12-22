@@ -1,4 +1,4 @@
-//! The quality system (docs/status.md "Quality system (higher
+//! The quality system (docs/design.md "Quality system (higher
 //! quality, lower chance)"; research + design in faction-war.md
 //! "The quality system").
 //!

@@ -1,5 +1,5 @@
 //! Named uniques: the more-to-discover pillar's first slice
-//! (docs/status.md "More to discover (named uniques)").
+//! (docs/design.md "More to discover (named uniques)").
 //!
 //! One-of-a-kind items that enter ONLY with the incursion that
 //! fits them, announced by the chronicle, and never twice in one
@@ -7,7 +7,7 @@
 //! remnant band that crosses the edge has a low chance to carry
 //! it in, until one does; after that it exists in the world and
 //! never enters again. The band ARRIVES carrying it (the edge is
-//! the sanctioned faucet for new loot, docs/status.md
+//! the sanctioned faucet for new loot, docs/design.md
 //! "No cheating"), so nothing is conjured inside the map.
 //!
 //! The entered-flag persists in a seed-keyed sidecar (the genome

@@ -1,5 +1,5 @@
 //! A settling faction: the off-map incursion that founds a new camp
-//! (docs/status.md, the storyteller backlog), so the map is never
+//! (docs/design.md, the storyteller backlog), so the map is never
 //! fully known and a husk is a real power vacuum.
 //!
 //! Nothing is conjured. The group is the same real roving-refugee

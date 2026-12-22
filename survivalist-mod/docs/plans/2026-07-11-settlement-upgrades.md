@@ -3,7 +3,7 @@
 > Execute inline, task by task, operator watching. Steps use
 > checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** The board's rank-1 pillar (docs/status.md "Settlement
+**Goal:** The board's rank-1 pillar (docs/design.md "Settlement
 upgrades"): the player sinks hours and materials into making
 their settlement stronger, and ALWAYS has more upgrades to do.
 Model: State of Decay's facility system (levels, prerequisites,

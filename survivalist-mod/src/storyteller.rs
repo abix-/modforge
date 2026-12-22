@@ -1,5 +1,5 @@
 //! The storyteller: the director above the base simulation
-//! (docs/status.md "Storyteller / director").
+//! (docs/design.md "Storyteller / director").
 //!
 //! Delegates to [`modforge::storyteller::Director`] for the
 //! tick-driven weighted-random event pacer; this module wires

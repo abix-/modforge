@@ -12,13 +12,13 @@ marked. Everything below is read from the decompiled game
 (Assembly-CSharp; line numbers from the ilspycmd dump; re-derive
 any file with `ilspycmd -t <Type> Assembly-CSharp.dll`).
 
-## Status lives in status.md
+## Status lives in onelog
 
 Where faction war (and the rest of the mod) stands, scored x/10 per
-vision pillar with priority and next steps, lives in `status.md`,
-the single home for every score. This file is the vision, the
-design decisions, and the game-code research behind those scores;
-it carries no scores itself, so a score lives in exactly one place.
+vision pillar with next steps, lives on the survivalist-mod project
+page in onelog. The goal, the priorities and each pillar's design are
+in `design.md`. This file is the vision, the design decisions, and
+the game-code research behind them; it carries no scores.
 
 ## The flow, end to end
 
@@ -1042,7 +1042,7 @@ the types apart from behavior alone.
 1. DONE: three research passes (raids, occupation, inflow;
    findings above) + the economy audit (mostly real; three
    concentrated cheats).
-2. IN FLIGHT (status now tracked in status.md): AI-vs-AI wars
+2. IN FLIGHT (status now tracked in onelog): AI-vs-AI wars
    ignite and sustain.
    Shipped + live-verified: generalized revenge trigger, ignited
    war, real assault, self-re-arming invasion. Remaining: organic
@@ -1393,7 +1393,7 @@ happening):
 
 ## The quality system (research pass 2026-07-10)
 
-Operator-locked ECOSYSTEM-WIDE (status.md priority 2): every item
+Operator-locked ECOSYSTEM-WIDE (`design.md`, "Quality system"): every item
 rolls a quality, higher quality is rarer, and the whole world
 plays the loot game, not just the player. This pass answers what
 the item model supports; nothing is built yet.

@@ -9,8 +9,7 @@ publish.workspace = true
 # Survivalist: Invisible Strain mod. Rust cdylib loaded into the
 # game by Unityforge.Shim.Survivalist through the game's OFFICIAL
 # mod loader (Story.LoadDLLs -> Main.Load), not BepInEx. v1 scope
-# is the HTTP control plane for live research (SV5 in
-# docs/todo.md).
+# is the HTTP control plane for live research.
 
 [lib]
 crate-type = ["cdylib"]

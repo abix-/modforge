@@ -1,5 +1,5 @@
 //! The off-map dread loop: the storyteller's anticipation engine
-//! (docs/status.md "What a fast-bored player enjoys").
+//! (docs/design.md "What a fast-bored player enjoys").
 //!
 //! The map is a finite box a player eventually solves; the EDGE is
 //! the border of an infinite unknown. This loop turns the not-
@@ -413,7 +413,7 @@ fn mega_horde(now: f32) -> Result<bool, String> {
     Ok(pointed > 0)
 }
 
-/// The off-map generator (docs/status.md design lock): spawn a REAL
+/// The off-map generator (docs/design.md design lock): spawn a REAL
 /// band at the map edge from the undefined beyond. The game's own
 /// `SpawnAmbientLooters` creates a band of `kind` carrying real gear
 /// and generated loot, so EVERY off-map arrival (hostile or not)

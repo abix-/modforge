@@ -1,5 +1,5 @@
 //! Strangers of unknown intent: a storyteller event, the wildcard
-//! kind (docs/status.md "Storyteller / director"; the event menu).
+//! kind (docs/design.md "Storyteller / director"; the event menu).
 //!
 //! Real survivors walk onto the map from the edge (the game's own
 //! roving-refugee inflow, the same groups growth.rs recruits).

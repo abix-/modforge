@@ -1,5 +1,5 @@
 //! The work board: open work offers surfaced in the game's OWN
-//! quest journal (docs/status.md "More to do (ecosystem-generated
+//! quest journal (docs/design.md "More to do (ecosystem-generated
 //! work)"). Each work kind ships quest data in
 //! story/Scripts/WorkBoard.xml; posting an offer spawns a real
 //! QuestInstance (new-quest popup, journal line, map marker on
