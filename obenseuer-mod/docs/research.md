@@ -36,5 +36,5 @@ The mod's own docs:
 | The design for keeping areas loaded, and how it was reached | [`kept-areas.md`](kept-areas.md) |
 | What the mod costs: loading alongside, mod start, memory | [`performance.md`](performance.md) |
 | Running tests against the live game, recovering, investigating | [`testing.md`](testing.md) |
-| Open work | [`todo.md`](todo.md) |
+| Open work | the todo on the `obenseuer-mod` page in onelog |
 | Done work | [`changelog.md`](changelog.md) |

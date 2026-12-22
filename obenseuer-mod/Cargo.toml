@@ -8,7 +8,7 @@ publish.workspace = true
 
 # Obenseuer (Unity 2019.4 Mono) mod. Rust cdylib loaded into the
 # game by the Unityforge.Shim BepInEx plugin. Research and findings
-# live in docs/research.md; todo in docs/todo.md.
+# live in docs/research.md; the todo is on its onelog page.
 
 [lib]
 crate-type = ["cdylib"]

@@ -5,7 +5,8 @@ Unity 6000.0.58f2, IL2CPP, Steam app 3398110. Loaded through MelonLoader
 v0.7.3 and Unityforge.Shim.Melon; the mod's control plane is on port
 17181. Sections below written before the update were read on 1.2.4.
 What the mod does with this research is in `features.md`; proven work
-is in `changelog.md`, open proof in `todo.md`.
+is in `changelog.md`, open proof in the todo on the
+`thewalkingtrade-mod` page in onelog.
 
 The game's own code is in the assembly named `Runtime` (2457 types),
 not `Assembly-CSharp` (400 types, all Rewired and TextMeshPro). Interop

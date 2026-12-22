@@ -8,8 +8,8 @@ publish.workspace = true
 
 # Terra Invicta mod. Unity 2020.3.49f1 Mono game by Pavonis Interactive
 # (AppID 1176470). Rust cdylib loaded by cs-shim-mono (BepInEx 5)
-# through unityforge. Research lives in docs/research.md; todo in
-# docs/todo.md.
+# through unityforge. Research lives in docs/research.md; the todo is
+# on its onelog page.
 
 [lib]
 crate-type = ["cdylib"]

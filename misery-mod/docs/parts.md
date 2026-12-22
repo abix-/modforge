@@ -373,7 +373,7 @@ about at once.
 | How are areas, squares and levels generated? | `worldgen.md` |
 | How does anything in the engine work? | `research.md` |
 | What does the mod cost per frame? | `performance.md` |
-| What is next? | `todo.md` |
+| What is next? | the todo on the `misery-mod` page in onelog |
 
 **The game's own asset index is the real inventory.** Unreal
 keeps a registry of every shipped asset, queryable without

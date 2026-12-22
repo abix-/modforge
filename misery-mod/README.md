@@ -31,7 +31,7 @@ by UE4SS as `main.dll`.
 | [Control plane](src/debug.rs) | HTTP inspection and control on port 17176. | 9/10 |
 
 Startup status and verification gaps are tracked in
-[the open issues](docs/todo.md).
+the todo on the `misery-mod` page in onelog.
 
 ## Build
 
@@ -55,7 +55,6 @@ Installs to `MISERY\Binaries\Win64\ue4ss\Mods\MiseryMod\dlls\main.dll`.
 ## Documentation
 
 - [Research](docs/research.md)
-- [Open issues](docs/todo.md)
 - [Performance](docs/performance.md)
 - [Parts](docs/parts.md)
 - [World generation](docs/worldgen.md)
@@ -69,7 +68,6 @@ misery-mod/
   README.md
   docs/
     research.md
-    todo.md
   scripts/
     restart.ps1
   src/

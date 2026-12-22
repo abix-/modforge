@@ -9,7 +9,8 @@ written with defaults on first run and watched, so edits apply without a
 restart.
 
 Status: **proven** means shown in the live game (see `changelog.md`);
-**not proven** means built and deployed, proof still open (see `todo.md`).
+**not proven** means built and deployed, proof still open (see the todo on
+the `thewalkingtrade-mod` page in onelog).
 
 | Feature | What it does | How | Setting | Status |
 |---|---|---|---|---|
@@ -26,7 +27,7 @@ Status: **proven** means shown in the live game (see `changelog.md`);
 **Switched off since 2026-09-30** (not installed in `lib.rs`, while
 finding the cleaner bugs): crafting reach (`craft_bench`), body disposal
 at level 2 (`cleaner_level`), and `nav_snap`. The first two are to be
-put back (`todo.md`).
+put back (a row in the onelog todo).
 
 | Diagnosis | What it does | How |
 |---|---|---|
