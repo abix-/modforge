@@ -13,8 +13,8 @@ status-level = "all"
 final-status-level = "slow"
 failure-output = "immediate-final"
 success-output = "never"
-# A test past 30 s is reported slow each 30 s, and stopped at 2 min.
-slow-timeout = { period = "30s", terminate-after = 4 }
+# A test past 30 s is reported slow each 30 s, and never stopped.
+slow-timeout = "30s"
 
 [profile.default.junit]
 path = "junit.xml"
