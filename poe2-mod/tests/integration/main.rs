@@ -1,0 +1,13 @@
+mod research_attack;
+mod research_chests;
+mod research_enemies;
+mod research_game_state;
+mod research_labels;
+mod research_monster_aim;
+mod research_offsets;
+mod research_pickup;
+mod research_prices;
+mod research_process;
+mod research_readers;
+mod research_roll;
+mod research_screen_cells;

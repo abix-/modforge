@@ -29,7 +29,7 @@ cc = "1"
 clap = { version = "4", features = ["derive"] }
 regex = "1"
 winreg = "0.56"
-zip = "8"
+zip = "9"
 parking_lot = "0.12"
 arc-swap = "1"
 hex = "0.4"
@@ -68,15 +68,16 @@ patternsleuth = { git = "https://github.com/trumank/patternsleuth.git", rev = "9
 [workspace.lints.clippy]
 undocumented_unsafe_blocks = "warn"
 
+# Panics unwind in release too so the catch_unwind crash guards (e.g.
+# ueforge/src/hook/process_event.rs) run instead of aborting the host game.
 [profile.release]
 lto = "fat"
 codegen-units = 1
-panic = "abort"
+panic = "unwind"
 strip = "symbols"
 
 # Keep dev unwinding so a stray panic in a worker or a test
 # leaves a backtrace instead of aborting the whole game DLL.
-# Release stays on abort for binary size + perf.
 [profile.dev]
 panic = "unwind"
 

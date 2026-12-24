@@ -1,0 +1,24 @@
+mod common;
+
+mod auto_automation;
+mod base_defense;
+mod control_point_cap;
+mod council_seats;
+mod detention_immunity;
+mod extract_councilors;
+mod offense_preview;
+mod org_budget;
+mod org_missions;
+mod org_research;
+mod org_stats;
+mod point_immunity;
+mod point_loss_log;
+mod research_assault_targets;
+mod research_councilor_automation;
+mod research_councilor_missions;
+mod research_faction_control;
+mod research_mission_fit;
+mod research_mission_phase;
+mod research_mission_targets;
+mod research_nation_path;
+mod smoke;
