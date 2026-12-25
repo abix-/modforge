@@ -468,6 +468,28 @@ health_method = "POST"
 health_body = '{"op":"ping","args":{}}'
 health_timeout_secs = 180
 
+[target.drudge-mod]
+kind = "mod"
+package = "drudge-mod"
+profile = "release"
+target_triple = "x86_64-pc-windows-msvc"
+output_name = "main.dll"
+verify_marker = "drudge_mod.log"
+game_dir = "C:\\Games\\Steam\\steamapps\\common\\DRUDGE"
+ue4ss_dir = "{game_dir}\\DRUDGE\\Binaries\\Win64\\ue4ss"
+ue4ss_ref = "C:\\Games\\UE4SS-4.0.0"
+mod_folder_name = "DrudgeMod"
+dest = "{game_dir}\\DRUDGE\\Binaries\\Win64\\ue4ss\\Mods\\DrudgeMod\\dlls"
+mods_txt_dir = "{game_dir}\\DRUDGE\\Binaries\\Win64\\ue4ss\\Mods"
+stop_processes = ["DRUDGE-Win64-Shipping", "DRUDGE"]
+clean_stale = ["main-new.dll"]
+hot_reload_file = "main-new.dll"
+steam_app_id = "1776790"
+health_url = "http://127.0.0.1:31350/debug"
+health_method = "POST"
+health_body = '{"op":"ping","args":{}}'
+health_timeout_secs = 180
+
 [target.mainsequence-mod]
 kind = "mod"
 package = "mainsequence-mod"

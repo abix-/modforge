@@ -1,0 +1,38 @@
+[package]
+name = "drudge-mod"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+# DRUDGE mod. Rust cdylib loaded into the game by UE4SS as a CPPMod
+# via the stock ueforge shim.
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+name = "drudge_mod"
+
+[package.metadata.ueforge]
+mod_folder_name  = "DrudgeMod"
+game_name_regex  = "^DRUDGE$"
+game_sub_path    = "DRUDGE/Binaries/Win64"
+zip_prefix       = "drudge-mod"
+target_dir       = "target/drudge-mod"
+
+[features]
+console = []
+default = ["console"]
+
+[dependencies]
+serde_json = { workspace = true }
+ueforge = { path = "../ueforge" }
+
+[build-dependencies]
+ueforge = { path = "../ueforge" }
+
+[dev-dependencies]
+modforge = { path = "../modforge" }
+
+[lints]
+workspace = true
