@@ -65,7 +65,8 @@ pub fn modifier(seed: u64, one_in: u64) -> Option<Modifier> {
 /// people, people's danger).
 pub fn with_modifiers(tier: u32, modifiers: &[Modifier]) -> (u32, u32, u32, u32) {
     let danger = danger_of(tier);
-    let (mut boxes, mut loot, mut people, mut hard) = (tier, danger, tier.saturating_sub(2), danger);
+    let (mut boxes, mut loot, mut people, mut hard) =
+        (tier, danger, tier.saturating_sub(2), danger);
     for m in modifiers {
         match m {
             Modifier::Rare => loot += 2,
@@ -83,7 +84,12 @@ pub fn with_modifiers(tier: u32, modifiers: &[Modifier]) -> (u32, u32, u32, u32)
 /// from its type's usual tier, which is its type's danger (an airfield's
 /// 3 is tier 3, as the operator's example has it), each spot moving as
 /// many dangers as the tier moved, so a gated back room stays one above.
-pub fn set_tier(monument: &mut crate::structure::MonumentDef, type_danger: u32, tiers: u32, seed: u64) -> u32 {
+pub fn set_tier(
+    monument: &mut crate::structure::MonumentDef,
+    type_danger: u32,
+    tiers: u32,
+    seed: u64,
+) -> u32 {
     let usual = type_danger.max(1);
     let tier = roll(usual, tiers, seed);
     let shift = i64::from(tier) - i64::from(usual);

@@ -13,8 +13,8 @@ use std::time::Duration;
 
 use modforge::ops::{OP_REGISTRY, OpDef};
 use serde_json::{Value as Json, json};
-use unityforge::main_thread_queue::MAIN_QUEUE;
 use unityforge::hook::{HOOK_REGISTRY, HookCtx, patch_prefix_ctx};
+use unityforge::main_thread_queue::MAIN_QUEUE;
 use unityforge::mono::{LogLevel, MonoObject, invoke_static, json_handle, log, owned_object};
 
 const NS: &str = "PavonisInteractive.TerraInvicta";
@@ -83,15 +83,24 @@ fn grant_seats() -> Result<Json, String> {
             continue;
         }
         let project = find_project(&projects, name)?;
-        let slot = faction.invoke("GetSlotForProject", &json!([{"$handle": project.handle().0}]))?;
+        let slot = faction.invoke(
+            "GetSlotForProject",
+            &json!([{"$handle": project.handle().0}]),
+        )?;
         faction.invoke(
             "OnProjectComplete",
             &json!([{"$handle": project.handle().0}, slot, false, false]),
         )?;
-        log(LogLevel::Info, &format!("terrainvicta-mod: completed {name} for a council seat"));
+        log(
+            LogLevel::Info,
+            &format!("terrainvicta-mod: completed {name} for a council seat"),
+        );
     }
     let seats = faction.invoke("get_maxCouncilSize", &json!([]))?;
-    log(LogLevel::Info, &format!("terrainvicta-mod: council seats: {seats}"));
+    log(
+        LogLevel::Info,
+        &format!("terrainvicta-mod: council seats: {seats}"),
+    );
     Ok(json!({"max_council_size": seats}))
 }
 

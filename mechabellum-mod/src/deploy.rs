@@ -36,7 +36,8 @@ pub(crate) fn bound(text: &str) -> Option<[f64; 4]> {
 
 /// The live match. Main thread only.
 pub(crate) fn current_match() -> Result<MonoObject, String> {
-    let ty = MonoType::find("Il2CppGameRiver.Client.ChooseRecommendFormPanel").ok_or("type ChooseRecommendFormPanel not found")?;
+    let ty = MonoType::find("Il2CppGameRiver.Client.ChooseRecommendFormPanel")
+        .ok_or("type ChooseRecommendFormPanel not found")?;
     let all = ty.walk(true)?;
     let list = all.get("instances").cloned().unwrap_or(all);
     for v in list.as_array().into_iter().flatten() {
@@ -58,16 +59,36 @@ fn sides() -> Result<Json, String> {
         .ok_or("no playerControllers")?;
     let mut out = Vec::new();
     for i in 0..pcs.list_len_or_zero()? {
-        let Some(pc) = object(pcs.invoke("get_Item", &json!([i]))?) else { continue };
-        let ours = pc.invoke("Equals", &json!([{"$handle": local.handle().0}]))?.as_bool() == Some(true);
-        let Some(list) = field(&pc, "unitManager")?.and_then(|um| field(&um, "units").ok().flatten()) else { continue };
+        let Some(pc) = object(pcs.invoke("get_Item", &json!([i]))?) else {
+            continue;
+        };
+        let ours = pc
+            .invoke("Equals", &json!([{"$handle": local.handle().0}]))?
+            .as_bool()
+            == Some(true);
+        let Some(list) =
+            field(&pc, "unitManager")?.and_then(|um| field(&um, "units").ok().flatten())
+        else {
+            continue;
+        };
         let mut cards = Vec::new();
         for u in 0..list.list_len_or_zero()? {
-            let Some(card) = object(list.invoke("get_Item", &json!([u]))?) else { continue };
-            let id = field(&card, "unitData")?.and_then(|d| d.read_field("id").ok()).and_then(|v| v.as_i64()).unwrap_or(0);
+            let Some(card) = object(list.invoke("get_Item", &json!([u]))?) else {
+                continue;
+            };
+            let id = field(&card, "unitData")?
+                .and_then(|d| d.read_field("id").ok())
+                .and_then(|v| v.as_i64())
+                .unwrap_or(0);
             let me = field(&card, "mapElement")?;
-            let spot = me.as_ref().and_then(|e| e.read_field("bound").ok()).and_then(|v| v.as_str().and_then(bound));
-            let facing = me.as_ref().and_then(|e| e.read_field("facing").ok()).and_then(|v| v.as_i64());
+            let spot = me
+                .as_ref()
+                .and_then(|e| e.read_field("bound").ok())
+                .and_then(|v| v.as_str().and_then(bound));
+            let facing = me
+                .as_ref()
+                .and_then(|e| e.read_field("facing").ok())
+                .and_then(|v| v.as_i64());
             cards.push(json!({
                 "unit": units::unit(id).ok(),
                 "card": id,
@@ -93,7 +114,10 @@ pub fn install() {
 mod tests {
     #[test]
     fn bound_reads_the_game_text() {
-        assert_eq!(super::bound("(x:-20, y:-170, width:40, height:20)"), Some([-20.0, -170.0, 40.0, 20.0]));
+        assert_eq!(
+            super::bound("(x:-20, y:-170, width:40, height:20)"),
+            Some([-20.0, -170.0, 40.0, 20.0])
+        );
         assert_eq!(super::bound("nonsense"), None);
     }
 }

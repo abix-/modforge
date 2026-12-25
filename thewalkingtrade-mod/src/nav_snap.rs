@@ -46,23 +46,38 @@ pub fn install() {
     match patch() {
         Ok(addr) => log(
             LogLevel::Info,
-            &format!("thewalkingtrade-mod: cleaner destination snaps to floor, patched at 0x{addr:x}"),
+            &format!(
+                "thewalkingtrade-mod: cleaner destination snaps to floor, patched at 0x{addr:x}"
+            ),
         ),
-        Err(e) => log(LogLevel::Error, &format!("thewalkingtrade-mod: nav snap FAILED: {e}")),
+        Err(e) => log(
+            LogLevel::Error,
+            &format!("thewalkingtrade-mod: nav snap FAILED: {e}"),
+        ),
     }
-    match patch_prefix_ctx("Il2CppRuntime.Mob.Navigation.RigidbodyNavigator", "Awake", HookCtx::Instance, on_awake) {
+    match patch_prefix_ctx(
+        "Il2CppRuntime.Mob.Navigation.RigidbodyNavigator",
+        "Awake",
+        HookCtx::Instance,
+        on_awake,
+    ) {
         Ok(h) => HOOK_REGISTRY.register(h),
-        Err(e) => log(LogLevel::Error, &format!("thewalkingtrade-mod: patch RigidbodyNavigator.Awake FAILED: {e}")),
+        Err(e) => log(
+            LogLevel::Error,
+            &format!("thewalkingtrade-mod: patch RigidbodyNavigator.Awake FAILED: {e}"),
+        ),
     }
 }
 
 fn patch() -> Result<usize, String> {
-    let hits = modforge::patterns::sleuth::scan_module_matches(MODULE, CALL_SIG).map_err(|e| format!("scan: {e}"))?;
+    let hits = modforge::patterns::sleuth::scan_module_matches(MODULE, CALL_SIG)
+        .map_err(|e| format!("scan: {e}"))?;
     let [start] = hits[..] else {
         return Err(format!("expected 1 match, found {}: {hits:x?}", hits.len()));
     };
     let at = start + XOR_AT;
-    modforge::code_patch::patch_bytes("cleaner_destination_snap", at, &PASS_TRUE).map_err(|e| e.to_string())?;
+    modforge::code_patch::patch_bytes("cleaner_destination_snap", at, &PASS_TRUE)
+        .map_err(|e| e.to_string())?;
     Ok(at)
 }
 
@@ -78,7 +93,10 @@ extern "C" fn on_awake(ctx: *const c_void) -> i32 {
         nav.write_field("_offMeshRecoveryRadius", &json!(SNAP_RADIUS))
     };
     if let Err(e) = set() {
-        log(LogLevel::Warn, &format!("thewalkingtrade-mod: nav snap radius: {e}"));
+        log(
+            LogLevel::Warn,
+            &format!("thewalkingtrade-mod: nav snap radius: {e}"),
+        );
     }
     0
 }

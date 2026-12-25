@@ -60,14 +60,49 @@ impl ItemMaterial {
 
     pub fn matter(self) -> MatterProps {
         match self {
-            Self::Wood => MatterProps { flammability: 0.85, conductivity: 0.05, ..Default::default() },
-            Self::ScrapSteel => MatterProps { flammability: 0.0, conductivity: 0.75, ..Default::default() },
-            Self::Copper => MatterProps { flammability: 0.0, conductivity: 0.98, ..Default::default() },
-            Self::Polymer => MatterProps { flammability: 0.55, conductivity: 0.02, ..Default::default() },
-            Self::Titanium => MatterProps { flammability: 0.0, conductivity: 0.65, ..Default::default() },
-            Self::Fulgurite => MatterProps { flammability: 0.0, conductivity: 0.90, signal_emission: 0.35, ..Default::default() },
-            Self::AlienAlloy => MatterProps { flammability: 0.0, conductivity: 0.95, signal_emission: 0.70, ..Default::default() },
-            Self::BioResin => MatterProps { flammability: 0.35, conductivity: 0.15, toxicity: 0.15, ..Default::default() },
+            Self::Wood => MatterProps {
+                flammability: 0.85,
+                conductivity: 0.05,
+                ..Default::default()
+            },
+            Self::ScrapSteel => MatterProps {
+                flammability: 0.0,
+                conductivity: 0.75,
+                ..Default::default()
+            },
+            Self::Copper => MatterProps {
+                flammability: 0.0,
+                conductivity: 0.98,
+                ..Default::default()
+            },
+            Self::Polymer => MatterProps {
+                flammability: 0.55,
+                conductivity: 0.02,
+                ..Default::default()
+            },
+            Self::Titanium => MatterProps {
+                flammability: 0.0,
+                conductivity: 0.65,
+                ..Default::default()
+            },
+            Self::Fulgurite => MatterProps {
+                flammability: 0.0,
+                conductivity: 0.90,
+                signal_emission: 0.35,
+                ..Default::default()
+            },
+            Self::AlienAlloy => MatterProps {
+                flammability: 0.0,
+                conductivity: 0.95,
+                signal_emission: 0.70,
+                ..Default::default()
+            },
+            Self::BioResin => MatterProps {
+                flammability: 0.35,
+                conductivity: 0.15,
+                toxicity: 0.15,
+                ..Default::default()
+            },
         }
     }
 
@@ -217,7 +252,11 @@ pub fn generate_item(seed: u64, tier: u32) -> GeneratedItem {
     let noun = nouns[(mix(seed, 4) as usize) % nouns.len()];
 
     let display_name = format!("{} {} {}", mechanism.prefix(), material.label(), noun);
-    let id = format!("gen_{}_{}", noun.to_ascii_lowercase().replace('-', "_"), mix(seed, 5) % 100_000);
+    let id = format!(
+        "gen_{}_{}",
+        noun.to_ascii_lowercase().replace('-', "_"),
+        mix(seed, 5) % 100_000
+    );
 
     let tier_scale = 1.0 + (tier.saturating_sub(1) as f32) * 0.28;
     let combined = material.power_mult() * mechanism.power_mult() * tier_scale;
@@ -321,7 +360,12 @@ pub fn engineer_component(
     let matter = material.matter();
     let base_power = material.power_mult() * quality;
     let (mass_kg, power_rating, precision_rating, durability) = match kind {
-        ComponentKind::AlloyFrame => (1.8 / quality.sqrt(), base_power * 0.8, 0.9 * quality, 120.0 * base_power),
+        ComponentKind::AlloyFrame => (
+            1.8 / quality.sqrt(),
+            base_power * 0.8,
+            0.9 * quality,
+            120.0 * base_power,
+        ),
         ComponentKind::PowerCell => (0.6, base_power * 1.45, 0.85, 80.0 * quality),
         ComponentKind::BarrelOrEdge => (1.1, base_power * 1.35, 1.25 * quality, 100.0 * base_power),
         ComponentKind::OpticsOrControl => (0.4, base_power * 0.6, 1.55 * quality, 70.0 * quality),
@@ -370,7 +414,9 @@ pub fn assemble_prototype(
     let avg_power = components.iter().map(|c| c.power_rating).sum::<f32>() / n;
     let avg_prec = components.iter().map(|c| c.precision_rating).sum::<f32>() / n;
     let avg_qual = components.iter().map(|c| c.quality).sum::<f32>() / n;
-    let primary_mat = components.first().map_or(ItemMaterial::ScrapSteel, |c| c.material);
+    let primary_mat = components
+        .first()
+        .map_or(ItemMaterial::ScrapSteel, |c| c.material);
     let tier = (avg_qual * 2.5).round().clamp(1.0, 10.0) as u32;
 
     let mut matter = primary_mat.matter();
@@ -445,7 +491,8 @@ pub fn overclock_prototype(bp: &mut PrototypeBlueprint, bonus_tiers: u32) -> f32
     bp.item.heal *= mult;
     bp.item.reach *= 1.0 + 0.04 * delta as f32;
     bp.item.base_price = ((bp.item.base_price as f32) * mult).round() as i64;
-    bp.unit_production_cost = ((bp.unit_production_cost as f32) * (1.0 + 0.08 * delta as f32)).round() as i64;
+    bp.unit_production_cost =
+        ((bp.unit_production_cost as f32) * (1.0 + 0.08 * delta as f32)).round() as i64;
     if !bp.custom_name.ends_with('+') {
         bp.custom_name.push_str(&format!(" Mk+{}", bp.item.tier));
     } else {
@@ -476,7 +523,12 @@ mod tests {
     fn lotj_component_engineering_and_prototype_mass_production_work_dry() {
         let frame = engineer_component(ComponentKind::AlloyFrame, ItemMaterial::Titanium, 85.0, 1);
         let cell = engineer_component(ComponentKind::PowerCell, ItemMaterial::Fulgurite, 90.0, 2);
-        let barrel = engineer_component(ComponentKind::BarrelOrEdge, ItemMaterial::AlienAlloy, 95.0, 3);
+        let barrel = engineer_component(
+            ComponentKind::BarrelOrEdge,
+            ItemMaterial::AlienAlloy,
+            95.0,
+            3,
+        );
         let mut bp = assemble_prototype(
             77,
             1,

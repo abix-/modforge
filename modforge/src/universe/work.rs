@@ -18,42 +18,89 @@ pub struct Serving<'a> {
 }
 
 impl<'a> Serving<'a> {
-    fn product(kind: &str) -> String { format!("eaten/{kind}") }
-
-    fn consumed(history: &mut super::trade::SupplyHistory, kind: &str, site: [i32; 3],
-        citizen: u64, name: &str, tick: u64) {
-        history.record(&Self::product(kind), site, citizen, name, 0, 1).last_taken = Some(tick);
+    fn product(kind: &str) -> String {
+        format!("eaten/{kind}")
     }
 
-    pub fn history<'h>(history: &'h super::trade::SupplyHistory, kind: &str, site: [i32; 3])
-        -> Option<&'h super::trade::SiteTotals> {
+    fn consumed(
+        history: &mut super::trade::SupplyHistory,
+        kind: &str,
+        site: [i32; 3],
+        citizen: u64,
+        name: &str,
+        tick: u64,
+    ) {
+        history
+            .record(&Self::product(kind), site, citizen, name, 0, 1)
+            .last_taken = Some(tick);
+    }
+
+    pub fn history<'h>(
+        history: &'h super::trade::SupplyHistory,
+        kind: &str,
+        site: [i32; 3],
+    ) -> Option<&'h super::trade::SiteTotals> {
         history.at(&Self::product(kind), Self::origin(history, kind, site))
     }
 
-    pub(crate) fn prepared<K>(history: &mut super::trade::SupplyHistory, kind: &str,
-        job: &Activity<K>, name: &str, portions: u32) {
-        history.record(&format!("prepared/{kind}"), job.site, job.citizen, name, portions, 0);
+    pub(crate) fn prepared<K>(
+        history: &mut super::trade::SupplyHistory,
+        kind: &str,
+        job: &Activity<K>,
+        name: &str,
+        portions: u32,
+    ) {
+        history.record(
+            &format!("prepared/{kind}"),
+            job.site,
+            job.citizen,
+            name,
+            portions,
+            0,
+        );
     }
 
-    pub fn preparations<'h>(history: &'h super::trade::SupplyHistory, kind: &str, site: [i32; 3])
-        -> Option<&'h super::trade::SiteTotals> {
-        history.at(&format!("prepared/{kind}"), site).filter(|row| row.supplied > 0)
+    pub fn preparations<'h>(
+        history: &'h super::trade::SupplyHistory,
+        kind: &str,
+        site: [i32; 3],
+    ) -> Option<&'h super::trade::SiteTotals> {
+        history
+            .at(&format!("prepared/{kind}"), site)
+            .filter(|row| row.supplied > 0)
     }
 
-    pub(crate) fn origin(history: &super::trade::SupplyHistory, kind: &str, site: [i32; 3]) -> [i32; 3] {
-        history.at(&format!("prepared/{kind}"), site).and_then(|row| row.origin).unwrap_or(site)
+    pub(crate) fn origin(
+        history: &super::trade::SupplyHistory,
+        kind: &str,
+        site: [i32; 3],
+    ) -> [i32; 3] {
+        history
+            .at(&format!("prepared/{kind}"), site)
+            .and_then(|row| row.origin)
+            .unwrap_or(site)
     }
 
-    pub(crate) fn label(kind: &str, account: u64, tick: u64, [x, y, z]: [i32; 3],
-        brew: Option<&crate::alchemy_brew::SynthesizedBrew>) -> crate::item::Note {
+    pub(crate) fn label(
+        kind: &str,
+        account: u64,
+        tick: u64,
+        [x, y, z]: [i32; 3],
+        brew: Option<&crate::alchemy_brew::SynthesizedBrew>,
+    ) -> crate::item::Note {
         let mut signed = format!("serving/{account}/{tick}/{x}/{y}/{z}");
         if let Some(batch) = brew {
             // Freeze the maker's potency before this batch awards mastery.
             // An old serving never improves just because its holder did.
-            let bonus = ((batch.potency_mult - 1.0) * 100.0).round().clamp(0.0, 100.0) as u8;
+            let bonus = ((batch.potency_mult - 1.0) * 100.0)
+                .round()
+                .clamp(0.0, 100.0) as u8;
             signed.push_str(&format!("/brew/{bonus}"));
         }
-        crate::item::Note { text: kind.to_owned(), signed }
+        crate::item::Note {
+            text: kind.to_owned(),
+            signed,
+        }
     }
 
     pub fn care(&self, mut care: Care, base_health: f32) -> Care {
@@ -66,22 +113,43 @@ impl<'a> Serving<'a> {
         let mut fields = note.signed.strip_prefix("serving/")?.split('/');
         let account = fields.next()?.parse().ok()?;
         let tick = fields.next()?.parse().ok()?;
-        let site = [fields.next()?.parse().ok()?, fields.next()?.parse().ok()?, fields.next()?.parse().ok()?];
+        let site = [
+            fields.next()?.parse().ok()?,
+            fields.next()?.parse().ok()?,
+            fields.next()?.parse().ok()?,
+        ];
         let brew_bonus_pct = match fields.next() {
             None => 0,
             Some("brew") => fields.next()?.parse::<u8>().ok().filter(|n| *n <= 100)?,
             _ => return None,
         };
-        if fields.next().is_some() { return None; }
-        Some(Self { kind: &note.text, account, tick, site, brew_bonus_pct })
+        if fields.next().is_some() {
+            return None;
+        }
+        Some(Self {
+            kind: &note.text,
+            account,
+            tick,
+            site,
+            brew_bonus_pct,
+        })
     }
 
-    pub fn matches<K>(&self, job: &Activity<K>, kind: &str, history: &super::trade::SupplyHistory) -> bool {
+    pub fn matches<K>(
+        &self,
+        job: &Activity<K>,
+        kind: &str,
+        history: &super::trade::SupplyHistory,
+    ) -> bool {
         // Older saves retained the service tick and site but not the payer.
         // A single order can occupy that site at that tick.
-        let paid = job.served_payer.map_or(self.account == job.account || self.account == job.citizen,
-            |payer| self.account == payer);
-        self.kind == kind && paid && self.site == Self::origin(history, kind, job.site)
+        let paid = job.served_payer.map_or(
+            self.account == job.account || self.account == job.citizen,
+            |payer| self.account == payer,
+        );
+        self.kind == kind
+            && paid
+            && self.site == Self::origin(history, kind, job.site)
             && Some(self.tick) == job.served_at
     }
 }
@@ -116,19 +184,32 @@ impl PartialEq for PersonalBenefits {
 
 impl Default for PersonalBenefits {
     fn default() -> Self {
-        Self { approval: crate::phone::CivicState::default().town_approval, rested_until: 0, phone: None }
+        Self {
+            approval: crate::phone::CivicState::default().town_approval,
+            rested_until: 0,
+            phone: None,
+        }
     }
 }
 
 impl PersonalBenefits {
-    pub fn take_control(self, phone: &mut crate::phone::PhoneState, now: u64, ticks_per_second: u64) {
+    pub fn take_control(
+        self,
+        phone: &mut crate::phone::PhoneState,
+        now: u64,
+        ticks_per_second: u64,
+    ) {
         self.install(phone, now, ticks_per_second);
     }
 
     /// Only the active phone holds the household's freight and facilities.
     /// Return the outgoing personal records for a reversible change of control.
-    fn install(self, phone: &mut crate::phone::PhoneState, now: u64, ticks_per_second: u64)
-        -> crate::phone::PhoneState {
+    fn install(
+        self,
+        phone: &mut crate::phone::PhoneState,
+        now: u64,
+        ticks_per_second: u64,
+    ) -> crate::phone::PhoneState {
         let incoming = self.phone.map(|stored| *stored).unwrap_or_else(|| {
             let mut fresh = crate::phone::PhoneState::new_starter();
             fresh.inbox.clear();
@@ -148,7 +229,8 @@ impl PersonalBenefits {
         phone.civic.player_is_mayor = false;
         phone.civic.town_approval = self.approval;
         phone.campaign_rally(0);
-        phone.rested_secs = self.rested_until.saturating_sub(now) as f32 / ticks_per_second.max(1) as f32;
+        phone.rested_secs =
+            self.rested_until.saturating_sub(now) as f32 / ticks_per_second.max(1) as f32;
         outgoing.rested_secs = 0.0;
         outgoing
     }
@@ -163,17 +245,32 @@ impl super::CitizenHistory for ResidentBenefits {
 }
 
 impl ResidentBenefits {
-    pub fn is_empty(&self) -> bool { self.0.is_empty() }
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
 
-    pub fn exchange(&mut self, old: u64, new: u64, phone: &mut crate::phone::PhoneState,
-        now: u64, ticks_per_second: u64) {
-        if old == new { return; }
+    pub fn exchange(
+        &mut self,
+        old: u64,
+        new: u64,
+        phone: &mut crate::phone::PhoneState,
+        now: u64,
+        ticks_per_second: u64,
+    ) {
+        if old == new {
+            return;
+        }
         let remaining = (phone.rested_secs.max(0.0) * ticks_per_second as f32).round() as u64;
         let approval = phone.civic.town_approval;
         let outgoing = self.take(new).install(phone, now, ticks_per_second);
-        self.0.insert(old, PersonalBenefits {
-            approval, rested_until: now.saturating_add(remaining), phone: Some(Box::new(outgoing)),
-        });
+        self.0.insert(
+            old,
+            PersonalBenefits {
+                approval,
+                rested_until: now.saturating_add(remaining),
+                phone: Some(Box::new(outgoing)),
+            },
+        );
     }
 
     pub fn take(&mut self, citizen: u64) -> PersonalBenefits {
@@ -185,14 +282,24 @@ impl ResidentBenefits {
     }
 
     pub fn rested_ticks(&self, citizen: u64, now: u64) -> u64 {
-        self.0.get(&citizen).map_or(0, |b| b.rested_until.saturating_sub(now))
+        self.0
+            .get(&citizen)
+            .map_or(0, |b| b.rested_until.saturating_sub(now))
     }
 
-    pub fn grant(&mut self, citizen: u64, benefit: VisitBenefit, now: u64, ticks_per_second: u64,
-        phone: Option<&mut crate::phone::PhoneState>) {
+    pub fn grant(
+        &mut self,
+        citizen: u64,
+        benefit: VisitBenefit,
+        now: u64,
+        ticks_per_second: u64,
+        phone: Option<&mut crate::phone::PhoneState>,
+    ) {
         if let Some(phone) = phone {
             match benefit {
-                VisitBenefit::Approval(gain) => { phone.campaign_rally(gain); }
+                VisitBenefit::Approval(gain) => {
+                    phone.campaign_rally(gain);
+                }
                 VisitBenefit::Comfort(level) => phone.refresh_rested(level),
             }
             return;
@@ -203,7 +310,8 @@ impl ResidentBenefits {
                 entry.approval = crate::phone::CivicState::approval_after(entry.approval, gain);
             }
             VisitBenefit::Comfort(level) => {
-                let duration = crate::phone::PhoneState::comfort_seconds(level).saturating_mul(ticks_per_second);
+                let duration = crate::phone::PhoneState::comfort_seconds(level)
+                    .saturating_mul(ticks_per_second);
                 entry.rested_until = entry.rested_until.max(now.saturating_add(duration));
             }
         }
@@ -213,22 +321,39 @@ impl ResidentBenefits {
 pub trait Recipe: Copy + Eq {
     fn activity(self) -> ActivitySpec;
     /// A prepaid follow-up runs at the same station as its original order.
-    fn station(self) -> Self { self }
-    fn attended(self) -> bool { self.activity().radius.is_some() }
-    fn visit_kind(self) -> Option<&'static str> { None }
-    fn pricing(self) -> super::trade::Pricing { super::trade::Pricing::Fixed }
+    fn station(self) -> Self {
+        self
+    }
+    fn attended(self) -> bool {
+        self.activity().radius.is_some()
+    }
+    fn visit_kind(self) -> Option<&'static str> {
+        None
+    }
+    fn pricing(self) -> super::trade::Pricing {
+        super::trade::Pricing::Fixed
+    }
     fn quote(self, town: &UniverseSim, citizen: u64) -> i64 {
         self.pricing().quote(town, citizen, self.activity().fee)
     }
-    fn experience(self) -> &'static [(Discipline, f32)] { &[] }
+    fn experience(self) -> &'static [(Discipline, f32)] {
+        &[]
+    }
     /// Use the primary discipline the batch actually trains. Waiting for
     /// service, studying and consuming a prepared meal keep their base time.
     fn production_skill(self) -> Option<Discipline> {
         let spec = self.activity();
-        if spec.device.is_none() || spec.goods.is_empty() || self.attended() { return None; }
-        self.experience().first().filter(|(_, xp)| *xp > 0.0).map(|&(skill, _)| skill)
+        if spec.device.is_none() || spec.goods.is_empty() || self.attended() {
+            return None;
+        }
+        self.experience()
+            .first()
+            .filter(|(_, xp)| *xp > 0.0)
+            .map(|&(skill, _)| skill)
     }
-    fn care(self) -> Option<Care> { None }
+    fn care(self) -> Option<Care> {
+        None
+    }
 }
 
 /// Travels with its holder. Disassembly changes the form of the same
@@ -266,45 +391,72 @@ impl WorkshopClaim {
 }
 
 impl WorkshopClaims {
-    pub fn is_empty(&self) -> bool { self.0.is_empty() }
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
 
     fn holder(&self, d: &crate::craft_engine::CraftedDevice) -> Option<u64> {
-        self.0.iter().find(|claim| claim.matches(d))
+        self.0
+            .iter()
+            .find(|claim| claim.matches(d))
             .map_or(Some(u64::from(d.maker_id)), |claim| claim.custodian)
     }
 
     fn assign(&mut self, d: &crate::craft_engine::CraftedDevice, custodian: Option<u64>) {
         self.0.retain(|claim| !claim.matches(d));
         if custodian != Some(u64::from(d.maker_id)) {
-            self.0.push(WorkshopClaim { device: d.id, product: d.assembly.id.clone(),
-                maker: d.maker_id, custodian });
+            self.0.push(WorkshopClaim {
+                device: d.id,
+                product: d.assembly.id.clone(),
+                maker: d.maker_id,
+                custodian,
+            });
         }
     }
 
-    pub(super) fn handoff(&mut self, devices: &[crate::craft_engine::CraftedDevice], outgoing: u64, successor: Option<u64>) {
+    pub(super) fn handoff(
+        &mut self,
+        devices: &[crate::craft_engine::CraftedDevice],
+        outgoing: u64,
+        successor: Option<u64>,
+    ) {
         for d in devices {
-            if self.holder(d) == Some(outgoing) { self.assign(d, successor); }
+            if self.holder(d) == Some(outgoing) {
+                self.assign(d, successor);
+            }
         }
     }
 
     /// Resolve old slots only after the complete saved actor set is restored.
     /// A dead body that may respawn still owns its installed products.
-    pub fn restore(&mut self, devices: &[crate::craft_engine::CraftedDevice], present: impl Fn(u64) -> bool) {
-        self.0.retain(|claim| devices.iter().any(|d| claim.matches(d)));
+    pub fn restore(
+        &mut self,
+        devices: &[crate::craft_engine::CraftedDevice],
+        present: impl Fn(u64) -> bool,
+    ) {
+        self.0
+            .retain(|claim| devices.iter().any(|d| claim.matches(d)));
         for d in devices {
-            if self.holder(d).is_some_and(|id| !present(id)) { self.assign(d, None); }
+            if self.holder(d).is_some_and(|id| !present(id)) {
+                self.assign(d, None);
+            }
         }
     }
 }
 
-fn workshop_name(citizen: u64) -> String { format!("Workshop {citizen}") }
+fn workshop_name(citizen: u64) -> String {
+    format!("Workshop {citizen}")
+}
 
 impl super::CitizenHistory for WorkshopClaims {
     fn relocate(&mut self, change: super::CitizenMove) {
         for claim in &mut self.0 {
-            if let Some(id) = &mut claim.custodian { change.remap(id); }
+            if let Some(id) = &mut claim.custodian {
+                change.remap(id);
+            }
             if u64::from(claim.maker) == change.from
-                && let Ok(id) = u32::try_from(change.to) {
+                && let Ok(id) = u32::try_from(change.to)
+            {
                 claim.maker = id;
             }
         }
@@ -323,7 +475,9 @@ pub struct WorkshopOffer {
 
 impl WorkshopOffer {
     pub fn label(self, name: &str) -> String {
-        if self.file { return format!("File patent for {name}"); }
+        if self.file {
+            return format!("File patent for {name}");
+        }
         let from = if self.shelf_input { "market" } else { "pack" };
         format!("Build {name} with recovered parts and 1 scrap from {from}")
     }
@@ -353,38 +507,87 @@ pub struct FormulaChoice<'a> {
 
 impl UniverseSim {
     /// Apply a formula instead of eating the serving. No food benefit is paid twice.
-    pub fn use_prepared_formula(&mut self, actor: super::trade::Representative, household: u64,
-        person: &crate::persona::Persona, bag: &mut Inventory,
-        tick: u64, choice: FormulaChoice<'_>) -> Option<(bool, crate::alchemy::DoseResult, f32)> {
-        if !self.npc_finances.represents_worker(actor) { return None; }
+    pub fn use_prepared_formula(
+        &mut self,
+        actor: super::trade::Representative,
+        household: u64,
+        person: &crate::persona::Persona,
+        bag: &mut Inventory,
+        tick: u64,
+        choice: FormulaChoice<'_>,
+    ) -> Option<(bool, crate::alchemy::DoseResult, f32)> {
+        if !self.npc_finances.represents_worker(actor) {
+            return None;
+        }
         let (slot, site) = bag.slots.iter().enumerate().find_map(|(slot, stack)| {
             let stack = stack.as_ref()?;
-            if stack.item != choice.portion || !stack.available_for_use() { return None; }
+            if stack.item != choice.portion || !stack.available_for_use() {
+                return None;
+            }
             let serving = Serving::read(stack)?;
             (serving.kind == choice.portion).then_some((slot, serving.site))
         })?;
         let key = crate::alchemy::ChemLab::citizen_key(actor.citizen);
-        let relief = self.chem_lab.toxicity.get(&key).copied().unwrap_or_default() >= choice.threshold;
+        let relief = self
+            .chem_lab
+            .toxicity
+            .get(&key)
+            .copied()
+            .unwrap_or_default()
+            >= choice.threshold;
         // Released citizens may treat outstanding toxicity. Only explicit
         // input can elect the stimulant when relief is unnecessary.
-        if actor.account != household && (!relief || actor.citizen != actor.account
-            || !self.npc_finances.available_resident(actor.account)) { return None; }
-        let formula = if relief { choice.relief } else { choice.ordinary };
+        if actor.account != household
+            && (!relief
+                || actor.citizen != actor.account
+                || !self.npc_finances.available_resident(actor.account))
+        {
+            return None;
+        }
+        let formula = if relief {
+            choice.relief
+        } else {
+            choice.ordinary
+        };
         bag.remove(slot, 1)?;
-        let known = self.chem_lab.formulas.entry(formula.name.clone()).or_insert(formula).clone();
+        let known = self
+            .chem_lab
+            .formulas
+            .entry(formula.name.clone())
+            .or_insert(formula)
+            .clone();
         let dose = self.chem_lab.apply_formula(&key, known);
-        Serving::consumed(&mut self.supply_history, choice.portion, site, actor.citizen, &person.profile.name, tick);
-        let _ = self.skills_for(actor.account, household).gain_xp(Discipline::Medicine, choice.experience);
+        Serving::consumed(
+            &mut self.supply_history,
+            choice.portion,
+            site,
+            actor.citizen,
+            &person.profile.name,
+            tick,
+        );
+        let _ = self
+            .skills_for(actor.account, household)
+            .gain_xp(Discipline::Medicine, choice.experience);
         Some((relief, dose, self.chem_lab.toxicity[&key]))
     }
 
     /// Only the holder who actually eats a portion receives its effects.
     /// Never look up the eater from a purchase receipt.
-    pub fn eat_serving(&mut self, eater: super::trade::Representative, household: u64,
-        bag: &mut Inventory, slot: usize, items: &ItemRegistry, tick: u64,
-        person: &mut crate::persona::Persona, hp: &mut crate::combat::Health,
-        benefits: impl FnOnce(&str, &str) -> Care) -> Option<String> {
-        if hp.is_dead() { return None; }
+    pub fn eat_serving(
+        &mut self,
+        eater: super::trade::Representative,
+        household: u64,
+        bag: &mut Inventory,
+        slot: usize,
+        items: &ItemRegistry,
+        tick: u64,
+        person: &mut crate::persona::Persona,
+        hp: &mut crate::combat::Health,
+        benefits: impl FnOnce(&str, &str) -> Care,
+    ) -> Option<String> {
+        if hp.is_dead() {
+            return None;
+        }
         let stack = bag.slots.get(slot)?.as_ref()?;
         let serving = Serving::read(stack)?;
         let item = stack.item.clone();
@@ -393,9 +596,24 @@ impl UniverseSim {
         let origin = serving.site;
         let kind = serving.kind.to_owned();
         let healing = person.needs.eat_from_slot(bag, slot, items).ok()?;
-        Serving::consumed(&mut self.supply_history, &kind, origin, eater.citizen, &person.profile.name, tick);
+        Serving::consumed(
+            &mut self.supply_history,
+            &kind,
+            origin,
+            eater.citizen,
+            &person.profile.name,
+            tick,
+        );
         hp.current = (hp.current + healing).min(hp.max);
-        self.apply_care(&care, eater.citizen, eater.account, household, tick, person, Some(hp));
+        self.apply_care(
+            &care,
+            eater.citizen,
+            eater.account,
+            household,
+            tick,
+            person,
+            Some(hp),
+        );
         Some(item)
     }
 
@@ -403,11 +621,15 @@ impl UniverseSim {
     /// founder record for historical receipts and outstanding property claims.
     pub fn retire_worker(&mut self, actor: u64) {
         if let Some(account) = self.npc_finances.accounts.get_mut(&actor) {
-            if account.player_controlled { return; }
+            if account.player_controlled {
+                return;
+            }
             account.last_choice = crate::npc_finances::FinanceChoice::Retired;
         }
         let subject = actor.to_string();
-        self.reputation.standings.retain(|(group, id), _| !group.starts_with("friends/") || id != &subject);
+        self.reputation
+            .standings
+            .retain(|(group, id), _| !group.starts_with("friends/") || id != &subject);
         for org in self.orgs.orgs.values_mut() {
             org.members.retain(|&member| member != actor);
             org.roster.remove(&actor);
@@ -418,11 +640,16 @@ impl UniverseSim {
     /// Use the same ordered roster for shifts, payroll, production and training.
     /// A stale membership alone cannot authorize a withdrawal.
     fn employment(&self, worker: Option<u64>) -> impl Iterator<Item = (u64, u64)> + '_ {
-        self.orgs.orgs.iter().filter(|(id, org)| **id == org.id).flat_map(move |(&id, org)| {
-            let range = worker.map_or(0..=u64::MAX, |actor| actor..=actor);
-            org.roster.range(range).filter_map(move |(&actor, _)|
-                org.role(id, actor).map(|_| (actor, id)))
-        })
+        self.orgs
+            .orgs
+            .iter()
+            .filter(|(id, org)| **id == org.id)
+            .flat_map(move |(&id, org)| {
+                let range = worker.map_or(0..=u64::MAX, |actor| actor..=actor);
+                org.roster
+                    .range(range)
+                    .filter_map(move |(&actor, _)| org.role(id, actor).map(|_| (actor, id)))
+            })
     }
 
     /// Resolve each active worker to one employer without rewriting old saves.
@@ -439,7 +666,9 @@ impl UniverseSim {
     pub(super) fn train_workers(&mut self, assigned: &std::collections::BTreeMap<u64, u64>) {
         use crate::organizations::OrgRank;
         for (&id, org) in assigned {
-            let Some(role) = self.orgs.orgs.get(org).and_then(|o| o.role(*org, id)) else { continue };
+            let Some(role) = self.orgs.orgs.get(org).and_then(|o| o.role(*org, id)) else {
+                continue;
+            };
             let skill = match role.rank {
                 OrgRank::Engineer => Discipline::Engineering,
                 OrgRank::Enforcer => Discipline::Combat,
@@ -448,13 +677,20 @@ impl UniverseSim {
                 OrgRank::Founder | OrgRank::Officer => Discipline::Leadership,
                 OrgRank::Member => Discipline::Foraging,
             };
-            let _ = self.actor_skills.entry(id).or_default().gain_xp(skill, 25.0);
+            let _ = self
+                .actor_skills
+                .entry(id)
+                .or_default()
+                .gain_xp(skill, 25.0);
         }
     }
 
     pub fn skills_for(&mut self, account: u64, household: u64) -> &mut SurvivorPerks {
-        if account == household { &mut self.perks }
-        else { self.actor_skills.entry(account).or_default() }
+        if account == household {
+            &mut self.perks
+        } else {
+            self.actor_skills.entry(account).or_default()
+        }
     }
 
     pub(super) fn move_workshop(&mut self, change: super::CitizenMove) {
@@ -462,142 +698,298 @@ impl UniverseSim {
         let archived = workshop_name(change.to);
         for device in &mut self.craft_engine.devices {
             if u64::from(device.maker_id) == change.from
-                && let Ok(id) = u32::try_from(change.to) {
+                && let Ok(id) = u32::try_from(change.to)
+            {
                 device.maker_id = id;
             }
         }
         for bp in self.craft_engine.blueprints.values_mut() {
-            if bp.patented_by.as_ref() != Some(&old) { continue; }
+            if bp.patented_by.as_ref() != Some(&old) {
+                continue;
+            }
             bp.patented_by = Some(archived.clone());
             if let Some(record) = self.patents.patents.get_mut(&bp.name)
-                && record.owner == old {
+                && record.owner == old
+            {
                 record.owner.clone_from(&archived);
             }
         }
     }
 
-    pub fn recover_assembly(&mut self, carried: &mut WorkshopStock) -> Result<String, &'static str> {
+    pub fn recover_assembly(
+        &mut self,
+        carried: &mut WorkshopStock,
+    ) -> Result<String, &'static str> {
         use crate::craft_engine::ToolingTier;
-        let graph = carried.equipped.take().ok_or("Pick up your assembly first.")?;
-        let (samples, mut bp) = graph.disassemble_with_precision(&graph.rules, ToolingTier::GridLatheKiln);
+        let graph = carried
+            .equipped
+            .take()
+            .ok_or("Pick up your assembly first.")?;
+        let (samples, mut bp) =
+            graph.disassemble_with_precision(&graph.rules, ToolingTier::GridLatheKiln);
         let product = graph.id.clone();
         let blueprint = bp.id.clone();
         // Patent names are unique. Different prototypes can share a display name.
         if !self.craft_engine.blueprints.contains_key(&blueprint)
             && (self.patents.patents.contains_key(&bp.name)
-                || self.craft_engine.blueprints.values().any(|old| old.name == bp.name)) {
+                || self
+                    .craft_engine
+                    .blueprints
+                    .values()
+                    .any(|old| old.name == bp.name))
+        {
             bp.name.push_str(&format!(" ({product})"));
         }
         self.craft_engine.discover_blueprint(bp);
         let name = &self.craft_engine.blueprints[&blueprint].name;
-        let receipt = format!("Recovered {} parts for {name}. Take them to the Town Hall patent desk.", samples.len());
-        carried.recovered.push(RecoveredAssembly { product, blueprint, samples });
+        let receipt = format!(
+            "Recovered {} parts for {name}. Take them to the Town Hall patent desk.",
+            samples.len()
+        );
+        carried.recovered.push(RecoveredAssembly {
+            product,
+            blueprint,
+            samples,
+        });
         Ok(receipt)
     }
 
-    pub fn workshop_offer(&self, worker: super::trade::Representative, pos: [f32; 3],
-        bag: &Inventory, carried: Option<&WorkshopStock>, producer: &str, shelf: &str)
-        -> Result<(WorkshopOffer, &str), String> {
+    pub fn workshop_offer(
+        &self,
+        worker: super::trade::Representative,
+        pos: [f32; 3],
+        bag: &Inventory,
+        carried: Option<&WorkshopStock>,
+        producer: &str,
+        shelf: &str,
+    ) -> Result<(WorkshopOffer, &str), String> {
         use std::hash::{DefaultHasher, Hash, Hasher};
-        let parts = carried.and_then(|c| c.recovered.last())
+        let parts = carried
+            .and_then(|c| c.recovered.last())
             .ok_or("Disassemble a prototype at the hardware bench first.")?;
-        let bp = self.craft_engine.blueprints.get(&parts.blueprint).ok_or("Missing blueprint.")?;
+        let bp = self
+            .craft_engine
+            .blueprints
+            .get(&parts.blueprint)
+            .ok_or("Missing blueprint.")?;
         let mut state = DefaultHasher::new();
-        (worker.citizen, worker.account, &parts.product, &parts.blueprint, producer, shelf,
-            pos.map(f32::to_bits), &bp.patented_by).hash(&mut state);
-        let mut offer = WorkshopOffer { revision: state.finish(), file: !bp.patent_filed,
-            grant: false, own: false, recipient: None, shelf_input: false };
-        if offer.file { return Ok((offer, &bp.name)); }
-        let patent = self.patents.patents.get(&bp.name)
+        (
+            worker.citizen,
+            worker.account,
+            &parts.product,
+            &parts.blueprint,
+            producer,
+            shelf,
+            pos.map(f32::to_bits),
+            &bp.patented_by,
+        )
+            .hash(&mut state);
+        let mut offer = WorkshopOffer {
+            revision: state.finish(),
+            file: !bp.patent_filed,
+            grant: false,
+            own: false,
+            recipient: None,
+            shelf_input: false,
+        };
+        if offer.file {
+            return Ok((offer, &bp.name));
+        }
+        let patent = self
+            .patents
+            .patents
+            .get(&bp.name)
             .filter(|p| Some(&p.owner) == bp.patented_by.as_ref())
             .ok_or("Missing patent record. Parts retained.")?;
         offer.grant = !patent.licensees.contains(producer);
         offer.own = patent.owner == workshop_name(worker.citizen);
-        if offer.grant && !offer.own { return Err("This workshop has no license. Parts retained.".into()); }
-        offer.recipient = if offer.own { Some(worker.account) } else {
-            patent.owner.strip_prefix("Workshop ").and_then(|id| id.parse::<u64>().ok())
+        if offer.grant && !offer.own {
+            return Err("This workshop has no license. Parts retained.".into());
+        }
+        offer.recipient = if offer.own {
+            Some(worker.account)
+        } else {
+            patent
+                .owner
+                .strip_prefix("Workshop ")
+                .and_then(|id| id.parse::<u64>().ok())
                 .filter(|id| self.npc_finances.available_resident(*id))
         };
-        let plan = self.plan_installation(worker.citizen, pos, bag, ("scrap", 1), Workshop::Factory { shelf }, None)?;
+        let plan = self.plan_installation(
+            worker.citizen,
+            pos,
+            bag,
+            ("scrap", 1),
+            Workshop::Factory { shelf },
+            None,
+        )?;
         offer.shelf_input = plan.local > 0;
         Ok((offer, &bp.name))
     }
 
     /// A displayed filing may never turn into a paid order or silently
     /// switch from public stock to personal materials.
-    pub fn process_workshop_order(&mut self, worker: super::trade::Representative, pos: [f32; 3],
-        bag: &mut Inventory, carried: &mut WorkshopStock, day: u32,
-        producer: &str, shelf: &str, treasury: &str, expected: WorkshopOffer) -> Result<String, String> {
+    pub fn process_workshop_order(
+        &mut self,
+        worker: super::trade::Representative,
+        pos: [f32; 3],
+        bag: &mut Inventory,
+        carried: &mut WorkshopStock,
+        day: u32,
+        producer: &str,
+        shelf: &str,
+        treasury: &str,
+        expected: WorkshopOffer,
+    ) -> Result<String, String> {
         use crate::craft_engine::ToolingTier;
-        let (current, name) = self.workshop_offer(worker, pos, bag, Some(carried), producer, shelf)?;
-        if current != expected { return Err("Workshop order changed. Review it again.".into()); }
+        let (current, name) =
+            self.workshop_offer(worker, pos, bag, Some(carried), producer, shelf)?;
+        if current != expected {
+            return Err("Workshop order changed. Review it again.".into());
+        }
         let name = name.to_owned();
-        let RecoveredAssembly { product, blueprint, samples } = carried.recovered.last().ok_or("Missing parts.")?;
+        let RecoveredAssembly {
+            product,
+            blueprint,
+            samples,
+        } = carried.recovered.last().ok_or("Missing parts.")?;
         if current.file {
             let owner = workshop_name(worker.citizen);
-            if !self.craft_engine.file_patent(blueprint, &owner, 30, &mut self.patents) {
+            if !self
+                .craft_engine
+                .file_patent(blueprint, &owner, 30, &mut self.patents)
+            {
                 return Err("Patent unavailable. Parts retained.".into());
             }
             self.patents.license(&name, producer);
-            return Ok(format!("Filed {name}. Use the desk again to manufacture it."));
+            return Ok(format!(
+                "Filed {name}. Use the desk again to manufacture it."
+            ));
         }
-        let WorkshopOffer { grant, own, recipient, .. } = current;
-        let royalty = self.install_product(worker.citizen, pos, bag, ("scrap", 1),
-            Workshop::Factory { shelf }, None, |engine, _| {
+        let WorkshopOffer {
+            grant,
+            own,
+            recipient,
+            ..
+        } = current;
+        let royalty = self.install_product(
+            worker.citizen,
+            pos,
+            bag,
+            ("scrap", 1),
+            Workshop::Factory { shelf },
+            None,
+            |engine, _| {
                 let mut stock = samples.clone();
-                let mut report = engine.run_org_production_batch(blueprint, producer, true, &mut stock,
-                    1, ToolingTier::AutomatedLine, day)?;
+                let mut report = engine.run_org_production_batch(
+                    blueprint,
+                    producer,
+                    true,
+                    &mut stock,
+                    1,
+                    ToolingTier::AutomatedLine,
+                    day,
+                )?;
                 let mut assembly = report.produced.pop().ok_or("No finished assembly.")?;
                 assembly.id.clone_from(product);
                 Ok((assembly, report.total_royalty_due.round() as i64))
-            })?;
+            },
+        )?;
         carried.recovered.pop();
-        if grant { self.patents.license(&name, producer); }
-        let paid = recipient.map_or(0, |account|
-            self.pay_available(super::service::Payment { treasury, account, amount: royalty }));
-        let receipt = if own { format!("Royalty +${paid}.") }
-            else if paid > 0 { format!("Patent holder received ${paid}.") }
-            else { "No royalty paid.".into() };
+        if grant {
+            self.patents.license(&name, producer);
+        }
+        let paid = recipient.map_or(0, |account| {
+            self.pay_available(super::service::Payment {
+                treasury,
+                account,
+                amount: royalty,
+            })
+        });
+        let receipt = if own {
+            format!("Royalty +${paid}.")
+        } else if paid > 0 {
+            format!("Patent holder received ${paid}.")
+        } else {
+            "No royalty paid.".into()
+        };
         Ok(format!("Installed {name}. Pick up to equip. {receipt}"))
     }
 
-    fn plan_installation<'a>(&self, actor: u64, pos: [f32; 3], bag: &Inventory,
-        input: (&str, u32), workshop: Workshop<'a>,
-        reserve: Option<super::recovery::ShelterStock>) -> Result<Installation<'a>, String> {
+    fn plan_installation<'a>(
+        &self,
+        actor: u64,
+        pos: [f32; 3],
+        bag: &Inventory,
+        input: (&str, u32),
+        workshop: Workshop<'a>,
+        reserve: Option<super::recovery::ShelterStock>,
+    ) -> Result<Installation<'a>, String> {
         let maker_id = u32::try_from(actor).map_err(|_| "Invalid workshop owner.")?;
         let (power, shelf) = match workshop {
-            Workshop::Bench { powered_device } =>
-                (powered_device.is_none_or(|key| self.municipal_grid.is_device_powered(key)), None),
+            Workshop::Bench { powered_device } => (
+                powered_device.is_none_or(|key| self.municipal_grid.is_device_powered(key)),
+                None,
+            ),
             Workshop::Factory { shelf } => (self.factory_powered(), Some(shelf)),
         };
-        if !power { return Err("Production paused. Restore town power.".into()); }
-        if !pos.iter().all(|n| n.is_finite()) { return Err("Missing workstation.".into()); }
+        if !power {
+            return Err("Production paused. Restore town power.".into());
+        }
+        if !pos.iter().all(|n| n.is_finite()) {
+            return Err("Missing workstation.".into());
+        }
         let devices = &self.craft_engine.devices;
         if devices.iter().any(|d| d.pos == pos) {
             return Err("Collect the assembly already on this workstation.".into());
         }
-        let id = devices.iter().map(|d| d.id).max().unwrap_or(0)
-            .checked_add(1).ok_or("No device slots available.")?;
+        let id = devices
+            .iter()
+            .map(|d| d.id)
+            .max()
+            .unwrap_or(0)
+            .checked_add(1)
+            .ok_or("No device slots available.")?;
         let (item, count) = input;
-        if count == 0 || item.is_empty() { return Err("Invalid production input.".into()); }
+        if count == 0 || item.is_empty() {
+            return Err("Invalid production input.".into());
+        }
         let local = shelf.map_or(0, |s| self.town_stock.stock_of(s).min(count));
         let needed = count - local;
-        if let Some(stock) = reserve && needed > 0 {
-            stock.check_input(item, bag.count_with(None, item), needed).map_err(str::to_owned)?;
+        if let Some(stock) = reserve
+            && needed > 0
+        {
+            stock
+                .check_input(item, bag.count_with(None, item), needed)
+                .map_err(str::to_owned)?;
         }
-        let carried = bag.withdrawal(None, item, needed)
+        let carried = bag
+            .withdrawal(None, item, needed)
             .ok_or_else(|| format!("Need {count} x {item}."))?;
-        Ok(Installation { maker_id, id, shelf, local, carried })
+        Ok(Installation {
+            maker_id,
+            id,
+            shelf,
+            local,
+            carried,
+        })
     }
 
     pub fn bench_device(&self, pos: [f32; 3]) -> Option<&crate::craft_engine::CraftedDevice> {
         self.craft_engine.devices.iter().find(|d| d.pos == pos)
     }
 
-    pub fn can_install_product(&self, actor: u64, pos: [f32; 3], bag: &Inventory,
-        input: (&str, u32), workshop: Workshop<'_>,
-        reserve: Option<super::recovery::ShelterStock>) -> Result<(), String> {
-        self.plan_installation(actor, pos, bag, input, workshop, reserve).map(|_| ())
+    pub fn can_install_product(
+        &self,
+        actor: u64,
+        pos: [f32; 3],
+        bag: &Inventory,
+        input: (&str, u32),
+        workshop: Workshop<'_>,
+        reserve: Option<super::recovery::ShelterStock>,
+    ) -> Result<(), String> {
+        self.plan_installation(actor, pos, bag, input, workshop, reserve)
+            .map(|_| ())
     }
 
     /// Shared decision for installing standby backup on a powered workstation.
@@ -616,59 +1008,113 @@ impl UniverseSim {
         orders: &WorkQueue<K>,
         shelter: super::recovery::ShelterStock,
     ) -> bool {
-        if !self.municipal_grid.grid_powered() { return false; }
+        if !self.municipal_grid.grid_powered() {
+            return false;
+        }
         if !self.municipal_grid.needs_standby(
             added_kw,
-            extra_targets.into_iter().chain(orders.powered_devices().map(|s| s as &'a str)),
+            extra_targets
+                .into_iter()
+                .chain(orders.powered_devices().map(|s| s as &'a str)),
         ) {
             return false;
         }
         let reserve = orders.trade_stock(actor, bag, shelter);
-        self.can_install_product(actor, pos, bag, input, Workshop::Bench { powered_device }, Some(reserve)).is_ok()
+        self.can_install_product(
+            actor,
+            pos,
+            bag,
+            input,
+            Workshop::Bench { powered_device },
+            Some(reserve),
+        )
+        .is_ok()
     }
 
     /// One physical output position per workstation. Reserve both ends
     /// before running the process. Only installed assemblies supply rules.
-    pub fn install_product<T>(&mut self, actor: u64, pos: [f32; 3], bag: &mut Inventory,
-        input: (&str, u32), workshop: Workshop<'_>,
+    pub fn install_product<T>(
+        &mut self,
+        actor: u64,
+        pos: [f32; 3],
+        bag: &mut Inventory,
+        input: (&str, u32),
+        workshop: Workshop<'_>,
         reserve: Option<super::recovery::ShelterStock>,
-        produce: impl FnOnce(&mut crate::craft_engine::CraftEngine, &mut crate::causal_bus::CausalBus)
-            -> Result<(crate::craft_engine::PartGraph, T), String>) -> Result<T, String> {
-        let Installation { maker_id, id, shelf, local, carried } =
-            self.plan_installation(actor, pos, bag, input, workshop, reserve)?;
+        produce: impl FnOnce(
+            &mut crate::craft_engine::CraftEngine,
+            &mut crate::causal_bus::CausalBus,
+        ) -> Result<(crate::craft_engine::PartGraph, T), String>,
+    ) -> Result<T, String> {
+        let Installation {
+            maker_id,
+            id,
+            shelf,
+            local,
+            carried,
+        } = self.plan_installation(actor, pos, bag, input, workshop, reserve)?;
         let (assembly, receipt) = produce(&mut self.craft_engine, &mut self.causal)?;
         if let Some(s) = shelf.filter(|_| local > 0) {
             let taken = self.town_stock.take_stock(s, local);
             debug_assert!(taken);
-            self.town_stock.record_use(&mut self.economy.market, s, local);
+            self.town_stock
+                .record_use(&mut self.economy.market, s, local);
         }
         carried.spend([bag]);
-        self.craft_engine.devices.push(crate::craft_engine::CraftedDevice {
-            id, pos, maker_id, logic: assembly.rules.clone(), assembly,
-        });
+        self.craft_engine
+            .devices
+            .push(crate::craft_engine::CraftedDevice {
+                id,
+                pos,
+                maker_id,
+                logic: assembly.rules.clone(),
+                assembly,
+            });
         self.rebuild_standby(false);
         Ok(receipt)
     }
 
     pub fn restore_workshop_claims(&mut self, present: impl Fn(u64) -> bool) {
-        self.workshop_claims.restore(&self.craft_engine.devices, present);
+        self.workshop_claims
+            .restore(&self.craft_engine.devices, present);
     }
 
-    pub fn installed_product(&self, actor: u64, id: u32, assembly: &str, pos: [f32; 3])
-        -> Option<(usize, &crate::craft_engine::CraftedDevice)> {
-        self.craft_engine.devices.iter().enumerate().find(|(_, d)| d.id == id
-            && d.assembly.id == assembly && d.pos == pos
-            && self.workshop_claims.holder(d).is_none_or(|owner| owner == actor))
+    pub fn installed_product(
+        &self,
+        actor: u64,
+        id: u32,
+        assembly: &str,
+        pos: [f32; 3],
+    ) -> Option<(usize, &crate::craft_engine::CraftedDevice)> {
+        self.craft_engine.devices.iter().enumerate().find(|(_, d)| {
+            d.id == id
+                && d.assembly.id == assembly
+                && d.pos == pos
+                && self
+                    .workshop_claims
+                    .holder(d)
+                    .is_none_or(|owner| owner == actor)
+        })
     }
 
     /// A rendered pickup is only a reference. Removing the saved device
     /// transfers its sole assembly and disconnects it from grid automation.
-    pub fn collect_product(&mut self, actor: u64, id: u32, assembly: &str, pos: [f32; 3],
-        stock: &mut WorkshopStock) -> Option<()> {
-        if stock.equipped.is_some() { return None; }
+    pub fn collect_product(
+        &mut self,
+        actor: u64,
+        id: u32,
+        assembly: &str,
+        pos: [f32; 3],
+        stock: &mut WorkshopStock,
+    ) -> Option<()> {
+        if stock.equipped.is_some() {
+            return None;
+        }
         let (i, _) = self.installed_product(actor, id, assembly, pos)?;
         let device = self.craft_engine.devices.remove(i);
-        self.workshop_claims.0.retain(|claim| !claim.matches(&device));
+        self.workshop_claims
+            .0
+            .retain(|claim| !claim.matches(&device));
         stock.equipped = Some(device.assembly);
         self.rebuild_standby(false);
         Some(())
@@ -676,12 +1122,21 @@ impl UniverseSim {
 
     /// A shipment replaces the ordinary output with labelled cargo. Award
     /// experience only after the materials, payment and output all commit.
-    pub fn settle_work<K: Recipe>(&mut self, job: &Activity<K>, now: u64, household: u64,
-        bag: &mut Inventory, items: &ItemRegistry, shipment: Option<super::service::Shipment<'_>>,
+    pub fn settle_work<K: Recipe>(
+        &mut self,
+        job: &Activity<K>,
+        now: u64,
+        household: u64,
+        bag: &mut Inventory,
+        items: &ItemRegistry,
+        shipment: Option<super::service::Shipment<'_>>,
         person: &mut crate::persona::Persona,
         health: Option<&mut crate::combat::Health>,
     ) -> Result<(), String> {
-        let worker = super::trade::Representative { account: job.account, citizen: job.citizen };
+        let worker = super::trade::Representative {
+            account: job.account,
+            citizen: job.citizen,
+        };
         if !self.npc_finances.represents_worker(worker) {
             return Err("The worker changed. No charge.".into());
         }
@@ -691,7 +1146,9 @@ impl UniverseSim {
         let spec = job.recipe.activity();
         let name = person.profile.name.as_str();
         if let Some(route) = shipment {
-            if route.farm.is_some() { return Err("Farm pickups are not processed goods.".into()); }
+            if route.farm.is_some() {
+                return Err("Farm pickups are not processed goods.".into());
+            }
             route.dispatch(self, worker, items, bag, now, None, |town, staged| {
                 ActivitySpec { goods: &[], ..spec }.settle(job, now, town, staged, items, name)
             })?;
@@ -699,24 +1156,43 @@ impl UniverseSim {
             spec.settle(job, now, self, bag, items, name)?;
         }
         if job.price > 0 {
-            self.supply_history.record_fee(spec.treasury, job.site, job.citizen, name, job.price, now);
+            self.supply_history.record_fee(
+                spec.treasury,
+                job.site,
+                job.citizen,
+                name,
+                job.price,
+                now,
+            );
         }
         if let Some((shelf, units)) = spec.shelf {
-            self.supply_history.record(shelf, job.site, job.citizen, name, units, 0);
+            self.supply_history
+                .record(shelf, job.site, job.citizen, name, units, 0);
         }
         if let crate::crafting::BatchInput::Stock(shelf, units) = spec.input {
-            self.supply_history.record(shelf, job.site, job.citizen, name, 0, units).last_taken = Some(now);
+            self.supply_history
+                .record(shelf, job.site, job.citizen, name, 0, units)
+                .last_taken = Some(now);
         }
         if let BatchInput::Carried(_, _) = spec.input {
             for &(product, units) in spec.goods {
-                self.supply_history.record(&super::trade::SupplyHistory::output_key(product), job.site, job.citizen, name, units, 0);
+                self.supply_history.record(
+                    &super::trade::SupplyHistory::output_key(product),
+                    job.site,
+                    job.citizen,
+                    name,
+                    units,
+                    0,
+                );
             }
         }
         if let Some(kind) = job.recipe.visit_kind() {
-            self.supply_history.record(kind, job.site, job.citizen, name, 0, 1);
+            self.supply_history
+                .record(kind, job.site, job.citizen, name, 0, 1);
         }
         for &(skill, amount) in job.recipe.experience() {
-            self.skills_for(job.account, household).gain_xp(skill, amount);
+            self.skills_for(job.account, household)
+                .gain_xp(skill, amount);
         }
         self.apply_work_care(job, now, household, person, health);
         Ok(())
@@ -724,10 +1200,24 @@ impl UniverseSim {
 
     /// Called after settlement, or after consuming the actual serving for
     /// prepaid follow-ups. Never grant a benefit for preview or arrival.
-    pub fn apply_work_care<K: Recipe>(&mut self, job: &Activity<K>, now: u64, household: u64,
-        person: &mut crate::persona::Persona, health: Option<&mut crate::combat::Health>) {
+    pub fn apply_work_care<K: Recipe>(
+        &mut self,
+        job: &Activity<K>,
+        now: u64,
+        household: u64,
+        person: &mut crate::persona::Persona,
+        health: Option<&mut crate::combat::Health>,
+    ) {
         if let Some(care) = job.recipe.care() {
-            self.apply_care(&care, job.citizen, job.account, household, now, person, health);
+            self.apply_care(
+                &care,
+                job.citizen,
+                job.account,
+                household,
+                now,
+                person,
+                health,
+            );
         }
     }
 }
@@ -737,7 +1227,9 @@ pub const WALK_IN_COOLDOWN_TICKS: u64 = 120 * 60;
 pub const WALK_IN_UPGRADED_COOLDOWN_TICKS: u64 = 90 * 60;
 
 impl super::trade::SupplyHistory {
-    fn output_key(product: &str) -> String { format!("made/{product}") }
+    fn output_key(product: &str) -> String {
+        format!("made/{product}")
+    }
 
     pub fn work_shifts(&self, site: [i32; 3]) -> Option<&super::trade::SiteTotals> {
         self.at(WORK_SHIFT, site)
@@ -752,9 +1244,19 @@ impl super::trade::SupplyHistory {
         self.at(&Self::output_key(product), site)
     }
 
-    fn fee_key(till: &str) -> String { format!("service fees/{till}") }
+    fn fee_key(till: &str) -> String {
+        format!("service fees/{till}")
+    }
 
-    fn record_fee(&mut self, till: &str, site: [i32; 3], citizen: u64, name: &str, price: i64, now: u64) {
+    fn record_fee(
+        &mut self,
+        till: &str,
+        site: [i32; 3],
+        citizen: u64,
+        name: &str,
+        price: i64,
+        now: u64,
+    ) {
         let row = self.record(&Self::fee_key(till), site, citizen, name, 0, 0);
         row.served = row.served.saturating_add(price as u64);
         row.last_taken = Some(now);
@@ -769,7 +1271,11 @@ impl super::trade::SupplyHistory {
 
 /// All economic participants close the same completed days. An uninitialised
 /// cursor anchors a new or legacy world without replaying prehistory.
-pub fn completed_days(last: &mut Option<u64>, tick: u64, ticks_per_day: u64) -> impl Iterator<Item = u64> + use<> {
+pub fn completed_days(
+    last: &mut Option<u64>,
+    tick: u64,
+    ticks_per_day: u64,
+) -> impl Iterator<Item = u64> + use<> {
     let current = tick / ticks_per_day.max(1);
     let previous = last.unwrap_or(current);
     *last = Some(previous.max(current));
@@ -833,7 +1339,11 @@ impl StationProcess {
                 ..ActivitySpec::service(4 * SECOND, 25, "town_civic")
             },
             Self::Round | Self::Rumors => {
-                let (reach, fee) = if self == Self::Round { (4.2, 45) } else { (3.8, 15) };
+                let (reach, fee) = if self == Self::Round {
+                    (4.2, 45)
+                } else {
+                    (3.8, 15)
+                };
                 ActivitySpec {
                     radius: Some(reach),
                     ..ActivitySpec::service(SECOND, fee, "tavern")
@@ -856,7 +1366,11 @@ impl StationProcess {
                     StationMeal::Cart => BatchInput::Stock("bakery_bread", 1),
                     StationMeal::Patio => BatchInput::Farm { milk: 1, eggs: 0 },
                 },
-                ..ActivitySpec::service(SECOND, if meal == StationMeal::Cart { 12 } else { 5 }, "market")
+                ..ActivitySpec::service(
+                    SECOND,
+                    if meal == StationMeal::Cart { 12 } else { 5 },
+                    "market",
+                )
             },
             Self::Consume(meal, _) => ActivitySpec {
                 radius: (meal == StationMeal::Patio).then_some(0.5),
@@ -1001,7 +1515,9 @@ impl Recipe for StationProcess {
 pub struct WorkQueue<K>(Vec<Activity<K>>);
 
 impl<K> Default for WorkQueue<K> {
-    fn default() -> Self { Self(Vec::new()) }
+    fn default() -> Self {
+        Self(Vec::new())
+    }
 }
 
 impl<K> WorkQueue<K> {
@@ -1012,7 +1528,9 @@ impl<K> WorkQueue<K> {
 
 impl<K> std::ops::Deref for WorkQueue<K> {
     type Target = [Activity<K>];
-    fn deref(&self) -> &Self::Target { &self.0 }
+    fn deref(&self) -> &Self::Target {
+        &self.0
+    }
 }
 
 /// The host observes a live body. Universe checks its identity and whether
@@ -1039,7 +1557,11 @@ struct WorkClaim {
 
 impl WorkClaim {
     fn of<K>(job: &Activity<K>) -> Self {
-        Self { citizen: job.citizen, account: job.account, site: job.site }
+        Self {
+            citizen: job.citizen,
+            account: job.account,
+            site: job.site,
+        }
     }
 
     fn conflicts(self, citizen: u64, account: u64, site: Option<[i32; 3]>) -> bool {
@@ -1056,20 +1578,42 @@ pub struct WorkTime {
 impl UniverseSim {
     /// Quote once at acceptance. A later transfer changes billing, never
     /// the worker who set up the equipment or its saved deadline.
-    pub fn work_time<K: Recipe>(&self, worker: super::trade::Representative, recipe: K) -> WorkTime {
+    pub fn work_time<K: Recipe>(
+        &self,
+        worker: super::trade::Representative,
+        recipe: K,
+    ) -> WorkTime {
         let ticks = recipe.activity().ticks;
-        let base = WorkTime { ticks, mastery: None };
-        let Some(skill) = recipe.production_skill() else { return base };
-        if !self.npc_finances.represents_worker(worker) { return base; }
-        let skills = if self.npc_finances.worker(worker.account).is_some_and(|a| a.player_controlled) {
+        let base = WorkTime {
+            ticks,
+            mastery: None,
+        };
+        let Some(skill) = recipe.production_skill() else {
+            return base;
+        };
+        if !self.npc_finances.represents_worker(worker) {
+            return base;
+        }
+        let skills = if self
+            .npc_finances
+            .worker(worker.account)
+            .is_some_and(|a| a.player_controlled)
+        {
             &self.perks
         } else if let Some(personal) = self.actor_skills.get(&worker.citizen) {
             personal
-        } else { return base };
+        } else {
+            return base;
+        };
         let level = skills.level(skill);
-        if level == 0 || ticks == 0 { return base; }
+        if level == 0 || ticks == 0 {
+            return base;
+        }
         let scaled = (ticks as f64 / f64::from(skills.bonus_mult(skill))).ceil() as u64;
-        WorkTime { ticks: scaled.clamp(1, ticks), mastery: Some((skill, level)) }
+        WorkTime {
+            ticks: scaled.clamp(1, ticks),
+            mastery: Some((skill, level)),
+        }
     }
 }
 
@@ -1104,7 +1648,11 @@ impl<K> WorkQueue<K> {
     }
 
     pub(super) fn bill_worker(&mut self, worker: super::trade::Representative) {
-        for job in self.0.iter_mut().filter(|job| job.citizen == worker.citizen) {
+        for job in self
+            .0
+            .iter_mut()
+            .filter(|job| job.citizen == worker.citizen)
+        {
             job.bill_to(worker.account);
         }
     }
@@ -1162,12 +1710,18 @@ impl PendingInputs {
     /// Promised output occupies room for replenishment, but cannot be sold
     /// or consumed until the actual job settles. A paused job still owns it.
     pub fn incoming(&self, key: &str) -> u32 {
-        self.incoming.iter().filter(|(product, _)| *product == key)
+        self.incoming
+            .iter()
+            .filter(|(product, _)| *product == key)
             .fold(0u32, |sum, (_, n)| sum.saturating_add(*n))
     }
 
     pub fn stock(&self, stores: &crate::economy::ConservedTownStock, key: &str) -> u32 {
-        let held = self.shelves.iter().find(|(k, _)| *k == key).map_or(0, |(_, qty)| *qty);
+        let held = self
+            .shelves
+            .iter()
+            .find(|(k, _)| *k == key)
+            .map_or(0, |(_, qty)| *qty);
         stores.stock_of(key).saturating_sub(held)
     }
 
@@ -1176,7 +1730,9 @@ impl PendingInputs {
             self.farm(town).can_supply(&order)
         } else if let BatchInput::Stock(key, qty) = input {
             self.stock(&town.town_stock, key) >= qty
-        } else { true }
+        } else {
+            true
+        }
     }
 }
 
@@ -1187,9 +1743,15 @@ impl<K: Recipe> WorkQueue<K> {
 
     /// Only accepted work claims personal inputs. The machine itself
     /// checks the original shelter requirement at settlement.
-    pub fn trade_stock(&self, citizen: u64, pack: &Inventory, stock: super::recovery::ShelterStock)
-        -> super::recovery::ShelterStock {
-        let Some(job) = self.for_citizen(citizen) else { return stock };
+    pub fn trade_stock(
+        &self,
+        citizen: u64,
+        pack: &Inventory,
+        stock: super::recovery::ShelterStock,
+    ) -> super::recovery::ShelterStock {
+        let Some(job) = self.for_citizen(citizen) else {
+            return stock;
+        };
         match job.recipe.activity().input {
             BatchInput::Carried(item, units) => stock.with_order(item, units, pack),
             _ => stock,
@@ -1198,21 +1760,36 @@ impl<K: Recipe> WorkQueue<K> {
 
     /// Match each order once against the old layout. A swap must not send
     /// it back to its starting address or restart a paused deadline.
-    pub fn move_stations(&mut self, history: &mut super::trade::SupplyHistory,
-        moves: &[(K, [i32; 3], [i32; 3])]) {
+    pub fn move_stations(
+        &mut self,
+        history: &mut super::trade::SupplyHistory,
+        moves: &[(K, [i32; 3], [i32; 3])],
+    ) {
         use std::collections::{BTreeMap, BTreeSet};
         let mut rows = BTreeMap::<&str, BTreeSet<_>>::new();
         let mut products = BTreeMap::<&str, BTreeSet<_>>::new();
         let mut portions = BTreeMap::<&str, BTreeSet<_>>::new();
         let mut fees = BTreeMap::<&str, BTreeSet<_>>::new();
         for &(recipe, from, to) in moves {
-            if from == to { continue; }
+            if from == to {
+                continue;
+            }
             let spec = recipe.activity();
-            let mut include = |key: &'static str| { rows.entry(key).or_default().insert((from, to)); };
-            if spec.fee > 0 { fees.entry(spec.treasury).or_default().insert((from, to)); }
-            if let Some(key) = recipe.visit_kind() { include(key); }
-            if let Some((key, _)) = spec.shelf { include(key); }
-            if let BatchInput::Stock(key, _) = spec.input { include(key); }
+            let mut include = |key: &'static str| {
+                rows.entry(key).or_default().insert((from, to));
+            };
+            if spec.fee > 0 {
+                fees.entry(spec.treasury).or_default().insert((from, to));
+            }
+            if let Some(key) = recipe.visit_kind() {
+                include(key);
+            }
+            if let Some((key, _)) = spec.shelf {
+                include(key);
+            }
+            if let BatchInput::Stock(key, _) = spec.input {
+                include(key);
+            }
             if let BatchInput::Carried(_, _) = spec.input {
                 for &(product, _) in spec.goods {
                     products.entry(product).or_default().insert((from, to));
@@ -1220,7 +1797,9 @@ impl<K: Recipe> WorkQueue<K> {
             }
             if let Some(order) = spec.input.farm_order() {
                 for (key, qty) in super::farm::ingredients(&order) {
-                    if qty > 0 { include(key); }
+                    if qty > 0 {
+                        include(key);
+                    }
                 }
             }
             if let Some(kind) = spec.serving {
@@ -1228,8 +1807,10 @@ impl<K: Recipe> WorkQueue<K> {
             }
         }
         for job in &mut self.0 {
-            if let Some(&(_, _, next)) = moves.iter().find(|&&(recipe, from, _)|
-                recipe == job.recipe.station() && job.site == from) {
+            if let Some(&(_, _, next)) = moves
+                .iter()
+                .find(|&&(recipe, from, _)| recipe == job.recipe.station() && job.site == from)
+            {
                 job.site = next;
             }
         }
@@ -1237,13 +1818,22 @@ impl<K: Recipe> WorkQueue<K> {
             history.relocate(key, &pairs.into_iter().collect::<Vec<_>>());
         }
         for (product, pairs) in products {
-            history.relocate(&super::trade::SupplyHistory::output_key(product), &pairs.into_iter().collect::<Vec<_>>());
+            history.relocate(
+                &super::trade::SupplyHistory::output_key(product),
+                &pairs.into_iter().collect::<Vec<_>>(),
+            );
         }
         for (till, pairs) in fees {
-            history.relocate(&super::trade::SupplyHistory::fee_key(till), &pairs.into_iter().collect::<Vec<_>>());
+            history.relocate(
+                &super::trade::SupplyHistory::fee_key(till),
+                &pairs.into_iter().collect::<Vec<_>>(),
+            );
         }
         for (kind, pairs) in portions {
-            history.move_preparations(&format!("prepared/{kind}"), &pairs.into_iter().collect::<Vec<_>>());
+            history.move_preparations(
+                &format!("prepared/{kind}"),
+                &pairs.into_iter().collect::<Vec<_>>(),
+            );
         }
     }
 
@@ -1252,7 +1842,9 @@ impl<K: Recipe> WorkQueue<K> {
         for job in &self.0 {
             let recipe = job.recipe.activity();
             held.include(recipe.input);
-            if let Some(output) = recipe.shelf { held.incoming.push(output); }
+            if let Some(output) = recipe.shelf {
+                held.incoming.push(output);
+            }
         }
         held
     }
@@ -1260,12 +1852,14 @@ impl<K: Recipe> WorkQueue<K> {
     /// Equipment may run unattended. A person required at a site cannot
     /// simultaneously accept a second invitation, even under another account.
     pub fn can_join(&self, guest: super::trade::Representative) -> bool {
-        !self.0.iter().any(|job| (job.citizen == guest.citizen || job.account == guest.account)
-            && job.recipe.attended())
+        !self.0.iter().any(|job| {
+            (job.citizen == guest.citizen || job.account == guest.account) && job.recipe.attended()
+        })
     }
 
     pub fn attending(&self, citizen: u64) -> bool {
-        self.for_citizen(citizen).is_some_and(|job| job.recipe.attended())
+        self.for_citizen(citizen)
+            .is_some_and(|job| job.recipe.attended())
     }
 
     pub fn site_free(&self, site: [i32; 3]) -> bool {
@@ -1274,50 +1868,101 @@ impl<K: Recipe> WorkQueue<K> {
 
     fn occupied(&self, request: &Request<K>, site: Option<[i32; 3]>) -> bool {
         // Before a destination is selected only the actor can be busy.
-        self.0.iter().any(|job| WorkClaim::of(job).conflicts(request.citizen, request.account, site))
+        self.0
+            .iter()
+            .any(|job| WorkClaim::of(job).conflicts(request.citizen, request.account, site))
     }
 
-    pub fn preview(&self, town: &UniverseSim, request: &Request<K>, site: Option<[i32; 3]>,
-        bag: &Inventory, items: &ItemRegistry) -> Result<i64, String> {
-        self.project(town, request, site, bag, items).map(|(price, _)| price)
+    pub fn preview(
+        &self,
+        town: &UniverseSim,
+        request: &Request<K>,
+        site: Option<[i32; 3]>,
+        bag: &Inventory,
+        items: &ItemRegistry,
+    ) -> Result<i64, String> {
+        self.project(town, request, site, bag, items)
+            .map(|(price, _)| price)
     }
 
     /// Inspect the same staged inventory used to validate the order. Never
     /// carry this snapshot into settlement, where supplies may have changed.
-    pub fn project(&self, town: &UniverseSim, request: &Request<K>, site: Option<[i32; 3]>,
-        bag: &Inventory, items: &ItemRegistry) -> Result<(i64, Inventory), String> {
-        let worker = super::trade::Representative { account: request.account, citizen: request.citizen };
+    pub fn project(
+        &self,
+        town: &UniverseSim,
+        request: &Request<K>,
+        site: Option<[i32; 3]>,
+        bag: &Inventory,
+        items: &ItemRegistry,
+    ) -> Result<(i64, Inventory), String> {
+        let worker = super::trade::Representative {
+            account: request.account,
+            citizen: request.citizen,
+        };
         if !town.npc_finances.represents_worker(worker) {
             return Err("The worker changed. No charge.".into());
         }
-        if self.occupied(request, site) { return Err("An order is already processing.".into()); }
+        if self.occupied(request, site) {
+            return Err("An order is already processing.".into());
+        }
         let price = request.recipe.quote(town, request.citizen);
         let activity = request.recipe.activity();
-        let after = activity.prepare(town, request.account, price, bag, items, request.now, site.unwrap_or_default())?;
+        let after = activity.prepare(
+            town,
+            request.account,
+            price,
+            bag,
+            items,
+            request.now,
+            site.unwrap_or_default(),
+        )?;
         if !self.pending_inputs().allows(town, activity.input) {
-            return Err("Ingredients reserved by another order. Wait or replenish supplies.".into());
+            return Err(
+                "Ingredients reserved by another order. Wait or replenish supplies.".into(),
+            );
         }
         Ok((price, after))
     }
 
-    pub fn start(&mut self, town: &UniverseSim, request: Request<K>, site: [i32; 3],
-        bag: &Inventory, items: &ItemRegistry) -> Result<(), String> {
+    pub fn start(
+        &mut self,
+        town: &UniverseSim,
+        request: Request<K>,
+        site: [i32; 3],
+        bag: &Inventory,
+        items: &ItemRegistry,
+    ) -> Result<(), String> {
         let price = self.preview(town, &request, Some(site), bag, items)?;
-        let worker = super::trade::Representative { account: request.account, citizen: request.citizen };
+        let worker = super::trade::Representative {
+            account: request.account,
+            citizen: request.citizen,
+        };
         let time = town.work_time(worker, request.recipe);
         self.enqueue(request, site, price, time.ticks);
         Ok(())
     }
 
     fn enqueue(&mut self, request: Request<K>, site: [i32; 3], price: i64, ticks: u64) {
-        let Request { recipe, citizen, account, now } = request;
-        self.0.push(Activity::start(recipe, citizen, account, site, price, now, ticks));
+        let Request {
+            recipe,
+            citizen,
+            account,
+            now,
+        } = request;
+        self.0.push(Activity::start(
+            recipe, citizen, account, site, price, now, ticks,
+        ));
     }
 
     /// A prepaid continuation keeps its original actor and site. It never
     /// charges the original fee again or displaces an unrelated order.
     pub fn follow_up(&mut self, previous: &Activity<K>, recipe: K, now: u64) {
-        let request = Request { recipe, citizen: previous.citizen, account: previous.account, now };
+        let request = Request {
+            recipe,
+            citizen: previous.citizen,
+            account: previous.account,
+            now,
+        };
         if !self.occupied(&request, Some(previous.site)) {
             // Serving intervals are fixed. This is not another production batch.
             self.enqueue(request, previous.site, 0, recipe.activity().ticks);
@@ -1325,14 +1970,19 @@ impl<K: Recipe> WorkQueue<K> {
                 next.served_at = previous.served_at.or(Some(now));
                 next.served_payer = if previous.served_at.is_some() {
                     previous.served_payer
-                } else { Some(previous.account) };
+                } else {
+                    Some(previous.account)
+                };
             }
         }
     }
 
     /// Advance only after restoration has bound the live actors. A missing
     /// owner releases the slot. Power loss pauses an otherwise valid job.
-    pub fn advance<T>(&mut self, town: &UniverseSim, now: u64,
+    pub fn advance<T>(
+        &mut self,
+        town: &UniverseSim,
+        now: u64,
         mut observe: impl FnMut(&Activity<K>) -> Option<Attendance<T>>,
         mut materials: impl FnMut(&T, &str) -> Option<(u32, super::recovery::ShelterStock)>,
     ) -> Vec<Progress<K, T>> {
@@ -1344,21 +1994,28 @@ impl<K: Recipe> WorkQueue<K> {
         let mut held = PendingInputs::default();
         self.0.retain_mut(|job| {
             let recipe = job.recipe.activity();
-            let Some(visitor) = observe(job).filter(|v| v.worker.citizen == job.citizen
-                && v.worker.account == job.account) else {
+            let Some(visitor) = observe(job)
+                .filter(|v| v.worker.citizen == job.citizen && v.worker.account == job.account)
+            else {
                 changes.push(Progress::Left(job.clone()));
                 return false;
             };
             if (job.recipe.attended() && visitor.distance_squared.is_none())
-                || !recipe.advance(job, now, town, visitor.distance_squared) {
+                || !recipe.advance(job, now, town, visitor.distance_squared)
+            {
                 changes.push(Progress::Left(job.clone()));
-            } else if claims.iter().any(|c| c.conflicts(job.citizen, job.account, Some(job.site)))
-                || !held.allows(town, recipe.input) {
+            } else if claims
+                .iter()
+                .any(|c| c.conflicts(job.citizen, job.account, Some(job.site)))
+                || !held.allows(town, recipe.input)
+            {
                 changes.push(Progress::Conflict(job.clone()));
             } else {
                 claims.push(WorkClaim::of(job));
                 held.include(recipe.input);
-                if job.due > now || !recipe.powered(town) { return true; }
+                if job.due > now || !recipe.powered(town) {
+                    return true;
+                }
                 // A sale or new shelter need can displace carried input.
                 // Release the machine without settling an unfunded order.
                 if let BatchInput::Carried(item, units) = recipe.input {
@@ -1385,8 +2042,12 @@ pub fn work_reach(post: glam::Vec3) -> super::access::Reach {
 
 /// Assigned work uses the same reach as walking to the post. The host
 /// observes obstructions, including closed doors and intervening floors.
-pub fn at_work(activity: crate::npc_schedule::RoutineActivity, post: glam::Vec3,
-    feet: glam::Vec3, scene: &dyn super::access::Scene) -> bool {
+pub fn at_work(
+    activity: crate::npc_schedule::RoutineActivity,
+    post: glam::Vec3,
+    feet: glam::Vec3,
+    scene: &dyn super::access::Scene,
+) -> bool {
     activity == crate::npc_schedule::RoutineActivity::WorkShift
         && work_reach(post).serves(feet, scene)
 }
@@ -1400,8 +2061,12 @@ pub struct Booking<'a> {
 
 impl Booking<'_> {
     pub fn active(&self, phone: &crate::phone::PhoneState) -> bool {
-        phone.active_job.as_ref().is_some_and(|j| !j.clocked_out && j.job_title == self.title
-            && j.workplace == self.workplace && j.wage_per_shift == self.wage)
+        phone.active_job.as_ref().is_some_and(|j| {
+            !j.clocked_out
+                && j.job_title == self.title
+                && j.workplace == self.workplace
+                && j.wage_per_shift == self.wage
+        })
     }
 }
 
@@ -1447,23 +2112,38 @@ pub struct Earnings {
 
 impl UniverseSim {
     pub fn remember_worker(&mut self, citizen: u64) {
-        let Some(&key) = self.world_index.actor_keys.get(&citizen) else { return };
+        let Some(&key) = self.world_index.actor_keys.get(&citizen) else {
+            return;
+        };
         if let Some(person) = self.world_index.index.actor(key)
-            && person.id == citizen && !person.name.is_empty() && person.name != "Citizen" {
-            person.name.clone_into(self.wages.worker_names.entry(citizen).or_default());
+            && person.id == citizen
+            && !person.name.is_empty()
+            && person.name != "Citizen"
+        {
+            person
+                .name
+                .clone_into(self.wages.worker_names.entry(citizen).or_default());
         }
     }
 
     pub fn earnings(&self, current: super::trade::Representative) -> Earnings {
         let mut result = Earnings::default();
         result.personal.wages = self.wages.paid_into(current).0;
-        for (&id, &amount) in self.wages.booked.get(&current.account).into_iter().flatten() {
+        for (&id, &amount) in self
+            .wages
+            .booked
+            .get(&current.account)
+            .into_iter()
+            .flatten()
+        {
             result.household.entry(Some(id)).or_default().wages = amount;
         }
         for receipt in self.labor.receipts().filter(|d| d.reward_cash > 0) {
             let pay = if receipt.accepted_by == Some(current.account) {
                 result.household.entry(receipt.carrier).or_default()
-            } else if receipt.accepted_by == Some(current.citizen) && receipt.carrier == Some(current.citizen) {
+            } else if receipt.accepted_by == Some(current.citizen)
+                && receipt.carrier == Some(current.citizen)
+            {
                 &mut result.personal
             } else {
                 continue;
@@ -1476,26 +2156,36 @@ impl UniverseSim {
 
 impl WageHistory {
     pub fn is_empty(&self) -> bool {
-        self.factories.is_empty() && self.worker_names.is_empty() && self.paid_posts.is_empty()
-            && self.resident.is_empty() && self.worked_for.is_empty() && self.booked.is_empty()
+        self.factories.is_empty()
+            && self.worker_names.is_empty()
+            && self.paid_posts.is_empty()
+            && self.resident.is_empty()
+            && self.worked_for.is_empty()
+            && self.booked.is_empty()
     }
     pub(super) fn attendance(&self, assignments: &mut std::collections::BTreeMap<u64, u64>) {
         assignments.retain(|worker, employer| self.worked_for.get(worker) == Some(&*employer));
     }
 
-    pub(super) fn close_attendance(&mut self, assignments: &mut std::collections::BTreeMap<u64, u64>) {
+    pub(super) fn close_attendance(
+        &mut self,
+        assignments: &mut std::collections::BTreeMap<u64, u64>,
+    ) {
         self.attendance(assignments);
         self.worked_for.clear();
     }
 
     pub fn paid_at(&mut self, post: usize, citizen: u64, name: &str, amount: i64) {
         if amount > 0 && !name.is_empty() {
-            self.paid_posts.insert(post, (citizen, name.to_owned(), amount));
+            self.paid_posts
+                .insert(post, (citizen, name.to_owned(), amount));
         }
     }
 
     pub fn last_paid(&self) -> impl Iterator<Item = (usize, u64, &str, i64)> {
-        self.paid_posts.iter().map(|(&post, (id, name, amount))| (post, *id, name.as_str(), *amount))
+        self.paid_posts
+            .iter()
+            .map(|(&post, (id, name, amount))| (post, *id, name.as_str(), *amount))
     }
 
     pub fn identify_worker(&mut self, citizen: u64, name: &str) {
@@ -1521,14 +2211,25 @@ impl WageHistory {
     /// A resident keeps pay from before takeover. Only booked receipts
     /// addressed to this household contributed to its pooled balance.
     pub fn paid_into(&self, current: super::trade::Representative) -> (i64, i64) {
-        let personal = self.resident.get(&current.citizen).copied().unwrap_or_default();
-        let household = self.booked.get(&current.account)
-            .and_then(|people| people.get(&current.citizen)).copied().unwrap_or(0);
+        let personal = self
+            .resident
+            .get(&current.citizen)
+            .copied()
+            .unwrap_or_default();
+        let household = self
+            .booked
+            .get(&current.account)
+            .and_then(|people| people.get(&current.citizen))
+            .copied()
+            .unwrap_or(0);
         (personal.civic.saturating_add(personal.employer), household)
     }
 
     pub fn other_household_wages(&self, current: super::trade::Representative) -> i64 {
-        self.booked.get(&current.account).into_iter().flatten()
+        self.booked
+            .get(&current.account)
+            .into_iter()
+            .flatten()
             .filter_map(|(&citizen, &amount)| (citizen != current.citizen).then_some(amount))
             .fold(0, i64::saturating_add)
     }
@@ -1542,10 +2243,19 @@ impl WageHistory {
 
 impl super::CitizenHistory for WageHistory {
     fn relocate(&mut self, change: super::CitizenMove) {
-        for row in self.factories.output.values_mut().flat_map(|items| items.values_mut()) {
-            if let Some(worker) = &mut row.engineer { change.remap(worker); }
+        for row in self
+            .factories
+            .output
+            .values_mut()
+            .flat_map(|items| items.values_mut())
+        {
+            if let Some(worker) = &mut row.engineer {
+                change.remap(worker);
+            }
         }
-        for (id, _, _) in self.paid_posts.values_mut() { change.remap(id); }
+        for (id, _, _) in self.paid_posts.values_mut() {
+            change.remap(id);
+        }
         if let Some(name) = self.worker_names.remove(&change.from) {
             self.worker_names.insert(change.to, name);
         }
@@ -1570,17 +2280,26 @@ pub struct Worksites(Vec<(crate::property::ParcelBounds, glam::Vec3)>);
 
 impl Worksites {
     pub fn from_town(town: &crate::town::Town) -> Self {
-        Self(town.parcels().into_iter().enumerate().filter_map(|(index, (_, _, _, bounds, _))| {
-            let point = [0.0, -0.5, 0.5].into_iter().find_map(|side| {
-                town.place_exterior_prop(index, side, 1.2, 0.35)
-                    .filter(|p| bounds.contains(p.x, p.y))
-            })?;
-            Some((bounds, glam::Vec3::new(point.x, 0.0, point.y)))
-        }).collect())
+        Self(
+            town.parcels()
+                .into_iter()
+                .enumerate()
+                .filter_map(|(index, (_, _, _, bounds, _))| {
+                    let point = [0.0, -0.5, 0.5].into_iter().find_map(|side| {
+                        town.place_exterior_prop(index, side, 1.2, 0.35)
+                            .filter(|p| bounds.contains(p.x, p.y))
+                    })?;
+                    Some((bounds, glam::Vec3::new(point.x, 0.0, point.y)))
+                })
+                .collect(),
+        )
     }
 
     fn post(&self, bounds: crate::property::ParcelBounds) -> Option<glam::Vec3> {
-        self.0.iter().find(|(parcel, _)| *parcel == bounds).map(|(_, at)| *at)
+        self.0
+            .iter()
+            .find(|(parcel, _)| *parcel == bounds)
+            .map(|(_, at)| *at)
     }
 }
 
@@ -1599,7 +2318,12 @@ enum ResidentPay {
 
 pub enum Shift<'a> {
     Booked(Booking<'a>, &'a mut crate::phone::PhoneState),
-    WalkIn { wage: i64, duty: Duty<'a>, feet: glam::Vec3, scene: &'a dyn super::access::Scene },
+    WalkIn {
+        wage: i64,
+        duty: Duty<'a>,
+        feet: glam::Vec3,
+        scene: &'a dyn super::access::Scene,
+    },
 }
 
 impl UniverseSim {
@@ -1607,19 +2331,29 @@ impl UniverseSim {
     pub fn shift_offer(&self, treasury: &str, actor: u64, wage: i64, bonus: i64) -> Option<i64> {
         let total = wage.checked_add(bonus)?;
         let account = self.npc_finances.worker(actor)?;
-        if !account.player_controlled || wage <= 0 || bonus < 0 { return None; }
+        if !account.player_controlled || wage <= 0 || bonus < 0 {
+            return None;
+        }
         account.cash.checked_add(total)?;
         self.can_pay_from_treasury(treasury, total).then_some(total)
     }
 
     /// The wage tier is part of the booked offer. Independent challenges
     /// can wait across a save, including when a tier spans several events.
-    pub fn pay_challenges(&mut self, phone: &mut crate::phone::PhoneState, actor: u64,
-        treasury: &str, wage_kind: &str, reserved: i64) -> i64 {
+    pub fn pay_challenges(
+        &mut self,
+        phone: &mut crate::phone::PhoneState,
+        actor: u64,
+        treasury: &str,
+        wage_kind: &str,
+        reserved: i64,
+    ) -> i64 {
         phone.settle_challenges(|tier| {
             tier.kind != wage_kind
-                && tier.reward_cash.checked_add(reserved.max(0)).is_some_and(|required|
-                    self.can_pay_from_treasury(treasury, required))
+                && tier
+                    .reward_cash
+                    .checked_add(reserved.max(0))
+                    .is_some_and(|required| self.can_pay_from_treasury(treasury, required))
                 && self.pay_from_treasury(treasury, actor, tier.reward_cash)
         })
     }
@@ -1627,8 +2361,13 @@ impl UniverseSim {
     /// Resolve the post independently of payday. Running out of funds or
     /// paying a worker must not move them back to an unrelated counter.
     fn assignment(&self, actor: u64, duty: Duty<'_>) -> Option<(Option<u64>, glam::Vec3)> {
-        if !matches!(duty.activity, crate::npc_schedule::RoutineActivity::WorkShift)
-            || !duty.workplace.is_finite() { return None; }
+        if !matches!(
+            duty.activity,
+            crate::npc_schedule::RoutineActivity::WorkShift
+        ) || !duty.workplace.is_finite()
+        {
+            return None;
+        }
         if let Some((_, id)) = self.employment(Some(actor)).next() {
             let org = self.orgs.orgs.get(&id)?;
             let mut fallback = None;
@@ -1652,26 +2391,44 @@ impl UniverseSim {
     /// Booth and field duties are tied to one physical site. An alternative
     /// employer building can host a paid shift but cannot serve this site.
     pub fn can_staff(&self, actor: u64, workplace: glam::Vec3) -> bool {
-        self.assignment(actor, Duty {
-            activity: crate::npc_schedule::RoutineActivity::WorkShift, workplace, sites: None,
-        }).is_some()
+        self.assignment(
+            actor,
+            Duty {
+                activity: crate::npc_schedule::RoutineActivity::WorkShift,
+                workplace,
+                sites: None,
+            },
+        )
+        .is_some()
     }
 
     /// Retain eligible occupants first, then fill vacancies by distance
     /// and citizen ID. Reconcile saved duplicates without cloning stock.
-    pub fn staff_posts<const N: usize, H: Copy>(&self, posts: [glam::Vec3; N],
+    pub fn staff_posts<const N: usize, H: Copy>(
+        &self,
+        posts: [glam::Vec3; N],
         candidates: &[(u64, Option<usize>, glam::Vec3, H)],
-        mut accessible: impl FnMut(H, glam::Vec3) -> bool) -> [Option<u64>; N] {
+        mut accessible: impl FnMut(H, glam::Vec3) -> bool,
+    ) -> [Option<u64>; N] {
         let mut staffed = [None; N];
         for retain in [true, false] {
             for (slot, &post) in posts.iter().enumerate() {
-                if staffed[slot].is_some() { continue; }
-                let selected = super::capacity::best_available(candidates.iter().copied(),
+                if staffed[slot].is_some() {
+                    continue;
+                }
+                let selected = super::capacity::best_available(
+                    candidates.iter().copied(),
                     |&(id, prior, feet, handle)| {
-                        if (retain && prior != Some(slot)) || staffed.contains(&Some(id))
-                            || !self.can_staff(id, post) || !accessible(handle, post) { return None; }
+                        if (retain && prior != Some(slot))
+                            || staffed.contains(&Some(id))
+                            || !self.can_staff(id, post)
+                            || !accessible(handle, post)
+                        {
+                            return None;
+                        }
                         Some((feet.distance_squared(post), id))
-                    });
+                    },
+                );
                 staffed[slot] = selected.map(|(id, ..)| id);
             }
         }
@@ -1682,29 +2439,52 @@ impl UniverseSim {
         self.assignment(actor, duty).map(|(_, at)| at)
     }
 
-    pub fn resident_post(&self, treasury: &str, actor: u64, wage: i64, duty: Duty<'_>) -> Option<glam::Vec3> {
-        self.resident_pay(treasury, actor, wage, duty).map(|(_, post)| post)
+    pub fn resident_post(
+        &self,
+        treasury: &str,
+        actor: u64,
+        wage: i64,
+        duty: Duty<'_>,
+    ) -> Option<glam::Vec3> {
+        self.resident_pay(treasury, actor, wage, duty)
+            .map(|(_, post)| post)
     }
 
-    fn resident_pay(&self, treasury: &str, actor: u64, wage: i64, duty: Duty<'_>) -> Option<(ResidentPay, glam::Vec3)> {
+    fn resident_pay(
+        &self,
+        treasury: &str,
+        actor: u64,
+        wage: i64,
+        duty: Duty<'_>,
+    ) -> Option<(ResidentPay, glam::Vec3)> {
         self.resident_pay_for(treasury, actor, wage, duty, false)
     }
 
-    fn resident_pay_for(&self, treasury: &str, actor: u64, wage: i64, duty: Duty<'_>,
-        allow_controlled: bool) -> Option<(ResidentPay, glam::Vec3)> {
+    fn resident_pay_for(
+        &self,
+        treasury: &str,
+        actor: u64,
+        wage: i64,
+        duty: Duty<'_>,
+        allow_controlled: bool,
+    ) -> Option<(ResidentPay, glam::Vec3)> {
         let account = self.npc_finances.worker(actor)?;
-        if wage <= 0 || (!allow_controlled && !account.owes_resident_wage()) { return None; }
+        if wage <= 0 || (!allow_controlled && !account.owes_resident_wage()) {
+            return None;
+        }
         let (employer, post) = self.assignment(actor, duty)?;
         let perks = if account.player_controlled {
             Some(&self.perks)
         } else {
             self.actor_skills.get(&actor)
         };
-        let skill_lvl = perks.map_or(0u32, |p| {
-            p.level(Discipline::Engineering)
-                .saturating_add(p.level(Discipline::Diplomacy))
-                .saturating_add(p.level(Discipline::Combat))
-        }).min(10);
+        let skill_lvl = perks
+            .map_or(0u32, |p| {
+                p.level(Discipline::Engineering)
+                    .saturating_add(p.level(Discipline::Diplomacy))
+                    .saturating_add(p.level(Discipline::Combat))
+            })
+            .min(10);
         let apply_skill = |base: i64| base.saturating_mul(100 + i64::from(skill_lvl) * 5) / 100;
         if let Some(id) = employer {
             let org = self.orgs.orgs.get(&id)?;
@@ -1712,7 +2492,8 @@ impl UniverseSim {
             let base = if salary > 0 { salary } else { wage };
             let amount = apply_skill(base).min(org.treasury);
             account.cash.checked_add(amount)?;
-            return (amount > 0 && org.treasury >= amount).then_some((ResidentPay::Employer { id, amount }, post));
+            return (amount > 0 && org.treasury >= amount)
+                .then_some((ResidentPay::Employer { id, amount }, post));
         }
         let funds = *self.town_stock.shop_treasury.get(treasury)?;
         let amount = apply_skill(account.daily_wage.max(wage)).min(funds);
@@ -1722,8 +2503,12 @@ impl UniverseSim {
 
     /// A booked shift has a fixed payer. For walk-in work the employer
     /// pays in full, or an unaffiliated worker takes available civic funds.
-    pub fn settle_shift(&mut self, treasury: &str, worker: super::trade::Representative,
-        shift: Shift<'_>) -> i64 {
+    pub fn settle_shift(
+        &mut self,
+        treasury: &str,
+        worker: super::trade::Representative,
+        shift: Shift<'_>,
+    ) -> i64 {
         self.settle_shift_inner(treasury, worker, shift, None)
     }
 
@@ -1731,45 +2516,86 @@ impl UniverseSim {
     /// `SupplyHistory`. Both controlled and autonomous citizens settle through
     /// the same employer-or-civic payroll rule and cannot double-collect a site tick.
     #[allow(clippy::too_many_arguments)]
-    pub fn settle_shift_at(&mut self, treasury: &str, worker: super::trade::Representative,
+    pub fn settle_shift_at(
+        &mut self,
+        treasury: &str,
+        worker: super::trade::Representative,
         shift: Shift<'_>,
-        site: [i32; 3], name: &str, tick: u64) -> i64 {
+        site: [i32; 3],
+        name: &str,
+        tick: u64,
+    ) -> i64 {
         self.settle_shift_inner(treasury, worker, shift, Some((site, name, tick)))
     }
 
-    fn settle_shift_inner(&mut self, treasury: &str, worker: super::trade::Representative,
+    fn settle_shift_inner(
+        &mut self,
+        treasury: &str,
+        worker: super::trade::Representative,
         shift: Shift<'_>,
-        attribution: Option<([i32; 3], &str, u64)>) -> i64 {
-        if !self.npc_finances.represents_worker(worker) { return 0; }
+        attribution: Option<([i32; 3], &str, u64)>,
+    ) -> i64 {
+        if !self.npc_finances.represents_worker(worker) {
+            return 0;
+        }
         if let Some((site, _, tick)) = &attribution
-            && self.supply_history.completed_at(WORK_SHIFT, *site, worker.citizen, *tick) {
+            && self
+                .supply_history
+                .completed_at(WORK_SHIFT, *site, worker.citizen, *tick)
+        {
             return 0;
         }
         let actor = worker.account;
         let receipt = match shift {
             Shift::Booked(job, phone) => {
-                if job.wage <= 0 || !job.active(phone) { return 0; }
+                if job.wage <= 0 || !job.active(phone) {
+                    return 0;
+                }
                 let bonus = phone.challenge_bonus(job.challenge, 1);
-                let Some(total) = self.shift_offer(treasury, actor, job.wage, bonus) else { return 0 };
+                let Some(total) = self.shift_offer(treasury, actor, job.wage, bonus) else {
+                    return 0;
+                };
                 let mut next = phone.clone();
-                if next.complete_shift() != Some(job.wage) || next.advance_challenge(job.challenge, 1) != bonus
-                    || !self.pay_from_treasury(treasury, actor, total) { return 0; }
+                if next.complete_shift() != Some(job.wage)
+                    || next.advance_challenge(job.challenge, 1) != bonus
+                    || !self.pay_from_treasury(treasury, actor, total)
+                {
+                    return 0;
+                }
                 *phone = next;
                 self.remember_worker(worker.citizen);
-                let contribution = self.wages.booked.entry(actor).or_default().entry(worker.citizen).or_default();
+                let contribution = self
+                    .wages
+                    .booked
+                    .entry(actor)
+                    .or_default()
+                    .entry(worker.citizen)
+                    .or_default();
                 *contribution = contribution.saturating_add(total);
                 if let Some((site, name, tick)) = attribution {
                     let units = u32::try_from(total.max(0)).unwrap_or(u32::MAX);
-                    self.supply_history.record(WORK_SHIFT, site, worker.citizen, name, units, 1).last_taken = Some(tick);
+                    self.supply_history
+                        .record(WORK_SHIFT, site, worker.citizen, name, units, 1)
+                        .last_taken = Some(tick);
                 }
                 return total;
             }
-            Shift::WalkIn { wage, duty, feet, scene } => {
+            Shift::WalkIn {
+                wage,
+                duty,
+                feet,
+                scene,
+            } => {
                 let allow_controlled = attribution.is_some();
-                if !allow_controlled && worker.citizen != actor { return 0; }
+                if !allow_controlled && worker.citizen != actor {
+                    return 0;
+                }
                 let effective_tier = attribution.as_ref().map_or(0, |(site, _, _)| {
                     self.site_upgrades.effective_tier(
-                        super::site_upgrades::SiteKind::Workplace, *site, &self.municipal_grid)
+                        super::site_upgrades::SiteKind::Workplace,
+                        *site,
+                        &self.municipal_grid,
+                    )
                 });
                 let cooldown = if effective_tier >= 1 {
                     WALK_IN_UPGRADED_COOLDOWN_TICKS
@@ -1777,9 +2603,12 @@ impl UniverseSim {
                     WALK_IN_COOLDOWN_TICKS
                 };
                 if let Some((site, _, tick)) = &attribution
-                    && self.supply_history.work_shifts(*site).is_some_and(|row|
+                    && self.supply_history.work_shifts(*site).is_some_and(|row| {
                         row.last_citizen == worker.citizen
-                            && row.last_taken.is_some_and(|last| tick.saturating_sub(last) < cooldown))
+                            && row
+                                .last_taken
+                                .is_some_and(|last| tick.saturating_sub(last) < cooldown)
+                    })
                 {
                     return 0;
                 }
@@ -1788,30 +2617,54 @@ impl UniverseSim {
                     1 => wage.saturating_mul(115) / 100,
                     _ => wage.saturating_mul(130) / 100,
                 };
-                let Some((payer, post)) = self.resident_pay_for(treasury, actor, scaled_wage, duty, allow_controlled) else { return 0 };
-                if !at_work(duty.activity, post, feet, scene) { return 0; }
+                let Some((payer, post)) =
+                    self.resident_pay_for(treasury, actor, scaled_wage, duty, allow_controlled)
+                else {
+                    return 0;
+                };
+                if !at_work(duty.activity, post, feet, scene) {
+                    return 0;
+                }
                 match payer {
                     ResidentPay::Employer { id, amount } => {
-                        let Some(org) = self.orgs.orgs.get_mut(&id) else { return 0 };
-                        if !self.npc_finances.pay_from(&mut org.treasury, actor, amount) { return 0; }
+                        let Some(org) = self.orgs.orgs.get_mut(&id) else {
+                            return 0;
+                        };
+                        if !self.npc_finances.pay_from(&mut org.treasury, actor, amount) {
+                            return 0;
+                        }
                         self.wages.worked_for.insert(actor, id);
-                        Wages { civic: 0, employer: amount }
+                        Wages {
+                            civic: 0,
+                            employer: amount,
+                        }
                     }
                     ResidentPay::Civic(amount) => {
-                        if !self.pay_from_treasury(treasury, actor, amount) { return 0; }
-                        Wages { civic: amount, employer: 0 }
+                        if !self.pay_from_treasury(treasury, actor, amount) {
+                            return 0;
+                        }
+                        Wages {
+                            civic: amount,
+                            employer: 0,
+                        }
                     }
                 }
             }
         };
         let paid = receipt.civic + receipt.employer;
-        if paid <= 0 { return 0; }
+        if paid <= 0 {
+            return 0;
+        }
         self.wages.record_resident(worker.citizen, receipt);
         if let Some((site, name, tick)) = attribution {
             let units = u32::try_from(paid.max(0)).unwrap_or(u32::MAX);
-            self.supply_history.record(WORK_SHIFT, site, worker.citizen, name, units, 1).last_taken = Some(tick);
+            self.supply_history
+                .record(WORK_SHIFT, site, worker.citizen, name, units, 1)
+                .last_taken = Some(tick);
         }
-        let is_player = self.npc_finances.worker(actor)
+        let is_player = self
+            .npc_finances
+            .worker(actor)
             .is_some_and(|a| a.player_controlled);
         let skills = if is_player {
             &mut self.perks
@@ -1821,7 +2674,8 @@ impl UniverseSim {
         let _ = skills.gain_xp(Discipline::Engineering, 10.0);
         let _ = skills.gain_xp(Discipline::Diplomacy, 8.0);
         if let Some(account) = self.npc_finances.accounts.get_mut(&actor)
-            && account.owes_resident_wage() {
+            && account.owes_resident_wage()
+        {
             account.pleasure = (account.pleasure - 12.0).max(0.0);
             account.last_choice = crate::npc_finances::FinanceChoice::ShiftPaid;
         }

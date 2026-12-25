@@ -41,7 +41,10 @@ pub fn install() {
     for (method, prefix) in hooks {
         match patch_prefix_instance_args("CraftComponent", method, prefix) {
             Ok(hook) => HOOK_REGISTRY.register(hook),
-            Err(e) => log(LogLevel::Error, &format!("take_all: hook {method} failed: {e}")),
+            Err(e) => log(
+                LogLevel::Error,
+                &format!("take_all: hook {method} failed: {e}"),
+            ),
         }
     }
 }
@@ -179,6 +182,9 @@ fn take_all(cc: &MonoObject) -> Result<(), String> {
     }
 
     let id = wgo.read_field("id").unwrap_or(Json::Null);
-    log(LogLevel::Info, &format!("take_all: {id} dropped {n} item stack(s)"));
+    log(
+        LogLevel::Info,
+        &format!("take_all: {id} dropped {n} item stack(s)"),
+    );
     Ok(())
 }

@@ -63,7 +63,9 @@ impl Record {
     pub fn active_need(&self) -> Option<Need> {
         self.state?;
         match self.target {
-            Target::Service { need, .. } | Target::Trader { need, .. } | Target::Need(need) => Some(need),
+            Target::Service { need, .. } | Target::Trader { need, .. } | Target::Need(need) => {
+                Some(need)
+            }
             Target::Thing { need, .. } => need,
             _ => None,
         }
@@ -223,12 +225,13 @@ impl<X: Context> StateTree<X> {
         // first would leave its action in place under the new target.
         let mut from = match record.state {
             Some(leaf) => self.up_from(leaf).find_map(|state| {
-                self.states[state].transitions.iter().find_map(|transition| {
-                    match transition.when {
+                self.states[state]
+                    .transitions
+                    .iter()
+                    .find_map(|transition| match transition.when {
                         When::Interrupt(holds) if holds(ctx, &record.target) => Some(transition.to),
                         _ => None,
-                    }
-                })
+                    })
             }),
             None => Some(ROOT),
         };

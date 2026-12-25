@@ -162,48 +162,74 @@ impl PartialEq for WantedWorld {
 }
 
 impl WantedWorld {
-    pub fn resident_key(id: u64) -> String { format!("actor_{id}") }
+    pub fn resident_key(id: u64) -> String {
+        format!("actor_{id}")
+    }
 
     pub fn account_key(id: u64, household: u64) -> String {
-        if id == household { "player".into() } else { Self::resident_key(id) }
+        if id == household {
+            "player".into()
+        } else {
+            Self::resident_key(id)
+        }
     }
 
     /// Move the alias, including unfinished reports, in every jurisdiction.
     /// Callers vacate the destination before promoting the next citizen.
     pub(crate) fn reassign(&mut self, from: &str, to: &str) {
-        if from == to { return; }
-        let keys: Vec<_> = self.profiles.keys().filter(|(_, id)| id == from).cloned().collect();
+        if from == to {
+            return;
+        }
+        let keys: Vec<_> = self
+            .profiles
+            .keys()
+            .filter(|(_, id)| id == from)
+            .cloned()
+            .collect();
         for key in keys {
             if let Some(profile) = self.profiles.remove(&key) {
                 self.profiles.insert((key.0, to.to_owned()), profile);
             }
         }
         for report in &mut self.pending_witnesses {
-            if report.suspect == from { to.clone_into(&mut report.suspect); }
+            if report.suspect == from {
+                to.clone_into(&mut report.suspect);
+            }
         }
         for order in &mut self.dispatches {
-            if order.suspect == from { to.clone_into(&mut order.suspect); }
+            if order.suspect == from {
+                to.clone_into(&mut order.suspect);
+            }
         }
         self.hot_profiles.clear();
     }
 
     pub fn pending(&self, society: &str, suspect: &str) -> bool {
-        self.pending_witnesses.iter().any(|r| !r.stopped && r.society == society && r.suspect == suspect)
+        self.pending_witnesses
+            .iter()
+            .any(|r| !r.stopped && r.society == society && r.suspect == suspect)
     }
 
     pub fn current_case(&self, society: &str, suspect: &str) -> (u8, Option<([f32; 3], u64)>) {
         let profile = self.profile(society, suspect);
-        let stars = self.pending_witnesses.iter()
+        let stars = self
+            .pending_witnesses
+            .iter()
             .filter(|r| !r.stopped && r.society == society && r.suspect == suspect)
             .fold(profile.stars, |n, report| n.max(report.severity_stars));
-        let seen = profile.last_seen_pos.filter(|_| stars > 0).map(|pos| (pos, profile.last_seen_tick));
+        let seen = profile
+            .last_seen_pos
+            .filter(|_| stars > 0)
+            .map(|pos| (pos, profile.last_seen_tick));
         (stars, seen)
     }
 
     /// Only an actual settlement closes all outstanding reports for this case.
     pub fn resolve(&mut self, society: &str, suspect: &str) {
-        self.pending_witnesses.retain(|r| r.society != society || r.suspect != suspect);
-        self.dispatches.retain(|d| d.society != society || d.suspect != suspect);
+        self.pending_witnesses
+            .retain(|r| r.society != society || r.suspect != suspect);
+        self.dispatches
+            .retain(|d| d.society != society || d.suspect != suspect);
         self.clear_suspect(society, suspect);
     }
 
@@ -264,7 +290,9 @@ impl WantedWorld {
     }
 
     pub fn profile(&self, society: &str, suspect: &str) -> WantedProfile {
-        self.lookup_ref(society, suspect).cloned().unwrap_or_default()
+        self.lookup_ref(society, suspect)
+            .cloned()
+            .unwrap_or_default()
     }
 
     /// Canonical read of a suspect's current wanted stars (`Auth-3`).
@@ -352,7 +380,11 @@ impl WantedWorld {
 
     /// Stop/intimidate/bribe a witness before they finish calling dispatch!
     pub fn stop_witness(&mut self, witness_id: u64) -> bool {
-        if let Some(w) = self.pending_witnesses.iter_mut().find(|w| w.id == witness_id && !w.stopped) {
+        if let Some(w) = self
+            .pending_witnesses
+            .iter_mut()
+            .find(|w| w.id == witness_id && !w.stopped)
+        {
             w.stopped = true;
             return true;
         }
@@ -371,7 +403,11 @@ impl WantedWorld {
         if camera_blackout {
             return false;
         }
-        let clue = if is_cloud { ClueKind::CctvCloud } else { ClueKind::CctvLocal };
+        let clue = if is_cloud {
+            ClueKind::CctvCloud
+        } else {
+            ClueKind::CctvLocal
+        };
         let updated = {
             let p = self.profile_mut(society, suspect);
             p.known_clues.insert(clue);
@@ -429,7 +465,12 @@ impl WantedWorld {
 
     /// Enforcer gains direct line of sight: if any active clue matches what the
     /// suspect currently wears/drives, escalate to `Pursuit`!
-    pub fn sight_contact(&mut self, society: &str, suspect: &str, visible_clues: &[ClueKind]) -> WantedState {
+    pub fn sight_contact(
+        &mut self,
+        society: &str,
+        suspect: &str,
+        visible_clues: &[ClueKind],
+    ) -> WantedState {
         let (state, updated) = {
             let p = self.profile_mut(society, suspect);
             if p.stars == 0 {
@@ -447,7 +488,12 @@ impl WantedWorld {
     }
 
     /// Advance witness countdowns, real-time station dispatch ETAs, and unseen cooldowns.
-    pub fn tick(&mut self, dt_secs: f32, default_enforcer: EnforcerKind, station_travel_secs: f32) -> Vec<DispatchOrder> {
+    pub fn tick(
+        &mut self,
+        dt_secs: f32,
+        default_enforcer: EnforcerKind,
+        station_travel_secs: f32,
+    ) -> Vec<DispatchOrder> {
         self.sync_hot_if_needed();
         let dt = dt_secs.max(0.0);
         let mut completed_reports = Vec::new();
@@ -523,32 +569,58 @@ mod tests {
         let mut w = WantedWorld::default();
 
         // 1. Stopped witness prevents dispatch completely!
-        let w1 = w.witness_crime("Shopkeeper", "town", "player", 2, vec![ClueKind::Clothing], 5.0);
+        let w1 = w.witness_crime(
+            "Shopkeeper",
+            "town",
+            "player",
+            2,
+            vec![ClueKind::Clothing],
+            5.0,
+        );
         assert!(w.stop_witness(w1));
         assert!(w.tick(10.0, EnforcerKind::TownPolice, 12.0).is_empty());
         assert_eq!(w.profile("town", "player").state, WantedState::Clear);
 
         // 2. Unstopped witness finishes call -> real station dispatch with ETA!
-        w.witness_crime("Bystander", "town", "player", 3, vec![ClueKind::Clothing, ClueKind::Vehicle], 4.0);
+        w.witness_crime(
+            "Bystander",
+            "town",
+            "player",
+            3,
+            vec![ClueKind::Clothing, ClueKind::Vehicle],
+            4.0,
+        );
         let dispatches = w.tick(5.0, EnforcerKind::TownPolice, 15.0);
         assert_eq!(dispatches.len(), 1);
-        assert!(!w.dispatches[0].arrived, "police must travel from HQ, never teleport");
+        assert!(
+            !w.dispatches[0].arrived,
+            "police must travel from HQ, never teleport"
+        );
         w.tick(16.0, EnforcerKind::TownPolice, 15.0);
         assert!(w.dispatches[0].arrived);
         assert_eq!(w.profile("town", "player").state, WantedState::ActiveSearch);
 
         // 3. Sight contact with matching Vehicle triggers Pursuit; shedding Outfit + Vehicle downgrades!
-        assert_eq!(w.sight_contact("town", "player", &[ClueKind::Vehicle]), WantedState::Pursuit);
+        assert_eq!(
+            w.sight_contact("town", "player", &[ClueKind::Vehicle]),
+            WantedState::Pursuit
+        );
         w.tick(25.0, EnforcerKind::TownPolice, 15.0);
         assert_eq!(w.profile("town", "player").state, WantedState::ActiveSearch);
         assert!(w.shed_clue("town", "player", ClueKind::Clothing));
         assert!(w.shed_clue("town", "player", ClueKind::Vehicle));
-        assert_eq!(w.profile("town", "player").state, WantedState::Investigating);
+        assert_eq!(
+            w.profile("town", "player").state,
+            WantedState::Investigating
+        );
 
         // 4. Local CCTV is wipeable; storm camera_blackout blocks Cloud CCTV!
         assert!(w.log_cctv("town", "player", false, false, 2));
         assert!(w.wipe_local_cctv("town", "player"));
-        assert!(!w.log_cctv("alien_network", "player", true, true, 5), "storm blackout blinds cloud CCTV");
+        assert!(
+            !w.log_cctv("alien_network", "player", true, true, 5),
+            "storm blackout blinds cloud CCTV"
+        );
     }
 
     #[test]

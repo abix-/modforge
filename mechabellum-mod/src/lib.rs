@@ -46,5 +46,8 @@ fn on_init() {
 }
 
 fn on_shutdown() {
-    unityforge::mono::log(unityforge::mono::LogLevel::Info, "mechabellum-mod: shutdown");
+    unityforge::mono::log(
+        unityforge::mono::LogLevel::Info,
+        "mechabellum-mod: shutdown",
+    );
 }

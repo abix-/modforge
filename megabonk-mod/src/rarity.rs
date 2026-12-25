@@ -55,11 +55,19 @@ pub fn install() {
     // the upgrade and encounter methods share one native body, so two
     // patches land on one address. The other two return once a test
     // shows whether their native code is the same.
-    let results = [patch_postfix_result(RARITY, "GetItemRarity", &json!({}), after_item)];
+    let results = [patch_postfix_result(
+        RARITY,
+        "GetItemRarity",
+        &json!({}),
+        after_item,
+    )];
     for r in results {
         match r {
             Ok(h) => HOOK_REGISTRY.register(h),
-            Err(e) => log(LogLevel::Error, &format!("megabonk-mod: rarity hook FAILED: {e}")),
+            Err(e) => log(
+                LogLevel::Error,
+                &format!("megabonk-mod: rarity hook FAILED: {e}"),
+            ),
         }
     }
     modforge::ops::OP_REGISTRY.register_many([
@@ -90,7 +98,13 @@ pub fn install() {
     ]);
 }
 
-fn roll(method: &str, args: *const c_char, result: *const c_char, out: *mut c_char, cap: i32) -> i32 {
+fn roll(
+    method: &str,
+    args: *const c_char,
+    result: *const c_char,
+    out: *mut c_char,
+    cap: i32,
+) -> i32 {
     if INNER.with(Cell::get) {
         return -1;
     }
@@ -110,8 +124,14 @@ fn roll(method: &str, args: *const c_char, result: *const c_char, out: *mut c_ch
         INNER.with(|f| f.set(false));
         match again {
             Ok(v) if v.is_number() => used = v,
-            Ok(v) => log(LogLevel::Warn, &format!("megabonk-mod: {method} re-roll gave {v}")),
-            Err(e) => log(LogLevel::Warn, &format!("megabonk-mod: {method} re-roll failed: {e}")),
+            Ok(v) => log(
+                LogLevel::Warn,
+                &format!("megabonk-mod: {method} re-roll gave {v}"),
+            ),
+            Err(e) => log(
+                LogLevel::Warn,
+                &format!("megabonk-mod: {method} re-roll failed: {e}"),
+            ),
         }
     }
 

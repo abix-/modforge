@@ -62,7 +62,10 @@ fn inventory_stack_multiplier() {
         println!("  {}", f["name"].as_str().unwrap_or(""));
     }
 
-    let w = api.op("walk_class_chain", json!({"needle": "Inventory", "max": 400}));
+    let w = api.op(
+        "walk_class_chain",
+        json!({"needle": "Inventory", "max": 400}),
+    );
     assert!(w.ok, "walk failed: {:?}", w.error);
     for inst in w.result["instances"].as_array().unwrap_or(&empty) {
         let full = inst["full_name"].as_str().unwrap_or("?");
@@ -96,7 +99,10 @@ fn stack_size_applied() {
     if ping_or_skip(&api).is_none() {
         return;
     }
-    let args = match std::env::var("MULTIPLIER").ok().and_then(|m| m.parse::<i64>().ok()) {
+    let args = match std::env::var("MULTIPLIER")
+        .ok()
+        .and_then(|m| m.parse::<i64>().ok())
+    {
         Some(m) => json!({"multiplier": m}),
         None => json!({}),
     };
@@ -145,7 +151,8 @@ fn stack_fields() {
         .collect();
     println!(
         "{} classes scanned, {} named after items, stacks or inventory",
-        r.result["classes_found"], classes.len()
+        r.result["classes_found"],
+        classes.len()
     );
 
     let mut found: Vec<(String, String, u64, u64)> = Vec::new();
@@ -179,7 +186,8 @@ fn stack_fields() {
         let insts = w.result["instances"].as_array().unwrap_or(&empty);
         println!(
             "\n{cls}.{field}: {} live objects ({} returned)",
-            w.result["total"], insts.len()
+            w.result["total"],
+            insts.len()
         );
         for inst in insts {
             let sel = inst["addr_selector"].as_str().unwrap_or("");

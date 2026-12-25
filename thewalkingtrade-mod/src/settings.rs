@@ -40,7 +40,10 @@ pub fn settings() -> &'static Arc<Settings<ModSettings>> {
 pub fn install() {
     let s = settings();
     if let Err(e) = s.save() {
-        log(LogLevel::Warn, &format!("thewalkingtrade-mod: save settings: {e}"));
+        log(
+            LogLevel::Warn,
+            &format!("thewalkingtrade-mod: save settings: {e}"),
+        );
     }
     std::mem::forget(s.watch(Duration::from_secs(2), |_| {}));
 }

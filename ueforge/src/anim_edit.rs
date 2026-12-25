@@ -603,13 +603,21 @@ pub fn own_local_pose(seq: &UObject, clip: &Clip, time: f32) -> Option<Vec<Xform
     let at = (f64::from(time.clamp(0.0, clip.duration)) * f64::from(clip.rate)).max(0.0);
     let k0 = (at.floor() as usize).min(last);
     let k1 = (k0 + 1).min(last);
-    let a = if clip.step { 0.0 } else { (at - k0 as f64).clamp(0.0, 1.0) };
+    let a = if clip.step {
+        0.0
+    } else {
+        (at - k0 as f64).clamp(0.0, 1.0)
+    };
     Some(
         all[k0]
             .iter()
             .zip(&all[k1])
             .map(|(x0, x1)| {
-                let q1 = if x0.rot.dot(x1.rot) < 0.0 { -x1.rot } else { x1.rot };
+                let q1 = if x0.rot.dot(x1.rot) < 0.0 {
+                    -x1.rot
+                } else {
+                    x1.rot
+                };
                 Xform {
                     rot: (x0.rot * (1.0 - a) + q1 * a).normalize(),
                     pos: x0.pos.lerp(x1.pos, a),
@@ -701,7 +709,9 @@ pub fn rewrite_curves(
     let limit = |a: f32, b: f32| -> f32 {
         match c.codec {
             crate::anim_curves::Codec::Acl => crate::anim_curves::PRECISION,
-            crate::anim_curves::Codec::RichCurve => 3.0 * f32::EPSILON * a.abs().max(b.abs()).max(1.0),
+            crate::anim_curves::Codec::RichCurve => {
+                3.0 * f32::EPSILON * a.abs().max(b.abs()).max(1.0)
+            }
         }
     };
     for (i, want) in values.iter().enumerate() {

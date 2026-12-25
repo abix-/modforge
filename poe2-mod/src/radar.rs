@@ -215,7 +215,11 @@ pub struct LargeMap {
 
 /// The large map element at `at`: its screen position (GameHelper2's
 /// LargeMapUiElement.Center) plus its shifts and the bias.
-pub fn read_large_map(mem: &ProcessMemory, at: u64, scale: &crate::slots::Scale) -> Option<LargeMap> {
+pub fn read_large_map(
+    mem: &ProcessMemory,
+    at: u64,
+    scale: &crate::slots::Scale,
+) -> Option<LargeMap> {
     let pos = crate::slots::position(mem, at, scale)?;
     let shift: [f32; 2] = mem.read_value(at + map_element::SHIFT).ok()?;
     let default: [f32; 2] = mem.read_value(at + map_element::DEFAULT_SHIFT).ok()?;

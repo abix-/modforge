@@ -40,7 +40,15 @@ pub fn alive_for(
     memory: &Memory,
     items: &ItemRegistry,
 ) -> f32 {
-    alive_for_with_water(needs, rates, health_fraction, (carried, 0.0), store, memory, items)
+    alive_for_with_water(
+        needs,
+        rates,
+        health_fraction,
+        (carried, 0.0),
+        store,
+        memory,
+        items,
+    )
 }
 
 /// Include the actual contents of bottles in the pack and in known stores.
@@ -64,8 +72,14 @@ pub fn alive_for_with_water(
     let mut hunger = needs.hunger.min(FULL) + food;
     let mut thirst = needs.thirst.min(FULL) + water;
     for known in &memory.known {
-        let Some(held) = known.held.as_deref() else { continue };
-        let share = if Some(known.key) == store { 1.0 } else { KNOWN_ELSEWHERE };
+        let Some(held) = known.held.as_deref() else {
+            continue;
+        };
+        let share = if Some(known.key) == store {
+            1.0
+        } else {
+            KNOWN_ELSEWHERE
+        };
         let (food, water) = points(held, known.litres);
         hunger += food * share;
         thirst += water * share;

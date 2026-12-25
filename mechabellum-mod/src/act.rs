@@ -34,7 +34,9 @@ pub(crate) fn press(o: &MonoObject) -> Result<(), String> {
     }
     let d = o.dump()?;
     for (k, v) in d["fields"].as_object().into_iter().flatten() {
-        if v["il2cpp_type"].as_str().is_some_and(|t| t.ends_with("InteractiveUIComponent"))
+        if v["il2cpp_type"]
+            .as_str()
+            .is_some_and(|t| t.ends_with("InteractiveUIComponent"))
             && let Some(b) = field(o, k)?
         {
             return b.invoke("DispatchClickEvent", &json!([])).map(|_| ());
@@ -44,19 +46,26 @@ pub(crate) fn press(o: &MonoObject) -> Result<(), String> {
 }
 
 fn controller() -> Result<MonoObject, String> {
-    field(&current_match()?, "localPlayerController")?.ok_or_else(|| "no localPlayerController".into())
+    field(&current_match()?, "localPlayerController")?
+        .ok_or_else(|| "no localPlayerController".into())
 }
 
 fn int(o: &MonoObject, f: &str) -> Result<i64, String> {
-    o.read_field(f)?.as_i64().ok_or_else(|| format!("{f} is not a number"))
+    o.read_field(f)?
+        .as_i64()
+        .ok_or_else(|| format!("{f} is not a number"))
 }
 
 /// Our cards on the field, in the field's order: (card id, card).
 fn our_cards(pc: &MonoObject) -> Result<Vec<(i64, MonoObject)>, String> {
-    let list = field(pc, "unitManager")?.and_then(|um| field(&um, "units").ok().flatten()).ok_or("no unitManager.units")?;
+    let list = field(pc, "unitManager")?
+        .and_then(|um| field(&um, "units").ok().flatten())
+        .ok_or("no unitManager.units")?;
     let mut out = Vec::new();
     for i in 0..list.list_len_or_zero()? {
-        let Some(card) = object(list.invoke("get_Item", &json!([i]))?) else { continue };
+        let Some(card) = object(list.invoke("get_Item", &json!([i]))?) else {
+            continue;
+        };
         let d = field(&card, "unitData")?.ok_or("card has no unitData")?;
         out.push((int(&d, "id")?, card));
     }
@@ -81,7 +90,12 @@ fn release(hs: Vec<i32>) {
 
 /// A new action object of the game's class.
 fn action(class: &str) -> Result<MonoObject, String> {
-    object(invoke_static("Unityforge.Shim.Il2CppBridge", "NewObject", &json!([class, "[]"]))?).ok_or_else(|| format!("new {class} gave nothing"))
+    object(invoke_static(
+        "Unityforge.Shim.Il2CppBridge",
+        "NewObject",
+        &json!([class, "[]"]),
+    )?)
+    .ok_or_else(|| format!("new {class} gave nothing"))
 }
 
 /// The game's check, then the game's call, as its own buttons do.
@@ -101,8 +115,12 @@ fn buy(slot: i64) -> Result<(), String> {
     let pc = controller()?;
     let rs = field(&pc, "reinforcementShopManager")?.ok_or("no reinforcementShopManager")?;
     let items = field(&rs, "reinforceItems")?.ok_or("no reinforceItems")?;
-    let item = object(items.invoke("get_Item", &json!([slot]))?).ok_or_else(|| format!("no shop item {slot}"))?;
-    let index = rs.invoke("GetReinforceItemIndex", &json!([{"$handle": item.handle().0}]))?;
+    let item = object(items.invoke("get_Item", &json!([slot]))?)
+        .ok_or_else(|| format!("no shop item {slot}"))?;
+    let index = rs.invoke(
+        "GetReinforceItemIndex",
+        &json!([{"$handle": item.handle().0}]),
+    )?;
     let id = item.invoke("GetID", &json!([]))?;
     let a = action("Il2CppGameRiver.PAD_SelectReinforcementShopItem")?;
     a.invoke("set_Index", &json!([index]))?;
@@ -128,18 +146,29 @@ fn move_card(card: i32, x: i64, y: i64) -> Result<bool, String> {
     }
     let pc = controller()?;
     let a = action("Il2CppGameRiver.PAD_MoveUnit")?;
-    a.invoke("AddMoveData", &json!([{"$handle": pc.handle().0}, {"$handle": card}, {"x": x, "y": y}, false]))?;
+    a.invoke(
+        "AddMoveData",
+        &json!([{"$handle": pc.handle().0}, {"$handle": card}, {"x": x, "y": y}, false]),
+    )?;
     perform(&pc, &a)?;
     Ok(true)
 }
 
-fn job<T: Send + 'static>(name: &'static str, f: impl FnOnce() -> Result<T, String> + Send + 'static) -> Result<T, String> {
+fn job<T: Send + 'static>(
+    name: &'static str,
+    f: impl FnOnce() -> Result<T, String> + Send + 'static,
+) -> Result<T, String> {
     MAIN_QUEUE.run_result(name, Duration::from_secs(10), f)
 }
 
 /// (card id, kept handle) of our cards, in the field's order.
 fn cards() -> Result<Vec<(i64, i32)>, String> {
-    job("act cards", || Ok(our_cards(&controller()?)?.into_iter().map(|(id, c)| (id, keep(c))).collect()))
+    job("act cards", || {
+        Ok(our_cards(&controller()?)?
+            .into_iter()
+            .map(|(id, c)| (id, keep(c)))
+            .collect())
+    })
 }
 
 /// The cards in `after` that Equal none in `before`, in field order.
@@ -150,7 +179,9 @@ fn new_cards(before: &[(i64, i32)], after: &[(i64, i32)]) -> Result<Vec<(i64, i3
         for &(id, h) in &after {
             let mut seen = false;
             for &(_, b) in &before {
-                if with_object(h, |o| o.invoke("Equals", &json!([{"$handle": b}])))?.as_bool() == Some(true) {
+                if with_object(h, |o| o.invoke("Equals", &json!([{"$handle": b}])))?.as_bool()
+                    == Some(true)
+                {
                     seen = true;
                     break;
                 }
@@ -173,9 +204,18 @@ fn apply(slots: Vec<i64>, units: Vec<(i64, i64, i64)>) -> Result<Json, String> {
     r
 }
 
-fn apply_with(before: &[(i64, i32)], slots: Vec<i64>, units: Vec<(i64, i64, i64)>) -> Result<Json, String> {
+fn apply_with(
+    before: &[(i64, i32)],
+    slots: Vec<i64>,
+    units: Vec<(i64, i64, i64)>,
+) -> Result<Json, String> {
     if units.len() != before.len() + slots.len() {
-        return Err(format!("{} units given for {} cards and {} buys", units.len(), before.len(), slots.len()));
+        return Err(format!(
+            "{} units given for {} cards and {} buys",
+            units.len(),
+            before.len(),
+            slots.len()
+        ));
     }
     for (n, ((id, _), (card, _, _))) in before.iter().zip(&units).enumerate() {
         if id != card {
@@ -192,7 +232,13 @@ fn apply_with(before: &[(i64, i32)], slots: Vec<i64>, units: Vec<(i64, i64, i64)
     // Handles in `after` that are not bought are let go now.
     let bought = match bought {
         Ok(b) => {
-            release(after.iter().filter(|a| !b.iter().any(|x| x.1 == a.1)).map(|a| a.1).collect());
+            release(
+                after
+                    .iter()
+                    .filter(|a| !b.iter().any(|x| x.1 == a.1))
+                    .map(|a| a.1)
+                    .collect(),
+            );
             b
         }
         Err(e) => {
@@ -205,12 +251,22 @@ fn apply_with(before: &[(i64, i32)], slots: Vec<i64>, units: Vec<(i64, i64, i64)
     r
 }
 
-fn place(before: &[(i64, i32)], bought: &[(i64, i32)], units: &[(i64, i64, i64)], mut steps: Vec<Json>, asked: usize) -> Result<Json, String> {
+fn place(
+    before: &[(i64, i32)],
+    bought: &[(i64, i32)],
+    units: &[(i64, i64, i64)],
+    mut steps: Vec<Json>,
+    asked: usize,
+) -> Result<Json, String> {
     let mut order: Vec<(i64, i32)> = before.to_vec();
     order.extend(bought.iter().copied());
     // A bought card goes to the plan's spot for a bought unit of the
     // same card, first unused first.
-    let mut targets: Vec<Option<(i64, i64)>> = before.iter().zip(units).map(|(_, u)| Some((u.1, u.2))).collect();
+    let mut targets: Vec<Option<(i64, i64)>> = before
+        .iter()
+        .zip(units)
+        .map(|(_, u)| Some((u.1, u.2)))
+        .collect();
     let mut free: Vec<(i64, i64, i64)> = units[before.len()..].to_vec();
     for (id, _) in bought {
         let at = free.iter().position(|u| u.0 == *id);
@@ -241,10 +297,14 @@ fn place(before: &[(i64, i32)], bought: &[(i64, i32)], units: &[(i64, i64, i64)]
     }
     let now = job("act read", || {
         let pc = controller()?;
-        let supply = field(&pc, "player")?.map(|p| int(&p, "supply")).transpose()?;
+        let supply = field(&pc, "player")?
+            .map(|p| int(&p, "supply"))
+            .transpose()?;
         let mut cards = Vec::new();
         for (id, card) in our_cards(&pc)? {
-            let b = field(&card, "mapElement")?.and_then(|me| me.read_field("bound").ok()).and_then(|v| v.as_str().and_then(bound));
+            let b = field(&card, "mapElement")?
+                .and_then(|me| me.read_field("bound").ok())
+                .and_then(|v| v.as_str().and_then(bound));
             cards.push(json!({"card": id, "bound": b}));
         }
         Ok(json!({"supply": supply, "cards": cards}))
@@ -268,7 +328,12 @@ fn place(before: &[(i64, i32)], bought: &[(i64, i32)], units: &[(i64, i64, i64)]
 fn round(budget: usize, steps: Vec<i32>) -> Result<Json, String> {
     let plan = crate::sim::plan_deploy(budget, steps.clone(), 12)?;
     let best = plan["plans"].get(0).cloned().unwrap_or(Json::Null);
-    let slots: Vec<i64> = best["buy"].as_array().into_iter().flatten().filter_map(|b| b["slot"].as_i64()).collect();
+    let slots: Vec<i64> = best["buy"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|b| b["slot"].as_i64())
+        .collect();
     let mut buys = Vec::new();
     for &slot in &slots {
         let r = job("act buy", move || buy(slot));
@@ -276,7 +341,14 @@ fn round(budget: usize, steps: Vec<i32>) -> Result<Json, String> {
     }
     for _ in 0..10 {
         let (items, supply) = job("act shop", crate::sim::shop)?;
-        let Some(b) = items.iter().filter(|b| b.price <= supply).max_by_key(|b| b.price).copied() else { break };
+        let Some(b) = items
+            .iter()
+            .filter(|b| b.price <= supply)
+            .max_by_key(|b| b.price)
+            .copied()
+        else {
+            break;
+        };
         let r = job("act buy", move || buy(b.slot));
         let ok = r.is_ok();
         buys.push(json!({"buy": b.slot, "card": b.card, "price": b.price, "planned": false, "ok": ok, "error": r.err()}));
@@ -292,7 +364,9 @@ fn round(budget: usize, steps: Vec<i32>) -> Result<Json, String> {
         .filter_map(|u| Some((u["card"].as_i64()?, u["x"].as_i64()?, u["y"].as_i64()?)))
         .collect();
     let moved = apply(Vec::new(), units)?;
-    Ok(json!({"plan": best, "buys": buys, "placement": {"start": placed["start"]["outcome"], "best": placed["best"]["outcome"]}, "moves": moved}))
+    Ok(
+        json!({"plan": best, "buys": buys, "placement": {"start": placed["start"]["outcome"], "best": placed["best"]["outcome"]}, "moves": moved}),
+    )
 }
 
 pub fn install() {

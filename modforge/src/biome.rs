@@ -64,7 +64,10 @@ pub struct BiomeDef {
 /// its weight.
 fn weighted<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Vec<String>, D::Error> {
     let weights: Vec<(String, u32)> = serde::Deserialize::deserialize(d)?;
-    Ok(weights.into_iter().flat_map(|(name, n)| std::iter::repeat_n(name, n as usize)).collect())
+    Ok(weights
+        .into_iter()
+        .flat_map(|(name, n)| std::iter::repeat_n(name, n as usize))
+        .collect())
 }
 
 /// The collection of checked-in BiomeDefs. Consumers register their

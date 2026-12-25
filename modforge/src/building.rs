@@ -124,7 +124,9 @@ impl Kind {
             | Kind::SlopedWallLeft
             | Kind::SlopedWallRight
             | Kind::Pillar => PieceFamily::Wall,
-            Kind::Floor | Kind::Ceiling | Kind::TriangleCeiling | Kind::Hatchframe => PieceFamily::Floor,
+            Kind::Floor | Kind::Ceiling | Kind::TriangleCeiling | Kind::Hatchframe => {
+                PieceFamily::Floor
+            }
             Kind::Roof | Kind::SlopedRoof => PieceFamily::Roof,
             Kind::Stairs | Kind::Ramp | Kind::Ladder => PieceFamily::Climb,
         }
@@ -133,7 +135,11 @@ impl Kind {
     /// Cycle to the next Atlas variant within the same piece family (`[T]`).
     pub fn next_in_family(self) -> Kind {
         let fam = self.family();
-        let members: Vec<Kind> = Self::ALL.iter().copied().filter(|k| k.family() == fam).collect();
+        let members: Vec<Kind> = Self::ALL
+            .iter()
+            .copied()
+            .filter(|k| k.family() == fam)
+            .collect();
         let idx = members.iter().position(|k| *k == self).unwrap_or(0);
         members[(idx + 1) % members.len()]
     }
@@ -359,7 +365,13 @@ pub struct BuildingCatalog {
 impl Default for BuildingCatalog {
     fn default() -> Self {
         let mut by_grade = rustc_hash::FxHashMap::default();
-        for grade in [Grade::Twig, Grade::Wood, Grade::Stone, Grade::Metal, Grade::Armored] {
+        for grade in [
+            Grade::Twig,
+            Grade::Wood,
+            Grade::Stone,
+            Grade::Metal,
+            Grade::Armored,
+        ] {
             let props = grade.matter_props();
             by_grade.insert(
                 grade,
@@ -374,7 +386,14 @@ impl Default for BuildingCatalog {
         }
         let mut by_kind = rustc_hash::FxHashMap::default();
         for kind in Kind::ALL {
-            by_kind.insert(kind, PieceDef { kind, hp_mult: 1.0, cost_mult: 1.0 });
+            by_kind.insert(
+                kind,
+                PieceDef {
+                    kind,
+                    hp_mult: 1.0,
+                    cost_mult: 1.0,
+                },
+            );
         }
         Self { by_grade, by_kind }
     }
@@ -393,13 +412,19 @@ impl BuildingCatalog {
     }
 
     pub fn piece_health(&self, kind: Kind, grade: Grade) -> f32 {
-        let base = self.by_grade.get(&grade).map_or_else(|| grade.health(), |g| g.health);
+        let base = self
+            .by_grade
+            .get(&grade)
+            .map_or_else(|| grade.health(), |g| g.health);
         let mult = self.by_kind.get(&kind).map_or(1.0, |p| p.hp_mult);
         (base * mult).max(1.0)
     }
 
     pub fn piece_cost(&self, kind: Kind, grade: Grade) -> u32 {
-        let base = self.by_grade.get(&grade).map_or_else(|| grade.cost(), |g| g.cost) as f32;
+        let base = self
+            .by_grade
+            .get(&grade)
+            .map_or_else(|| grade.cost(), |g| g.cost) as f32;
         let mult = self.by_kind.get(&kind).map_or(1.0, |p| p.cost_mult);
         (base * mult).round().max(1.0) as u32
     }
@@ -446,15 +471,35 @@ pub struct Slot {
 
 impl Slot {
     pub fn cell(x: i32, z: i32, level: i32) -> Slot {
-        Slot { x, z, level, side: None }
+        Slot {
+            x,
+            z,
+            level,
+            side: None,
+        }
     }
 
     /// An edge, by its one name.
     pub fn edge(x: i32, z: i32, level: i32, side: Side) -> Slot {
         match side {
-            Side::South => Slot { x, z: z - 1, level, side: Some(Side::North) },
-            Side::West => Slot { x: x - 1, z, level, side: Some(Side::East) },
-            _ => Slot { x, z, level, side: Some(side) },
+            Side::South => Slot {
+                x,
+                z: z - 1,
+                level,
+                side: Some(Side::North),
+            },
+            Side::West => Slot {
+                x: x - 1,
+                z,
+                level,
+                side: Some(Side::East),
+            },
+            _ => Slot {
+                x,
+                z,
+                level,
+                side: Some(side),
+            },
         }
     }
 
@@ -474,7 +519,10 @@ impl Slot {
 
     /// Its middle on the ground, metres: (x, height, z).
     pub fn centre(self) -> [f32; 3] {
-        let (x, z) = (self.x as f32 * CELL + CELL / 2.0, self.z as f32 * CELL + CELL / 2.0);
+        let (x, z) = (
+            self.x as f32 * CELL + CELL / 2.0,
+            self.z as f32 * CELL + CELL / 2.0,
+        );
         let y = self.level as f32 * LEVEL;
         match self.side {
             Some(Side::North) => [x, y, z + CELL / 2.0],
@@ -572,7 +620,10 @@ impl Build {
         if !dmg.is_finite() || dmg <= 0.0 || self.pieces.is_empty() {
             return Vec::new();
         }
-        let mut hit_slots: Vec<Slot> = self.pieces.keys().copied()
+        let mut hit_slots: Vec<Slot> = self
+            .pieces
+            .keys()
+            .copied()
             .filter(|slot| exposed(slot.centre()))
             .collect();
         let mut collapsed = std::collections::BTreeSet::new();
@@ -587,7 +638,10 @@ impl Build {
             }
             collapsed.insert(slot);
         }
-        hit_slots.into_iter().map(|s| (s, collapsed.contains(&s))).collect()
+        hit_slots
+            .into_iter()
+            .map(|s| (s, collapsed.contains(&s)))
+            .collect()
     }
 
     /// Import any generated `StructureDef` into this unified `Build` piece graph (`Build-Unify 1`).
@@ -684,20 +738,35 @@ impl Build {
             | Kind::Railing
             | Kind::SlopedWallLeft
             | Kind::SlopedWallRight
-            | Kind::Ladder => {
-                slot.cells().into_iter().map(|(x, z)| of(Slot::cell(x, z, slot.level))).fold(0.0, f32::max)
-            }
+            | Kind::Ladder => slot
+                .cells()
+                .into_iter()
+                .map(|(x, z)| of(Slot::cell(x, z, slot.level)))
+                .fold(0.0, f32::max),
             // A pillar stands on the ground, or on the pillar under it.
             Kind::Pillar if slot.level == 0 => 1.0,
             Kind::Pillar => {
                 let under = Slot::cell(slot.x, slot.z, slot.level - 1);
-                if self.pieces.get(&under).is_some_and(|p| p.kind == Kind::Pillar) { of(under) } else { 0.0 }
+                if self
+                    .pieces
+                    .get(&under)
+                    .is_some_and(|p| p.kind == Kind::Pillar)
+                {
+                    of(under)
+                } else {
+                    0.0
+                }
             }
             // Stairs and ramps stand on the slab of their own cell.
-            Kind::Stairs | Kind::Ramp => of(Slot::cell(slot.x, slot.z, slot.level)).max(self.slab_held(slot, strength)),
-            Kind::Floor | Kind::Ceiling | Kind::TriangleCeiling | Kind::Hatchframe | Kind::Roof | Kind::SlopedRoof => {
-                self.slab_held(slot, strength)
+            Kind::Stairs | Kind::Ramp => {
+                of(Slot::cell(slot.x, slot.z, slot.level)).max(self.slab_held(slot, strength))
             }
+            Kind::Floor
+            | Kind::Ceiling
+            | Kind::TriangleCeiling
+            | Kind::Hatchframe
+            | Kind::Roof
+            | Kind::SlopedRoof => self.slab_held(slot, strength),
         }
     }
 
@@ -706,13 +775,21 @@ impl Build {
     /// one's strength.
     fn slab_held(&self, slot: Slot, strength: &BTreeMap<Slot, f32>) -> f32 {
         let of = |s: Slot| {
-            if self.pieces.get(&s).is_some_and(|p| !p.kind.on_edge() && !matches!(p.kind, Kind::Stairs | Kind::Ramp | Kind::Pillar)) {
+            if self.pieces.get(&s).is_some_and(|p| {
+                !p.kind.on_edge() && !matches!(p.kind, Kind::Stairs | Kind::Ramp | Kind::Pillar)
+            }) {
                 strength.get(&s).copied().unwrap_or(0.0)
             } else {
                 0.0
             }
         };
-        let holding = |s: Slot| if self.pieces.get(&s).is_some_and(|p| p.kind.holds_up()) { strength.get(&s).copied().unwrap_or(0.0) } else { 0.0 };
+        let holding = |s: Slot| {
+            if self.pieces.get(&s).is_some_and(|p| p.kind.holds_up()) {
+                strength.get(&s).copied().unwrap_or(0.0)
+            } else {
+                0.0
+            }
+        };
         let below = Slot::edges(slot.x, slot.z, slot.level - 1)
             .into_iter()
             .chain([Slot::cell(slot.x, slot.z, slot.level - 1)])
@@ -729,7 +806,10 @@ impl Build {
     pub fn privilege(&self, slot: Slot) -> Option<&str> {
         self.cupboards
             .iter()
-            .find(|c| (c.at.x - slot.x).abs() <= CUPBOARD_REACH && (c.at.z - slot.z).abs() <= CUPBOARD_REACH)
+            .find(|c| {
+                (c.at.x - slot.x).abs() <= CUPBOARD_REACH
+                    && (c.at.z - slot.z).abs() <= CUPBOARD_REACH
+            })
             .map(|c| c.owner.as_str())
     }
 
@@ -741,7 +821,13 @@ impl Build {
     /// Place a twig piece, built from the cell `from` (its soft side).
     /// A foundation goes only on the ground level; anything else only
     /// where it would be held up.
-    pub fn place(&mut self, group: &str, kind: Kind, slot: Slot, from: (i32, i32)) -> Result<(), Refused> {
+    pub fn place(
+        &mut self,
+        group: &str,
+        kind: Kind,
+        slot: Slot,
+        from: (i32, i32),
+    ) -> Result<(), Refused> {
         if self.pieces.contains_key(&slot) {
             return Err(Refused::Taken);
         }
@@ -752,7 +838,15 @@ impl Build {
             return Err(Refused::NoFoundationHere);
         }
         let grade = Grade::Twig;
-        self.pieces.insert(slot, Piece { kind, grade, health: grade.health(), soft: from });
+        self.pieces.insert(
+            slot,
+            Piece {
+                kind,
+                grade,
+                health: grade.health(),
+                soft: from,
+            },
+        );
         if self.strength()[&slot] < FALLS_UNDER {
             self.pieces.remove(&slot);
             return Err(Refused::NotHeld);
@@ -785,8 +879,15 @@ impl Build {
     /// Every piece no longer held up falls: taken out, and returned.
     pub fn collapse(&mut self) -> Vec<(Slot, Piece)> {
         let strength = self.strength();
-        let falling: Vec<Slot> = strength.iter().filter(|(_, s)| **s < FALLS_UNDER).map(|(slot, _)| *slot).collect();
-        falling.into_iter().filter_map(|slot| self.pieces.remove(&slot).map(|p| (slot, p))).collect()
+        let falling: Vec<Slot> = strength
+            .iter()
+            .filter(|(_, s)| **s < FALLS_UNDER)
+            .map(|(slot, _)| *slot)
+            .collect();
+        falling
+            .into_iter()
+            .filter_map(|slot| self.pieces.remove(&slot).map(|p| (slot, p)))
+            .collect()
     }
 
     /// A hit on a piece from the cell `from`: harder on a wall's soft
@@ -822,7 +923,11 @@ impl Build {
         let Some(piece) = self.pieces.get_mut(&slot) else {
             return false;
         };
-        let mult = if soft_side && piece.kind.on_edge() { SOFT_SIDE } else { 1.0 };
+        let mult = if soft_side && piece.kind.on_edge() {
+            SOFT_SIDE
+        } else {
+            1.0
+        };
         piece.health -= amount.max(0.0) * mult;
         if piece.health <= 0.0 {
             self.pieces.remove(&slot);
@@ -853,19 +958,32 @@ impl Build {
             let hp = grade.health();
             let soft = (cx0, cz0);
 
-            let slab_kind = if lvl == 0 { Kind::Foundation } else { Kind::Floor };
+            let slab_kind = if lvl == 0 {
+                Kind::Foundation
+            } else {
+                Kind::Floor
+            };
             for dx in 0..nx {
                 for dz in 0..nz {
                     let s = Slot::cell(cx0 + dx, cz0 + dz, lvl);
                     self.pieces.entry(s).or_insert_with(|| {
                         placed += 1;
-                        Piece { kind: slab_kind, grade, health: hp, soft }
+                        Piece {
+                            kind: slab_kind,
+                            grade,
+                            health: hp,
+                            soft,
+                        }
                     });
                 }
             }
 
-            let has_door = |side: crate::structure::Side| room.openings.iter().any(|o| o.side == side && o.door);
-            let has_win = |side: crate::structure::Side| room.openings.iter().any(|o| o.side == side && !o.door);
+            let has_door = |side: crate::structure::Side| {
+                room.openings.iter().any(|o| o.side == side && o.door)
+            };
+            let has_win = |side: crate::structure::Side| {
+                room.openings.iter().any(|o| o.side == side && !o.door)
+            };
 
             for dx in 0..nx {
                 let mid = dx == nx / 2;
@@ -879,7 +997,12 @@ impl Build {
                 };
                 self.pieces.entry(s_n).or_insert_with(|| {
                     placed += 1;
-                    Piece { kind: k_n, grade, health: hp, soft }
+                    Piece {
+                        kind: k_n,
+                        grade,
+                        health: hp,
+                        soft,
+                    }
                 });
 
                 let s_s = Slot::edge(cx0 + dx, cz0, lvl, Side::South);
@@ -892,7 +1015,12 @@ impl Build {
                 };
                 self.pieces.entry(s_s).or_insert_with(|| {
                     placed += 1;
-                    Piece { kind: k_s, grade, health: hp, soft }
+                    Piece {
+                        kind: k_s,
+                        grade,
+                        health: hp,
+                        soft,
+                    }
                 });
             }
             for dz in 0..nz {
@@ -907,7 +1035,12 @@ impl Build {
                 };
                 self.pieces.entry(s_e).or_insert_with(|| {
                     placed += 1;
-                    Piece { kind: k_e, grade, health: hp, soft }
+                    Piece {
+                        kind: k_e,
+                        grade,
+                        health: hp,
+                        soft,
+                    }
                 });
 
                 let s_w = Slot::edge(cx0, cz0 + dz, lvl, Side::West);
@@ -920,7 +1053,12 @@ impl Build {
                 };
                 self.pieces.entry(s_w).or_insert_with(|| {
                     placed += 1;
-                    Piece { kind: k_w, grade, health: hp, soft }
+                    Piece {
+                        kind: k_w,
+                        grade,
+                        health: hp,
+                        soft,
+                    }
                 });
             }
 
@@ -930,13 +1068,23 @@ impl Build {
                         let s = Slot::cell(cx0 + dx, cz0 + dz, lvl + 1);
                         self.pieces.entry(s).or_insert_with(|| {
                             placed += 1;
-                            Piece { kind: Kind::Roof, grade, health: hp, soft }
+                            Piece {
+                                kind: Kind::Roof,
+                                grade,
+                                health: hp,
+                                soft,
+                            }
                         });
                     }
                 }
             }
         }
-        if !owner.is_empty() && !self.cupboards.iter().any(|c| c.at == Slot::cell(origin_cell.0, origin_cell.1, 0)) {
+        if !owner.is_empty()
+            && !self
+                .cupboards
+                .iter()
+                .any(|c| c.at == Slot::cell(origin_cell.0, origin_cell.1, 0))
+        {
             self.cupboards.push(Cupboard {
                 owner: owner.to_string(),
                 at: Slot::cell(origin_cell.0, origin_cell.1, 0),
@@ -949,7 +1097,9 @@ impl Build {
     pub fn upkeep(&self, cupboard: &Cupboard) -> BTreeMap<Grade, u32> {
         let mut cost = BTreeMap::new();
         for (slot, piece) in &self.pieces {
-            if (cupboard.at.x - slot.x).abs() <= CUPBOARD_REACH && (cupboard.at.z - slot.z).abs() <= CUPBOARD_REACH {
+            if (cupboard.at.x - slot.x).abs() <= CUPBOARD_REACH
+                && (cupboard.at.z - slot.z).abs() <= CUPBOARD_REACH
+            {
                 *cost.entry(piece.grade).or_insert(0) += piece.grade.upkeep();
             }
         }
@@ -983,7 +1133,10 @@ mod tests {
     #[test]
     fn a_twig_wall_snaps_upgrades_and_an_unheld_floor_falls() {
         let mut b = Build::default();
-        assert_eq!(b.place("us", Kind::Foundation, Slot::cell(0, 0, 0), (0, 0)), Ok(()));
+        assert_eq!(
+            b.place("us", Kind::Foundation, Slot::cell(0, 0, 0), (0, 0)),
+            Ok(())
+        );
         // A wall snaps to the foundation's nearest edge.
         let wall = Slot::at(Kind::Wall, [2.9, 0.0, 1.5]);
         assert_eq!(wall, Slot::edge(0, 0, 0, Side::East));
@@ -994,9 +1147,15 @@ mod tests {
         // A floor on the wall, and one beside it held by the first.
         let up = Slot::cell(0, 0, 1);
         assert_eq!(b.place("us", Kind::Floor, up, (0, 0)), Ok(()));
-        assert_eq!(b.place("us", Kind::Floor, Slot::cell(0, 1, 1), (0, 0)), Ok(()));
+        assert_eq!(
+            b.place("us", Kind::Floor, Slot::cell(0, 1, 1), (0, 0)),
+            Ok(())
+        );
         // A wall with no slab under it is refused.
-        assert_eq!(b.place("us", Kind::Wall, Slot::edge(5, 5, 0, Side::North), (5, 5)), Err(Refused::NotHeld));
+        assert_eq!(
+            b.place("us", Kind::Wall, Slot::edge(5, 5, 0, Side::North), (5, 5)),
+            Err(Refused::NotHeld)
+        );
         // The wall gone: both floors fall.
         b.hit(wall, 1000.0, (1, 0));
         let fell: Vec<Slot> = b.collapse().into_iter().map(|(s, _)| s).collect();
@@ -1006,10 +1165,22 @@ mod tests {
     #[test]
     fn a_cupboard_keeps_others_out_and_upkeep_decays_the_unpaid() {
         let mut b = Build::default();
-        b.cupboards.push(Cupboard { owner: "us".into(), at: Slot::cell(0, 0, 0) });
-        assert_eq!(b.place("them", Kind::Foundation, Slot::cell(1, 1, 0), (1, 1)), Err(Refused::NotYours));
-        assert_eq!(b.place("us", Kind::Foundation, Slot::cell(1, 1, 0), (1, 1)), Ok(()));
-        assert_eq!(b.upkeep(&b.cupboards[0].clone()).get(&Grade::Twig), Some(&1));
+        b.cupboards.push(Cupboard {
+            owner: "us".into(),
+            at: Slot::cell(0, 0, 0),
+        });
+        assert_eq!(
+            b.place("them", Kind::Foundation, Slot::cell(1, 1, 0), (1, 1)),
+            Err(Refused::NotYours)
+        );
+        assert_eq!(
+            b.place("us", Kind::Foundation, Slot::cell(1, 1, 0), (1, 1)),
+            Ok(())
+        );
+        assert_eq!(
+            b.upkeep(&b.cupboards[0].clone()).get(&Grade::Twig),
+            Some(&1)
+        );
         // Twig at 10 health loses 1 an upkeep unpaid: gone by the eleventh.
         let gone: Vec<Slot> = (0..11).flat_map(|_| b.decay(&|_, _| false)).collect();
         assert_eq!(gone, vec![Slot::cell(1, 1, 0)]);
@@ -1018,7 +1189,8 @@ mod tests {
     #[test]
     fn the_soft_side_takes_more() {
         let mut b = Build::default();
-        b.place("us", Kind::Foundation, Slot::cell(0, 0, 0), (0, 0)).unwrap();
+        b.place("us", Kind::Foundation, Slot::cell(0, 0, 0), (0, 0))
+            .unwrap();
         let wall = Slot::edge(0, 0, 0, Side::North);
         b.place("us", Kind::Wall, wall, (0, 0)).unwrap();
         b.upgrade("us", wall);
@@ -1038,7 +1210,10 @@ mod tests {
         assert!(Grade::Metal.matter_props().conductivity > 0.7);
 
         let mut b = Build::default();
-        assert_eq!(b.place("us", Kind::TriangleFoundation, Slot::cell(0, 0, 0), (0, 0)), Ok(()));
+        assert_eq!(
+            b.place("us", Kind::TriangleFoundation, Slot::cell(0, 0, 0), (0, 0)),
+            Ok(())
+        );
         let hw = Slot::edge(0, 0, 0, Side::North);
         assert_eq!(b.place("us", Kind::HalfWall, hw, (0, 0)), Ok(()));
         b.upgrade("us", hw);
@@ -1060,8 +1235,20 @@ mod tests {
                 interior: glam::Vec3::new(6.0, 3.0, 6.0),
                 wall_thickness: 0.2,
                 openings: vec![
-                    Opening { side: StructSide::South, offset: 0.0, width: 1.2, sill: 0.0, door: true },
-                    Opening { side: StructSide::North, offset: 0.0, width: 1.0, sill: 1.0, door: false },
+                    Opening {
+                        side: StructSide::South,
+                        offset: 0.0,
+                        width: 1.2,
+                        sill: 0.0,
+                        door: true,
+                    },
+                    Opening {
+                        side: StructSide::North,
+                        offset: 0.0,
+                        width: 1.0,
+                        sill: 1.0,
+                        door: false,
+                    },
                 ],
                 floor: true,
                 ceiling: true,
@@ -1081,12 +1268,23 @@ mod tests {
         assert!(b.pieces.values().any(|p| p.kind == Kind::Doorway));
         assert!(b.pieces.values().any(|p| p.kind == Kind::Window));
         assert!(b.pieces.values().any(|p| p.kind == Kind::Roof));
-        assert!(b.collapse().is_empty(), "stamped Atlas building must be structurally sound");
+        assert!(
+            b.collapse().is_empty(),
+            "stamped Atlas building must be structurally sound"
+        );
 
         let mut unified = Build::default();
         let imported = unified.import_structure(&def, 0.0, 0.0, Grade::Stone);
-        assert!(imported >= 8, "import_structure must populate unified Build pieces");
-        assert!(unified.pieces.values().any(|p| p.kind == Kind::Foundation && p.grade == Grade::Stone));
+        assert!(
+            imported >= 8,
+            "import_structure must populate unified Build pieces"
+        );
+        assert!(
+            unified
+                .pieces
+                .values()
+                .any(|p| p.kind == Kind::Foundation && p.grade == Grade::Stone)
+        );
         assert!(unified.pieces.values().any(|p| p.kind == Kind::Doorway));
         assert!(unified.pieces.values().any(|p| p.kind == Kind::Window));
         assert!(unified.pieces.values().any(|p| p.kind == Kind::Roof));
@@ -1100,7 +1298,10 @@ mod tests {
         assert_eq!(b.place("us", Kind::Foundation, f, (0, 0)), Ok(()));
         assert_eq!(b.place("us", Kind::Wall, w, (0, 0)), Ok(()));
         b.upgrade("us", w);
-        b.cupboards.push(Cupboard { owner: "us".into(), at: f });
+        b.cupboards.push(Cupboard {
+            owner: "us".into(),
+            at: f,
+        });
 
         assert!(b.demolish("them", w).is_none());
         assert!(b.pieces.contains_key(&w));

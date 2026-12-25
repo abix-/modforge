@@ -64,7 +64,11 @@ pub fn has_key(inventory: &Inventory, lock: u32) -> bool {
 
 /// What a lock is once its key has opened it: a closed door, or a box.
 pub fn unlocked(door: bool) -> InteractKind {
-    if door { InteractKind::Door { open: false } } else { InteractKind::Container }
+    if door {
+        InteractKind::Door { open: false }
+    } else {
+        InteractKind::Container
+    }
 }
 
 /// A locked door used with a tool that breaks doors in hand is broken in:
@@ -264,11 +268,18 @@ pub struct Trading {
 
 impl Trading {
     pub fn quote_goods(&mut self, mine: &crate::item::Inventory, theirs: &crate::item::Inventory) {
-        self.quoted = crate::trade::offered(mine, &self.mine).zip(crate::trade::offered(theirs, &self.theirs));
+        self.quoted = crate::trade::offered(mine, &self.mine)
+            .zip(crate::trade::offered(theirs, &self.theirs));
     }
 
-    pub fn matches_quote(&self, give: &[crate::item::ItemStack], get: &[crate::item::ItemStack]) -> bool {
-        self.quoted.as_ref().is_some_and(|(a, b)| a.as_slice() == give && b.as_slice() == get)
+    pub fn matches_quote(
+        &self,
+        give: &[crate::item::ItemStack],
+        get: &[crate::item::ItemStack],
+    ) -> bool {
+        self.quoted
+            .as_ref()
+            .is_some_and(|(a, b)| a.as_slice() == give && b.as_slice() == get)
     }
 
     /// A click on a slot while trading (`Action::OfferSlot`): the whole
@@ -523,10 +534,11 @@ impl Holders<'_> {
         let Some(slot) = inv.slots.get_mut(other.index) else {
             return;
         };
-        if slot
-            .as_ref()
-            .is_none_or(|s| registry.def(&s.item).is_some_and(crate::item::ItemDef::is_wearable))
-        {
+        if slot.as_ref().is_none_or(|s| {
+            registry
+                .def(&s.item)
+                .is_some_and(crate::item::ItemDef::is_wearable)
+        }) {
             // Two borrows of self: the slot above, then the equipment.
             let mut taken = slot.take();
             self.equipment.swap_with(worn, &mut taken);
@@ -593,7 +605,9 @@ pub fn set_split(state: &mut HudState, holders: &Holders<'_>, amount: u32) {
 /// `n` of the stack in `from` onto `to`: into an empty slot, or onto the
 /// same item with room for all `n`. Anywhere else nothing moves.
 fn move_some(holders: &mut Holders<'_>, from: SlotRef, to: SlotRef, n: u32, max_stack: u32) {
-    if from == to || n == 0 || n > max_stack { return; }
+    if from == to || n == 0 || n > max_stack {
+        return;
+    }
     let Some(moving) = holders.stack(from).cloned() else {
         return;
     };
@@ -705,14 +719,19 @@ pub fn socket_drop(
     };
     let seed = (slot.index as u64) << 8 ^ target.sockets.filled.len() as u64;
     // Into the socket first: refused, nothing moves.
-    let Some(Some(target)) = holders.get_mut(slot.holder).and_then(|inv| inv.slots.get_mut(slot.index)) else {
+    let Some(Some(target)) = holders
+        .get_mut(slot.holder)
+        .and_then(|inv| inv.slots.get_mut(slot.index))
+    else {
         return false;
     };
     let Some(out) = crate::gear::socket(gear, def, target, &piece, seed) else {
         return false;
     };
     // Then one out of its stack.
-    if let Some(src) = holders.get_mut(from.holder).and_then(|inv| inv.slots.get_mut(from.index))
+    if let Some(src) = holders
+        .get_mut(from.holder)
+        .and_then(|inv| inv.slots.get_mut(from.index))
         && let Some(s) = src.as_mut()
     {
         s.discard(1);
@@ -750,10 +769,18 @@ pub fn transfer_slot(
     let Some((src, dst)) = holders.pair_mut(slot.holder, other) else {
         return;
     };
-    let Some(stack) = src.slots.get(slot.index).and_then(|s| s.as_ref()) else { return };
-    let requested = if half { stack.count.div_ceil(2) } else { stack.count };
+    let Some(stack) = src.slots.get(slot.index).and_then(|s| s.as_ref()) else {
+        return;
+    };
+    let requested = if half {
+        stack.count.div_ceil(2)
+    } else {
+        stack.count
+    };
     let count = requested.min(dst.room_for(stack, max_stack));
-    if count == 0 { return; }
+    if count == 0 {
+        return;
+    }
     let Some(taken) = src.remove(slot.index, count) else {
         return;
     };
@@ -957,7 +984,13 @@ mod tests {
         for holder in [Holder::Inventory, Holder::Theirs] {
             let slot = SlotRef { holder, index: 3 };
             t.offer_one(slot, 2);
-            let side = |t: &Trading| if holder == Holder::Inventory { t.mine.clone() } else { t.theirs.clone() };
+            let side = |t: &Trading| {
+                if holder == Holder::Inventory {
+                    t.mine.clone()
+                } else {
+                    t.theirs.clone()
+                }
+            };
             assert_eq!(side(&t), [(3, 1)]);
             t.offer_one(slot, 2);
             t.offer_one(slot, 2);
@@ -1162,13 +1195,28 @@ mod tests {
     fn a_lock_opens_only_with_its_key() {
         let mut inv = Inventory::new(5);
         let mut state = HudState::new();
-        let safe = InteractKind::Locked { lock: 7, door: false };
-        assert_eq!(interact(safe, &mut inv, None, 10, &mut state), InteractResult::NeedsKey(7));
+        let safe = InteractKind::Locked {
+            lock: 7,
+            door: false,
+        };
+        assert_eq!(
+            interact(safe, &mut inv, None, 10, &mut state),
+            InteractResult::NeedsKey(7)
+        );
         inv.slots[0] = Some(stack(&key_for(7), 1));
-        assert_eq!(interact(safe, &mut inv, None, 10, &mut state), InteractResult::Unlock(InteractKind::Container));
+        assert_eq!(
+            interact(safe, &mut inv, None, 10, &mut state),
+            InteractResult::Unlock(InteractKind::Container)
+        );
         // A locked door breaks in to a tool that breaks doors; a box never.
-        let door = InteractKind::Locked { lock: 3, door: true };
-        assert_eq!(broken_in(door, true), Some(InteractKind::Door { open: false }));
+        let door = InteractKind::Locked {
+            lock: 3,
+            door: true,
+        };
+        assert_eq!(
+            broken_in(door, true),
+            Some(InteractKind::Door { open: false })
+        );
         assert_eq!(broken_in(door, false), None);
         assert_eq!(broken_in(safe, true), None);
     }
@@ -1342,7 +1390,10 @@ mod tests {
             combat: None,
             food: None,
             storage: None,
-            armor: Some(crate::item::Armor { amount: 40.0, area: crate::combat::BodyArea::Chest }),
+            armor: Some(crate::item::Armor {
+                amount: 40.0,
+                area: crate::combat::BodyArea::Chest,
+            }),
             good_for: Default::default(),
             picture: None,
             layer_slots: Vec::new(),

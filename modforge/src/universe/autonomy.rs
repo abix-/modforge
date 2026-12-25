@@ -8,9 +8,7 @@ use crate::building::{Grade, Slot};
 use crate::power::UtilityKind;
 
 use super::recovery::site_key;
-use super::site_upgrades::{
-    SCRAP_STOCK, SITE_REPAIR_COST, SiteKind, Structural, WOOD_STOCK,
-};
+use super::site_upgrades::{SCRAP_STOCK, SITE_REPAIR_COST, SiteKind, Structural, WOOD_STOCK};
 use super::trade::Representative;
 use super::{CitizenHistory, CitizenMove, UniverseSim};
 
@@ -96,7 +94,9 @@ impl EventLedger {
     }
 
     pub fn lasts(&self, what: crate::event::Lasting, secs: f32) -> bool {
-        self.lasting.iter().any(|(w, until)| *w == what && secs < *until)
+        self.lasting
+            .iter()
+            .any(|(w, until)| *w == what && secs < *until)
     }
 
     pub fn weather(&self, secs: f32) -> Option<crate::weather::Weather> {
@@ -171,8 +171,11 @@ impl StormState {
     }
 
     pub fn forecast(&self, seed: u64) -> std::sync::Arc<crate::storm::GeneratedStorm> {
-        let generate = || std::sync::Arc::new(crate::storm::GeneratedStorm::roll(seed, self.shifts));
-        let (world, shift, forecast) = self.forecast.get_or_init(|| (seed, self.shifts, generate()));
+        let generate =
+            || std::sync::Arc::new(crate::storm::GeneratedStorm::roll(seed, self.shifts));
+        let (world, shift, forecast) = self
+            .forecast
+            .get_or_init(|| (seed, self.shifts, generate()));
         if *world == seed && *shift == self.shifts {
             forecast.clone()
         } else {
@@ -284,7 +287,10 @@ impl CitizenCrimeLedger {
         self.checkpoints.get(&actor)
     }
 
-    pub fn checkpoint_of_mut(&mut self, actor: u64) -> Option<&mut crate::smuggling::CheckpointStop> {
+    pub fn checkpoint_of_mut(
+        &mut self,
+        actor: u64,
+    ) -> Option<&mut crate::smuggling::CheckpointStop> {
         self.checkpoints.get_mut(&actor)
     }
 
@@ -447,7 +453,10 @@ impl CitizenHistory for CitizenRelations {
         }
 
         if let Some(moved) = self.brewed_compounds.remove(&change.from) {
-            self.brewed_compounds.entry(change.to).or_default().extend(moved);
+            self.brewed_compounds
+                .entry(change.to)
+                .or_default()
+                .extend(moved);
         }
     }
 }
@@ -498,10 +507,7 @@ impl UniverseSim {
                 .pieces
                 .iter()
                 .filter(|(_, piece)| piece.is_damaged())
-                .min_by(|(_, a), (_, b)| {
-                    a.integrity_ratio()
-                        .total_cmp(&b.integrity_ratio())
-                })
+                .min_by(|(_, a), (_, b)| a.integrity_ratio().total_cmp(&b.integrity_ratio()))
         {
             return Some(CitizenGoal::RepairBuildPiece(slot));
         }
@@ -512,9 +518,7 @@ impl UniverseSim {
                 .entries
                 .iter()
                 .filter(|(_, entry)| entry.condition.is_damaged())
-                .min_by(|(_, a), (_, b)| {
-                    a.condition.ratio().total_cmp(&b.condition.ratio())
-                })
+                .min_by(|(_, a), (_, b)| a.condition.ratio().total_cmp(&b.condition.ratio()))
         {
             return Some(CitizenGoal::RepairSite(kind, site));
         }
@@ -552,13 +556,21 @@ impl UniverseSim {
             if current >= 2 {
                 continue;
             }
-            let cost = if current == 0 { spec.tier1_cash } else { spec.tier2_cash };
+            let cost = if current == 0 {
+                spec.tier1_cash
+            } else {
+                spec.tier2_cash
+            };
             if input.cash >= cost {
                 return Some(CitizenGoal::UpgradeSite(kind));
             }
         }
 
-        let shelter_cost = if self.shelter_seal_tier == 0 { SHELTER_TIER1_COST } else { SHELTER_TIER2_COST };
+        let shelter_cost = if self.shelter_seal_tier == 0 {
+            SHELTER_TIER1_COST
+        } else {
+            SHELTER_TIER2_COST
+        };
         if self.shelter_seal_tier < 2 && input.cash >= shelter_cost {
             return Some(CitizenGoal::ReinforceShelter);
         }
@@ -571,7 +583,8 @@ impl UniverseSim {
                 .companion_of(input.actor)
                 .is_some_and(|(id, _)| self.effective_standing(input.actor, *id) >= 0.0)
                 || self.relations.friends_of(input.actor).is_some_and(|m| {
-                    m.keys().any(|&id| self.effective_standing(input.actor, id) >= 0.0)
+                    m.keys()
+                        .any(|&id| self.effective_standing(input.actor, id) >= 0.0)
                 }))
         {
             return Some(CitizenGoal::DesignateHeir);
@@ -655,7 +668,10 @@ impl UniverseSim {
             crate::flourishing::StandingTier::Friendly => 20.0,
             crate::flourishing::StandingTier::Trusted => 45.0,
         };
-        let deeds = self.flourishing.standing_deed_count(actor_a, actor_b).min(10) as f32;
+        let deeds = self
+            .flourishing
+            .standing_deed_count(actor_a, actor_b)
+            .min(10) as f32;
         let friend_trust = self
             .relations
             .friends_of(actor_a)
@@ -674,14 +690,21 @@ impl UniverseSim {
             .npc_finances
             .worker(actor_b)
             .is_some_and(|a| a.player_controlled);
-        let citizen_b = self.npc_finances.controlled_citizen(actor_b).unwrap_or(actor_b);
+        let citizen_b = self
+            .npc_finances
+            .controlled_citizen(actor_b)
+            .unwrap_or(actor_b);
         let resident_key = crate::wanted::WantedWorld::resident_key(citizen_b);
         let rep = self.reputation.of("town", &resident_key);
         let rep_score = rep.honor * 0.35 + rep.fame * 0.15 - rep.infamy * 0.50;
         let stars = self
             .wanted
             .stars_of("town", &resident_key)
-            .max(if is_player { self.wanted.stars_of("town", "player") } else { 0 });
+            .max(if is_player {
+                self.wanted.stars_of("town", "player")
+            } else {
+                0
+            });
         let wanted_penalty = (stars as f32) * 25.0;
         (tier_bonus + deeds * 2.5 + friend_trust + companion_bonus + rep_score - wanted_penalty)
             .clamp(-100.0, 100.0)
@@ -744,8 +767,15 @@ impl UniverseSim {
         {
             return false;
         }
-        self.town_stock.shop_treasury.entry(till.to_owned()).or_insert(0);
-        if !self.transfer_funds(AccountKind::Citizen(account), AccountKind::Treasury(till), amount) {
+        self.town_stock
+            .shop_treasury
+            .entry(till.to_owned())
+            .or_insert(0);
+        if !self.transfer_funds(
+            AccountKind::Citizen(account),
+            AccountKind::Treasury(till),
+            amount,
+        ) {
             return false;
         }
         if let Some((key, qty)) = stock {
@@ -776,7 +806,14 @@ impl UniverseSim {
         }
         self.designated_heirs.insert(owner.citizen, heir);
         self.supply_history
-            .record(ESTATE_WILL_KEY, [0, 0, 0], owner.citizen, owner_name, ESTATE_WILL_FEE as u32, 1)
+            .record(
+                ESTATE_WILL_KEY,
+                [0, 0, 0],
+                owner.citizen,
+                owner_name,
+                ESTATE_WILL_FEE as u32,
+                1,
+            )
             .last_taken = Some(tick);
         self.credit_service(owner.citizen);
         Ok(())
@@ -813,11 +850,13 @@ impl UniverseSim {
             .get(&deceased)
             .map_or(0, |a| a.cash.max(0));
         let (probate_tax, cash_transferred) = if cash > 0 {
-            let tax = if had_will { (cash * 15) / 100 } else { cash / 2 };
+            let tax = if had_will {
+                (cash * 15) / 100
+            } else {
+                cash / 2
+            };
             let net = cash.saturating_sub(tax);
-            if !had_will
-                && let Some(acc) = self.npc_finances.accounts.get_mut(&deceased)
-            {
+            if !had_will && let Some(acc) = self.npc_finances.accounts.get_mut(&deceased) {
                 acc.deed_id = None;
             }
             self.town_stock
@@ -977,7 +1016,9 @@ impl UniverseSim {
     }
 
     pub fn phone_of_mut(&mut self, actor: u64) -> &mut crate::phone::PhoneState {
-        self.phones.entry(actor).or_insert_with(crate::phone::PhoneState::new_starter)
+        self.phones
+            .entry(actor)
+            .or_insert_with(crate::phone::PhoneState::new_starter)
     }
 
     pub fn wanted_stars_of(&self, actor: u64) -> u8 {
@@ -995,7 +1036,9 @@ impl UniverseSim {
     }
 
     pub fn is_citizen_jailed(&self, actor: u64, tick: u64) -> bool {
-        self.jailed_npcs.get(&actor).is_some_and(|&until| tick < until)
+        self.jailed_npcs
+            .get(&actor)
+            .is_some_and(|&until| tick < until)
     }
 
     pub fn set_citizen_jailed(&mut self, actor: u64, until_tick: Option<u64>) {
@@ -1013,11 +1056,18 @@ impl UniverseSim {
     pub fn balance_of(&self, account: AccountKind<'_>) -> i64 {
         match account {
             AccountKind::Citizen(id) => self.npc_finances.accounts.get(&id).map_or(0, |a| a.cash),
-            AccountKind::Treasury(name) => self.town_stock.shop_treasury.get(name).copied().unwrap_or(0),
+            AccountKind::Treasury(name) => self
+                .town_stock
+                .shop_treasury
+                .get(name)
+                .copied()
+                .unwrap_or(0),
             AccountKind::Org(id) => self.orgs.orgs.get(&id).map_or(0, |o| o.treasury),
-            AccountKind::BankBranch(name) => {
-                self.banks.branches.get(name).map_or(0, |b| b.vault_cash as i64)
-            }
+            AccountKind::BankBranch(name) => self
+                .banks
+                .branches
+                .get(name)
+                .map_or(0, |b| b.vault_cash as i64),
         }
     }
 
@@ -1230,13 +1280,20 @@ impl UniverseSim {
         self.build
             .place(group, kind, slot, (slot.x, slot.z))
             .map_err(|_| "Building piece placement refused.")?;
-        if !self.charge_with_stock(actor.account, BUILD_NEW_COST, "town_civic", Some((stock_key, 1))) {
+        if !self.charge_with_stock(
+            actor.account,
+            BUILD_NEW_COST,
+            "town_civic",
+            Some((stock_key, 1)),
+        ) {
             self.build.pieces.remove(&slot);
             return Err("Build purchase rejected. No charge.");
         }
         let centre = slot.centre();
         let value_delta = (kind.base_appraisal_value() as i64).max(15);
-        let _ = self.properties.apply_component_delta(centre[0], centre[2], value_delta);
+        let _ = self
+            .properties
+            .apply_component_delta(centre[0], centre[2], value_delta);
         let site = site_key(glam::Vec3::from_array(centre));
         self.supply_history
             .record(BUILD_NEW, site, actor.citizen, name, 1, 1)
@@ -1284,11 +1341,13 @@ impl UniverseSim {
         let cost = part.cost.max(0);
         let stock_req = stock_key.map(|key| (key, 1u32));
         if !self.can_purchase(actor.account, cost, Some(till), stock_req) {
-            return Err(if stock_key.is_some_and(|k| self.town_stock.stock_of(k) == 0) {
-                "Out of conserved part stock."
-            } else {
-                "Insufficient funds for part."
-            });
+            return Err(
+                if stock_key.is_some_and(|k| self.town_stock.stock_of(k) == 0) {
+                    "Out of conserved part stock."
+                } else {
+                    "Insufficient funds for part."
+                },
+            );
         }
         if !self.purchase(actor.account, cost, Some(till), stock_req) {
             return Err("Transaction rejected.");
@@ -1318,7 +1377,11 @@ impl UniverseSim {
             return Err("Repairer unavailable.");
         }
         let (grade, kind, missing) = {
-            let piece = self.build.pieces.get(&slot).ok_or("No building piece at this slot.")?;
+            let piece = self
+                .build
+                .pieces
+                .get(&slot)
+                .ok_or("No building piece at this slot.")?;
             if !piece.is_damaged() {
                 return Err("Building piece is already intact.");
             }
@@ -1333,15 +1396,24 @@ impl UniverseSim {
             .copied()
             .find(|k| self.town_stock.stock_of(k) > 0)
             .ok_or("Required conserved repair material is out of stock.")?;
-        if !self.charge_with_stock(actor.account, BUILD_REPAIR_COST, "market", Some((stock_key, 1))) {
+        if !self.charge_with_stock(
+            actor.account,
+            BUILD_REPAIR_COST,
+            "market",
+            Some((stock_key, 1)),
+        ) {
             return Err("Repair unavailable. No charge.");
         }
         if !self.build.repair(slot, missing + 1.0) {
             return Err("Building piece could not be repaired.");
         }
         let centre = slot.centre();
-        let value_delta = ((kind.base_appraisal_value() as f32) * 0.15).round().max(10.0) as i64;
-        let _ = self.properties.apply_component_delta(centre[0], centre[2], value_delta);
+        let value_delta = ((kind.base_appraisal_value() as f32) * 0.15)
+            .round()
+            .max(10.0) as i64;
+        let _ = self
+            .properties
+            .apply_component_delta(centre[0], centre[2], value_delta);
         let site = site_key(glam::Vec3::from_array(centre));
         let units = missing.round().max(1.0) as u32;
         self.supply_history
@@ -1380,11 +1452,18 @@ impl UniverseSim {
             return Err("No build privilege at this slot.");
         }
         let (kind, old_grade, next_grade) = {
-            let piece = self.build.pieces.get(&slot).ok_or("No building piece at this slot.")?;
+            let piece = self
+                .build
+                .pieces
+                .get(&slot)
+                .ok_or("No building piece at this slot.")?;
             if piece.is_damaged() {
                 return Err("Repair damaged piece before upgrading.");
             }
-            let next = piece.grade.next().ok_or("Building piece is already at maximum grade.")?;
+            let next = piece
+                .grade
+                .next()
+                .ok_or("Building piece is already at maximum grade.")?;
             (piece.kind, piece.grade, next)
         };
         let cash_cost = build_upgrade_cash_cost(next_grade);
@@ -1405,8 +1484,12 @@ impl UniverseSim {
             .ok_or("Building piece upgrade refused.")?;
         let centre = slot.centre();
         let mult_delta = (upgraded.value_multiplier() - old_grade.value_multiplier()).max(0.25);
-        let value_delta = ((kind.base_appraisal_value() as f32) * mult_delta).round().max(15.0) as i64;
-        let _ = self.properties.apply_component_delta(centre[0], centre[2], value_delta);
+        let value_delta = ((kind.base_appraisal_value() as f32) * mult_delta)
+            .round()
+            .max(15.0) as i64;
+        let _ = self
+            .properties
+            .apply_component_delta(centre[0], centre[2], value_delta);
         let site = site_key(glam::Vec3::from_array(centre));
         let units = u32::try_from(cash_cost.max(0)).unwrap_or(u32::MAX);
         self.supply_history
@@ -1448,8 +1531,14 @@ mod tests {
         rel.relocate(CitizenMove { from: 10, to: 99 });
 
         assert!(rel.friends_of(10).is_none());
-        assert_eq!(rel.friends_of(99).and_then(|m| m.get(&20)).map(|(_, t)| *t), Some(2));
-        assert_eq!(rel.friends_of(30).and_then(|m| m.get(&99)).map(|(_, t)| *t), Some(3));
+        assert_eq!(
+            rel.friends_of(99).and_then(|m| m.get(&20)).map(|(_, t)| *t),
+            Some(2)
+        );
+        assert_eq!(
+            rel.friends_of(30).and_then(|m| m.get(&99)).map(|(_, t)| *t),
+            Some(3)
+        );
         assert!(rel.friends_of(30).and_then(|m| m.get(&10)).is_none());
         assert_eq!(rel.companion_of(99), Some(&(20, "Bob".into())));
         assert_eq!(rel.companion_of(30), Some(&(99, "Alice".into())));
@@ -1462,7 +1551,9 @@ mod tests {
     fn choose_citizen_goal_prioritizes_damaged_build_and_site() {
         let mut u = UniverseSim::default();
         let slot = Slot::cell(2, 3, 0);
-        u.build.place("player", Kind::Foundation, slot, (2, 3)).unwrap();
+        u.build
+            .place("player", Kind::Foundation, slot, (2, 3))
+            .unwrap();
         u.build.damage_at(slot, 4.0, false);
 
         let site = [10, 0, 20];
@@ -1488,7 +1579,10 @@ mod tests {
             engineering_level: 2,
             has_unmined_vein: true,
         };
-        assert_eq!(u.choose_citizen_goal(input), Some(CitizenGoal::RepairBuildPiece(slot)));
+        assert_eq!(
+            u.choose_citizen_goal(input),
+            Some(CitizenGoal::RepairBuildPiece(slot))
+        );
 
         u.build.repair(slot, 100.0);
         assert_eq!(
@@ -1502,7 +1596,10 @@ mod tests {
             .unwrap()
             .condition
             .repair(20);
-        assert_eq!(u.choose_citizen_goal(input), Some(CitizenGoal::ProspectUnderground));
+        assert_eq!(
+            u.choose_citizen_goal(input),
+            Some(CitizenGoal::ProspectUnderground)
+        );
     }
 
     #[test]
@@ -1530,16 +1627,23 @@ mod tests {
             false,
         );
         let initial_value = u.properties.deeds[&deed_id].market_value;
-        u.build.place("player", Kind::Foundation, slot, (1, 1)).unwrap();
+        u.build
+            .place("player", Kind::Foundation, slot, (1, 1))
+            .unwrap();
         u.build.damage_at(slot, 4.0, false);
 
-        let actor = Representative { account: 1, citizen: 1 };
+        let actor = Representative {
+            account: 1,
+            citizen: 1,
+        };
         let repaired = u.repair_build_piece(slot, actor, "Alice", 10).unwrap();
         assert!(repaired > 0.0);
         let val_after_repair = u.properties.deeds[&deed_id].market_value;
         assert!(val_after_repair > initial_value);
 
-        let next_grade = u.upgrade_build_piece("player", slot, actor, "Alice", 11).unwrap();
+        let next_grade = u
+            .upgrade_build_piece("player", slot, actor, "Alice", 11)
+            .unwrap();
         assert_eq!(next_grade, Grade::Wood);
         let val_after_upgrade = u.properties.deeds[&deed_id].market_value;
         assert!(val_after_upgrade > val_after_repair);
@@ -1552,16 +1656,25 @@ mod tests {
         u.npc_finances.bind_control(1, Some(1));
         u.town_stock.add_stock("wood", 5);
         u.town_stock.add_stock("scrap", 5);
-        let actor = Representative { account: 1, citizen: 1 };
+        let actor = Representative {
+            account: 1,
+            citizen: 1,
+        };
 
         assert!((u.shelter_storm_damage_multiplier() - 1.0).abs() < 1e-5);
         assert!((u.shelter_utility_multiplier() - 1.0).abs() < 1e-5);
 
-        assert_eq!(u.reinforce_home_shelter(actor, "Alice", [0, 0, 0], 10), Ok(1));
+        assert_eq!(
+            u.reinforce_home_shelter(actor, "Alice", [0, 0, 0], 10),
+            Ok(1)
+        );
         assert!((u.shelter_storm_damage_multiplier() - 0.70).abs() < 1e-5);
         assert!((u.shelter_utility_multiplier() - 0.85).abs() < 1e-5);
 
-        assert_eq!(u.reinforce_home_shelter(actor, "Alice", [0, 0, 0], 11), Ok(2));
+        assert_eq!(
+            u.reinforce_home_shelter(actor, "Alice", [0, 0, 0], 11),
+            Ok(2)
+        );
         assert!((u.shelter_storm_damage_multiplier() - 0.40).abs() < 1e-5);
         assert!((u.shelter_utility_multiplier() - 0.70).abs() < 1e-5);
         assert_eq!(u.shelter_seal_by, Some((1, "Alice".to_string())));
@@ -1612,7 +1725,12 @@ mod tests {
             "Plaza",
             PropertyKind::House,
             crate::wanted::WantedWorld::resident_key(10),
-            ParcelBounds { min_x: 0.0, max_x: 10.0, min_z: 0.0, max_z: 10.0 },
+            ParcelBounds {
+                min_x: 0.0,
+                max_x: 10.0,
+                min_z: 0.0,
+                max_z: 10.0,
+            },
             1,
             false,
         );
@@ -1621,12 +1739,20 @@ mod tests {
             "Plaza",
             PropertyKind::House,
             crate::wanted::WantedWorld::resident_key(30),
-            ParcelBounds { min_x: 20.0, max_x: 30.0, min_z: 0.0, max_z: 10.0 },
+            ParcelBounds {
+                min_x: 20.0,
+                max_x: 30.0,
+                min_z: 0.0,
+                max_z: 10.0,
+            },
             1,
             false,
         );
 
-        let owner = Representative { account: 10, citizen: 10 };
+        let owner = Representative {
+            account: 10,
+            citizen: 10,
+        };
         assert!(u.designate_heir(owner, 10, "Alice", 1).is_err());
         assert_eq!(u.designate_heir(owner, 20, "Alice", 2), Ok(()));
         // Cash left on 10 is 200 - 25 = 175
@@ -1653,7 +1779,8 @@ mod tests {
     #[test]
     fn crime_ledger_and_phone_relocate_cleanly() {
         let mut u = UniverseSim::default();
-        u.crime_cases.set_last_crime(10, Some(([1.0, 2.0, 3.0], 42)));
+        u.crime_cases
+            .set_last_crime(10, Some(([1.0, 2.0, 3.0], 42)));
         u.crime_cases.set_tracked_bounty(10, Some(20));
         u.crime_cases.set_escorting(30, Some((10, "Alice".into())));
         u.phone_of_mut(10).hustle_earned = 777;
@@ -1670,7 +1797,11 @@ mod tests {
 
     #[test]
     fn storm_state_forecast_caches_and_eq_ignores_cache() {
-        let a = StormState { shifts: 2, at: Some(500.0), ..Default::default() };
+        let a = StormState {
+            shifts: 2,
+            at: Some(500.0),
+            ..Default::default()
+        };
         let b = a.clone();
         assert_eq!(a, b);
         let f1 = a.forecast(12345);
@@ -1684,22 +1815,38 @@ mod tests {
     fn event_ledger_lasts_and_weather_work() {
         let mut ledger = EventLedger::default();
         assert!(ledger.is_empty());
-        ledger.lasting.push((crate::event::Lasting::Weather(crate::weather::Weather::Rain), 200.0));
+        ledger.lasting.push((
+            crate::event::Lasting::Weather(crate::weather::Weather::Rain),
+            200.0,
+        ));
         assert!(!ledger.is_empty());
-        assert!(ledger.lasts(crate::event::Lasting::Weather(crate::weather::Weather::Rain), 150.0));
-        assert!(!ledger.lasts(crate::event::Lasting::Weather(crate::weather::Weather::Rain), 250.0));
+        assert!(ledger.lasts(
+            crate::event::Lasting::Weather(crate::weather::Weather::Rain),
+            150.0
+        ));
+        assert!(!ledger.lasts(
+            crate::event::Lasting::Weather(crate::weather::Weather::Rain),
+            250.0
+        ));
         assert_eq!(ledger.weather(150.0), Some(crate::weather::Weather::Rain));
         assert_eq!(ledger.weather(250.0), None);
     }
 
     #[test]
     fn row45_atomic_lamp_and_pump_transactions_preserve_conservation_on_reject() {
-        use crate::item::{AssembledState, AssemblySlot, ItemDef, ItemKind, ItemStack, PartSpec, create};
+        use crate::item::{
+            AssembledState, AssemblySlot, ItemDef, ItemKind, ItemStack, PartSpec, create,
+        };
 
         let mut u = UniverseSim::default();
-        let buyer = Representative { account: 10, citizen: 10 };
+        let buyer = Representative {
+            account: 10,
+            citizen: 10,
+        };
         u.ensure_account(10, 10, "bank", 200);
-        u.town_stock.shop_treasury.insert("hardware".to_string(), 100);
+        u.town_stock
+            .shop_treasury
+            .insert("hardware".to_string(), 100);
         u.town_stock.add_stock("hardware_parts", 6);
 
         let make_stack = |name: &str, chassis: AssembledState| {
@@ -1732,34 +1879,105 @@ mod tests {
         let before_till = u.town_stock.shop_treasury["hardware"];
         let before_stock = u.town_stock.stock_of("hardware_parts");
         let before_lamp = lamp.clone();
-        assert!(u.transact_assembly_part(&mut lamp, PartSpec::pump_impeller(), buyer, "hardware", Some("hardware_parts"), 1).is_err());
+        assert!(
+            u.transact_assembly_part(
+                &mut lamp,
+                PartSpec::pump_impeller(),
+                buyer,
+                "hardware",
+                Some("hardware_parts"),
+                1
+            )
+            .is_err()
+        );
         assert_eq!(u.npc_finances.cash_of(10), before_cash);
         assert_eq!(u.town_stock.shop_treasury["hardware"], before_till);
         assert_eq!(u.town_stock.stock_of("hardware_parts"), before_stock);
         assert_eq!(lamp, before_lamp);
 
         // Build complete lamp atomically (cost 12 + 24 + 18 = 54, 3 stock).
-        u.transact_assembly_part(&mut lamp, PartSpec::lamp_frame(), buyer, "hardware", Some("hardware_parts"), 2).expect("lamp frame");
-        u.transact_assembly_part(&mut lamp, PartSpec::lamp_cell(), buyer, "hardware", Some("hardware_parts"), 3).expect("lamp cell");
-        let lamp_sum = u.transact_assembly_part(&mut lamp, PartSpec::lamp_bulb(), buyer, "hardware", Some("hardware_parts"), 4).expect("lamp bulb");
+        u.transact_assembly_part(
+            &mut lamp,
+            PartSpec::lamp_frame(),
+            buyer,
+            "hardware",
+            Some("hardware_parts"),
+            2,
+        )
+        .expect("lamp frame");
+        u.transact_assembly_part(
+            &mut lamp,
+            PartSpec::lamp_cell(),
+            buyer,
+            "hardware",
+            Some("hardware_parts"),
+            3,
+        )
+        .expect("lamp cell");
+        let lamp_sum = u
+            .transact_assembly_part(
+                &mut lamp,
+                PartSpec::lamp_bulb(),
+                buyer,
+                "hardware",
+                Some("hardware_parts"),
+                4,
+            )
+            .expect("lamp bulb");
         assert!(lamp_sum.operational && lamp_sum.light_lux > 400.0 && lamp_sum.power_kw > 0.0);
         assert_eq!(u.npc_finances.cash_of(10), 200 - 54);
         assert_eq!(u.town_stock.shop_treasury["hardware"], 100 + 54);
         assert_eq!(u.town_stock.stock_of("hardware_parts"), 3);
 
         // Use + wear + detach + reload roundtrip on lamp.
-        let worn_lamp = lamp.assembled.as_mut().expect("lamp").use_assembled(0.2).expect("wear");
+        let worn_lamp = lamp
+            .assembled
+            .as_mut()
+            .expect("lamp")
+            .use_assembled(0.2)
+            .expect("wear");
         assert!(worn_lamp.light_lux < lamp_sum.light_lux);
-        let lamp_rt: ItemStack = serde_json::from_str(&serde_json::to_string(&lamp).expect("ser")).expect("de");
+        let lamp_rt: ItemStack =
+            serde_json::from_str(&serde_json::to_string(&lamp).expect("ser")).expect("de");
         assert_eq!(lamp_rt, lamp);
-        let (_, detached) = lamp.assembled.as_mut().expect("lamp").detach_part(AssemblySlot::Power).expect("detach");
+        let (_, detached) = lamp
+            .assembled
+            .as_mut()
+            .expect("lamp")
+            .detach_part(AssemblySlot::Power)
+            .expect("detach");
         assert!(!detached.operational);
 
         // Build complete pump atomically (cost 28 + 40 + 34 = 102, 3 stock).
         let mut pump = make_stack("pump", AssembledState::pump_chassis());
-        u.transact_assembly_part(&mut pump, PartSpec::pump_frame(), buyer, "hardware", Some("hardware_parts"), 5).expect("pump frame");
-        u.transact_assembly_part(&mut pump, PartSpec::pump_cell(), buyer, "hardware", Some("hardware_parts"), 6).expect("pump cell");
-        let pump_sum = u.transact_assembly_part(&mut pump, PartSpec::pump_impeller(), buyer, "hardware", Some("hardware_parts"), 7).expect("pump impeller");
+        u.transact_assembly_part(
+            &mut pump,
+            PartSpec::pump_frame(),
+            buyer,
+            "hardware",
+            Some("hardware_parts"),
+            5,
+        )
+        .expect("pump frame");
+        u.transact_assembly_part(
+            &mut pump,
+            PartSpec::pump_cell(),
+            buyer,
+            "hardware",
+            Some("hardware_parts"),
+            6,
+        )
+        .expect("pump cell");
+        let pump_sum = u
+            .transact_assembly_part(
+                &mut pump,
+                PartSpec::pump_impeller(),
+                buyer,
+                "hardware",
+                Some("hardware_parts"),
+                7,
+            )
+            .expect("pump impeller");
         assert!(pump_sum.operational && pump_sum.flow_lpm > 40.0 && pump_sum.power_kw > 0.0);
         assert_eq!(u.npc_finances.cash_of(10), 200 - 54 - 102);
         assert_eq!(u.town_stock.shop_treasury["hardware"], 100 + 54 + 102);
@@ -1769,7 +1987,17 @@ mod tests {
         let mut pump2 = make_stack("pump", AssembledState::pump_chassis());
         let snap_cash = u.npc_finances.cash_of(10);
         let snap_till = u.town_stock.shop_treasury["hardware"];
-        assert!(u.transact_assembly_part(&mut pump2, PartSpec::pump_frame(), buyer, "hardware", Some("hardware_parts"), 8).is_err());
+        assert!(
+            u.transact_assembly_part(
+                &mut pump2,
+                PartSpec::pump_frame(),
+                buyer,
+                "hardware",
+                Some("hardware_parts"),
+                8
+            )
+            .is_err()
+        );
         assert_eq!(u.npc_finances.cash_of(10), snap_cash);
         assert_eq!(u.town_stock.shop_treasury["hardware"], snap_till);
         assert!(pump2.assembled.as_ref().expect("pump2").parts.is_empty());
@@ -1799,10 +2027,26 @@ mod tests {
         };
         assert_eq!(total(&u), 280);
 
-        assert!(u.transfer_funds(AccountKind::Citizen(10), AccountKind::Treasury("market"), 25));
-        assert!(u.transfer_funds(AccountKind::Treasury("market"), AccountKind::Org(org_id), 30));
-        assert!(u.transfer_funds(AccountKind::Org(org_id), AccountKind::BankBranch("Central"), 15));
-        assert!(u.transfer_funds(AccountKind::BankBranch("Central"), AccountKind::Citizen(10), 10));
+        assert!(u.transfer_funds(
+            AccountKind::Citizen(10),
+            AccountKind::Treasury("market"),
+            25
+        ));
+        assert!(u.transfer_funds(
+            AccountKind::Treasury("market"),
+            AccountKind::Org(org_id),
+            30
+        ));
+        assert!(u.transfer_funds(
+            AccountKind::Org(org_id),
+            AccountKind::BankBranch("Central"),
+            15
+        ));
+        assert!(u.transfer_funds(
+            AccountKind::BankBranch("Central"),
+            AccountKind::Citizen(10),
+            10
+        ));
         assert_eq!(total(&u), 280);
         assert_eq!(u.balance_of(AccountKind::Citizen(10)), 85);
         assert_eq!(u.balance_of(AccountKind::Treasury("market")), 75);
@@ -1810,7 +2054,11 @@ mod tests {
         assert_eq!(u.balance_of(AccountKind::BankBranch("Central")), 45);
 
         // Overdraft rejection must preserve every balance exactly.
-        assert!(!u.transfer_funds(AccountKind::BankBranch("Central"), AccountKind::Citizen(10), 999));
+        assert!(!u.transfer_funds(
+            AccountKind::BankBranch("Central"),
+            AccountKind::Citizen(10),
+            999
+        ));
         assert_eq!(total(&u), 280);
     }
 
@@ -1857,7 +2105,9 @@ mod tests {
     fn autonomous_place_build_piece_expands_property_value() {
         let mut u = UniverseSim::default();
         u.ensure_account(30, 30, "Cara", 100);
-        u.town_stock.shop_treasury.insert("town_civic".to_string(), 50);
+        u.town_stock
+            .shop_treasury
+            .insert("town_civic".to_string(), 50);
         u.town_stock.add_stock("market_wood", 4);
         let slot = Slot::cell(2, 3, 0);
         let centre = slot.centre();
@@ -1877,7 +2127,10 @@ mod tests {
         );
         let before_val = u.properties.deeds[&deed_id].market_value;
 
-        let actor = Representative { citizen: 30, account: 30 };
+        let actor = Representative {
+            citizen: 30,
+            account: 30,
+        };
         let delta = u
             .autonomous_place_build_piece(
                 "town",
@@ -1905,7 +2158,9 @@ mod tests {
         let base = u.effective_standing(40, 41);
         assert_eq!(base, 0.0);
 
-        u.relations.friends_of_mut(40).insert(41, ("Eli".to_string(), 3));
+        u.relations
+            .friends_of_mut(40)
+            .insert(41, ("Eli".to_string(), 3));
         u.flourishing.standing_deeds.insert((40, 41), 4);
         let resident_key = crate::wanted::WantedWorld::resident_key(41);
         u.reputation.adjust("town", &resident_key, 20.0, 0.0, 20.0);
@@ -1992,9 +2247,16 @@ mod tests {
         u.crime_cases.set_tracked_bounty(1, Some(88));
         u.crime_cases.set_escorting(1, Some((89, "Suspect".into())));
         u.set_citizen_jailed(1, Some(9999));
-        u.phone_of_mut(1).push_message(10, "Old Host", "old private text");
+        u.phone_of_mut(1)
+            .push_message(10, "Old Host", "old private text");
         u.journals.insert(1, CitizenJournal::default());
-        u.citizen_bodies.insert(10, CitizenBodyState { alive: true, ..Default::default() });
+        u.citizen_bodies.insert(
+            10,
+            CitizenBodyState {
+                alive: true,
+                ..Default::default()
+            },
+        );
 
         u.retire_personal_state_for_retry(10, 1, 20);
 

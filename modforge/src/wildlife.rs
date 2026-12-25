@@ -113,18 +113,61 @@ pub struct CreatureState {
 impl CreatureState {
     pub fn spawn(id: u64, kind: CreatureKind, home: [f32; 3]) -> Self {
         let (temperament, locomotion, niche, health, affection) = match kind {
-            CreatureKind::Songbird => (Temperament::WildSkittish, Locomotion::Avian, EcoNiche::Grazer, 12.0, 0.15),
-            CreatureKind::RiverGull => (Temperament::WildSkittish, Locomotion::Avian, EcoNiche::Scavenger, 18.0, 0.10),
-            CreatureKind::TownCat => (Temperament::Domesticated, Locomotion::Ground, EcoNiche::Scavenger, 35.0, 0.70),
-            CreatureKind::TownDog => (Temperament::Domesticated, Locomotion::Ground, EcoNiche::Scavenger, 45.0, 0.85),
-            CreatureKind::DairyCow | CreatureKind::LayingHen =>
-                (Temperament::Domesticated, Locomotion::Ground, EcoNiche::Grazer, 45.0, 0.0),
-            CreatureKind::Wolf => (Temperament::HostilePredator, Locomotion::Ground, EcoNiche::PackPredator, 50.0, 0.0),
-            CreatureKind::StormHunter => (Temperament::HostilePredator, Locomotion::Ground, EcoNiche::PackPredator, 400.0, 0.0),
+            CreatureKind::Songbird => (
+                Temperament::WildSkittish,
+                Locomotion::Avian,
+                EcoNiche::Grazer,
+                12.0,
+                0.15,
+            ),
+            CreatureKind::RiverGull => (
+                Temperament::WildSkittish,
+                Locomotion::Avian,
+                EcoNiche::Scavenger,
+                18.0,
+                0.10,
+            ),
+            CreatureKind::TownCat => (
+                Temperament::Domesticated,
+                Locomotion::Ground,
+                EcoNiche::Scavenger,
+                35.0,
+                0.70,
+            ),
+            CreatureKind::TownDog => (
+                Temperament::Domesticated,
+                Locomotion::Ground,
+                EcoNiche::Scavenger,
+                45.0,
+                0.85,
+            ),
+            CreatureKind::DairyCow | CreatureKind::LayingHen => (
+                Temperament::Domesticated,
+                Locomotion::Ground,
+                EcoNiche::Grazer,
+                45.0,
+                0.0,
+            ),
+            CreatureKind::Wolf => (
+                Temperament::HostilePredator,
+                Locomotion::Ground,
+                EcoNiche::PackPredator,
+                50.0,
+                0.0,
+            ),
+            CreatureKind::StormHunter => (
+                Temperament::HostilePredator,
+                Locomotion::Ground,
+                EcoNiche::PackPredator,
+                400.0,
+                0.0,
+            ),
         };
         let initial_intent = match locomotion {
             Locomotion::Avian => CreatureIntent::Soar,
-            Locomotion::Ground if temperament == Temperament::Domesticated => CreatureIntent::SunNap,
+            Locomotion::Ground if temperament == Temperament::Domesticated => {
+                CreatureIntent::SunNap
+            }
             Locomotion::Ground => CreatureIntent::Forage,
         };
         Self {
@@ -205,7 +248,9 @@ fn clamp_in_pasture(x: f32, z: f32, pasture: [f32; 4], pad: f32) -> (f32, f32) {
 }
 
 pub fn accepts_attention(c: &CreatureState) -> bool {
-    matches!(c.kind, CreatureKind::TownDog | CreatureKind::TownCat) && c.fear <= 0.6 && c.health > 0.0
+    matches!(c.kind, CreatureKind::TownDog | CreatureKind::TownCat)
+        && c.fear <= 0.6
+        && c.health > 0.0
 }
 
 /// Pet or gently interact with a domesticated animal; returns true if accepted.
@@ -225,12 +270,19 @@ pub fn step_creature(c: &mut CreatureState, sense: &WildlifeSense, dt: f32, seed
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Need { Food, Water }
+pub enum Need {
+    Food,
+    Water,
+}
 
 /// Debit at arrival only. Return the fraction of a serving actually obtained.
 pub fn step_with_supplies(
-    c: &mut CreatureState, sense: &WildlifeSense, dt: f32, seed: u64,
-    water: Option<[f32; 3]>, take: impl FnOnce(Need) -> f32,
+    c: &mut CreatureState,
+    sense: &WildlifeSense,
+    dt: f32,
+    seed: u64,
+    water: Option<[f32; 3]>,
+    take: impl FnOnce(Need) -> f32,
 ) {
     let dt = dt.clamp(0.0, 0.25);
     if dt <= 0.0 || c.health <= 0.0 {
@@ -240,11 +292,23 @@ pub fn step_with_supplies(
     // Real survival metabolism
     c.hunger = (c.hunger - dt * 0.0045).clamp(0.0, 1.0);
     c.hydration = (c.hydration - dt * 0.005).max(0.0);
-    let meal = sense.nearest_food.filter(|_| c.hunger < 0.48).map(|p| (Need::Food, p));
-    let drink = water.filter(|_| c.hydration < 0.48).map(|p| (Need::Water, p));
-    let supply = if c.hydration < c.hunger { drink.or(meal) } else { meal.or(drink) };
+    let meal = sense
+        .nearest_food
+        .filter(|_| c.hunger < 0.48)
+        .map(|p| (Need::Food, p));
+    let drink = water
+        .filter(|_| c.hydration < 0.48)
+        .map(|p| (Need::Water, p));
+    let supply = if c.hydration < c.hunger {
+        drink.or(meal)
+    } else {
+        meal.or(drink)
+    };
     let resting = dist3(c.pos, c.target) <= 0.85
-        && matches!(c.intent, CreatureIntent::PerchRest | CreatureIntent::SunNap | CreatureIntent::SeekShelter);
+        && matches!(
+            c.intent,
+            CreatureIntent::PerchRest | CreatureIntent::SunNap | CreatureIntent::SeekShelter
+        );
     if resting {
         c.rest = (c.rest + dt * 0.025).clamp(0.0, 1.0);
     } else {
@@ -274,14 +338,23 @@ pub fn step_with_supplies(
             let dx = c.pos[0] - tpos[0];
             let dz = c.pos[2] - tpos[2];
             let len = (dx * dx + dz * dz).sqrt().max(0.01);
-            let escape_y = if c.locomotion == Locomotion::Avian { 18.0 } else { c.home[1] };
-            c.target = [c.pos[0] + (dx / len) * 26.0, escape_y, c.pos[2] + (dz / len) * 26.0];
+            let escape_y = if c.locomotion == Locomotion::Avian {
+                18.0
+            } else {
+                c.home[1]
+            };
+            c.target = [
+                c.pos[0] + (dx / len) * 26.0,
+                escape_y,
+                c.pos[2] + (dz / len) * 26.0,
+            ];
             c.decision_timer = 2.6;
         }
     }
 
     // 2. Organic drive-based intent selection when decision timer expires.
-    if !danger && c.temperament != Temperament::HostilePredator
+    if !danger
+        && c.temperament != Temperament::HostilePredator
         && (c.intent != CreatureIntent::FleeThreat || c.decision_timer <= 0.0)
         && let Some((_, target)) = supply
     {
@@ -299,14 +372,23 @@ pub fn step_with_supplies(
                     c.intent = CreatureIntent::Forage;
                     let base = sense.nearest_food.unwrap_or(c.home);
                     let ang = hash_unit(seed, c.id.wrapping_mul(31)) * std::f32::consts::TAU;
-                    c.target = [base[0] + ang.cos() * 4.0, base[1].max(0.25), base[2] + ang.sin() * 4.0];
+                    c.target = [
+                        base[0] + ang.cos() * 4.0,
+                        base[1].max(0.25),
+                        base[2] + ang.sin() * 4.0,
+                    ];
                 } else {
                     c.intent = CreatureIntent::Soar;
                     let center = sense.flock_center.unwrap_or(c.home);
-                    let ang = hash_unit(seed.wrapping_add(c.id), (c.hunger * 1000.0) as u64) * std::f32::consts::TAU;
+                    let ang = hash_unit(seed.wrapping_add(c.id), (c.hunger * 1000.0) as u64)
+                        * std::f32::consts::TAU;
                     let rad = 14.0 + hash_unit(seed, c.id.wrapping_add(99)) * 22.0;
                     let alt = 11.0 + hash_unit(seed, c.id.wrapping_add(53)) * 13.0;
-                    c.target = [center[0] + ang.cos() * rad, alt, center[2] + ang.sin() * rad];
+                    c.target = [
+                        center[0] + ang.cos() * rad,
+                        alt,
+                        center[2] + ang.sin() * rad,
+                    ];
                 }
             }
             Temperament::Domesticated => {
@@ -324,10 +406,20 @@ pub fn step_with_supplies(
                     let lo_z = (min_z + pad).min(mid_z);
                     let hi_z = (max_z - pad).max(mid_z);
                     let graze_seed = seed ^ c.id;
-                    let ux = hash_unit(graze_seed, 101u64.wrapping_add((c.pos[0] * 10.0) as i32 as u64));
-                    let uz = hash_unit(graze_seed, 211u64.wrapping_add((c.pos[2] * 10.0) as i32 as u64));
+                    let ux = hash_unit(
+                        graze_seed,
+                        101u64.wrapping_add((c.pos[0] * 10.0) as i32 as u64),
+                    );
+                    let uz = hash_unit(
+                        graze_seed,
+                        211u64.wrapping_add((c.pos[2] * 10.0) as i32 as u64),
+                    );
                     c.intent = CreatureIntent::Forage;
-                    c.target = [lo_x + ux * (hi_x - lo_x), c.home[1], lo_z + uz * (hi_z - lo_z)];
+                    c.target = [
+                        lo_x + ux * (hi_x - lo_x),
+                        c.home[1],
+                        lo_z + uz * (hi_z - lo_z),
+                    ];
                 } else if let Some((fpos, fdist)) = sense.nearest_friendly
                     && fdist < 16.0
                     && c.affection >= 0.5
@@ -351,7 +443,11 @@ pub fn step_with_supplies(
                 } else {
                     c.intent = CreatureIntent::Forage;
                     let ang = hash_unit(seed, c.id.wrapping_add(23)) * std::f32::consts::TAU;
-                    c.target = [c.home[0] + ang.cos() * 18.0, c.home[1], c.home[2] + ang.sin() * 18.0];
+                    c.target = [
+                        c.home[0] + ang.cos() * 18.0,
+                        c.home[1],
+                        c.home[2] + ang.sin() * 18.0,
+                    ];
                 }
             }
         }
@@ -366,7 +462,11 @@ pub fn step_with_supplies(
     }
 
     // 3. Steering & arrival consumption/resting.
-    let to_target = [c.target[0] - c.pos[0], c.target[1] - c.pos[1], c.target[2] - c.pos[2]];
+    let to_target = [
+        c.target[0] - c.pos[0],
+        c.target[1] - c.pos[1],
+        c.target[2] - c.pos[2],
+    ];
     let d = dist3(c.pos, c.target);
     let max_speed = match (c.locomotion, c.intent) {
         (Locomotion::Avian, CreatureIntent::FleeThreat) => 11.5,
@@ -385,10 +485,14 @@ pub fn step_with_supplies(
     let has_separation = sep_sq > 1e-4;
 
     if d <= 0.85 {
-        if c.intent == CreatureIntent::Forage && let Some((need, site)) = supply
+        if c.intent == CreatureIntent::Forage
+            && let Some((need, site)) = supply
             && c.target == site
         {
-            let level = match need { Need::Food => &mut c.hunger, Need::Water => &mut c.hydration };
+            let level = match need {
+                Need::Food => &mut c.hunger,
+                Need::Water => &mut c.hydration,
+            };
             *level = (*level + 0.45 * take(need).clamp(0.0, 1.0)).min(1.0);
         }
         if !has_separation {
@@ -532,7 +636,11 @@ mod tests {
             let dx = cow_b.pos[0] - cow_a.pos[0];
             let dz = cow_b.pos[2] - cow_a.pos[2];
             let dist = (dx * dx + dz * dz).sqrt().max(0.01);
-            let push = if dist < sep_r { (sep_r - dist) / sep_r * 1.8 } else { 0.0 };
+            let push = if dist < sep_r {
+                (sep_r - dist) / sep_r * 1.8
+            } else {
+                0.0
+            };
             let nx = dx / dist;
             let nz = dz / dist;
             let sense_a = WildlifeSense {

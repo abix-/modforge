@@ -51,7 +51,10 @@ pub fn install() {
     // written too.
     match unityforge::hook::patch_postfix("SaveController", "SaveGame", on_save_done) {
         Ok(h) => unityforge::hook::HOOK_REGISTRY.register(h),
-        Err(e) => unityforge::mono::log(unityforge::mono::LogLevel::Error, &format!("obenseuer-mod: kept_loaded: SaveGame patch failed: {e}")),
+        Err(e) => unityforge::mono::log(
+            unityforge::mono::LogLevel::Error,
+            &format!("obenseuer-mod: kept_loaded: SaveGame patch failed: {e}"),
+        ),
     }
     // The door patch, once at mod start (Harmony patches cost what they
     // cost; patch once at start, as first_copy_wins does). It was put on
@@ -60,13 +63,23 @@ pub fn install() {
     // areas off.
     match patch_prefix_ctx("Changelevel", "ChangeLevel", HookCtx::Instance, on_door) {
         Ok(h) => *DOOR_HOOK.lock().unwrap() = Some(h),
-        Err(e) => unityforge::mono::log(unityforge::mono::LogLevel::Error, &format!("obenseuer-mod: kept_loaded: door patch failed: {e}")),
+        Err(e) => unityforge::mono::log(
+            unityforge::mono::LogLevel::Error,
+            &format!("obenseuer-mod: kept_loaded: door patch failed: {e}"),
+        ),
     }
     // Followers (docs/kept-areas.md, rule 1, which copy): the player's area
     // for them is the area the player is in.
-    match patch_prefix_instance_args("NPC.NPCSceneUtilities", "OnFollowingTarget", on_following_target) {
+    match patch_prefix_instance_args(
+        "NPC.NPCSceneUtilities",
+        "OnFollowingTarget",
+        on_following_target,
+    ) {
         Ok(h) => unityforge::hook::HOOK_REGISTRY.register(h),
-        Err(e) => unityforge::mono::log(unityforge::mono::LogLevel::Error, &format!("obenseuer-mod: kept_loaded: follower patch failed: {e}")),
+        Err(e) => unityforge::mono::log(
+            unityforge::mono::LogLevel::Error,
+            &format!("obenseuer-mod: kept_loaded: follower patch failed: {e}"),
+        ),
     }
     OP_REGISTRY.register(OpDef::new(
         "load_alongside",
@@ -129,11 +142,15 @@ pub(crate) fn tick() {
     // Polling SaveController.Loading missed loads (research_always_on.rs).
     // Between a normal load destroying the old area and starting the new
     // one there is no live GameController: nothing may start loading then.
-    let Some(controller) = live_one_copy("GameController").and_then(|g| g.invoke("GetInstanceID", &json!([])).ok()?.as_i64()) else {
+    let Some(controller) = live_one_copy("GameController")
+        .and_then(|g| g.invoke("GetInstanceID", &json!([])).ok()?.as_i64())
+    else {
         return;
     };
     if LAST_CONTROLLER.swap(controller, Ordering::Relaxed) != controller {
-        let area = invoke_static("UnityEngine.Application", "get_loadedLevelName", &json!([])).ok().and_then(|v| v.as_str().map(String::from));
+        let area = invoke_static("UnityEngine.Application", "get_loadedLevelName", &json!([]))
+            .ok()
+            .and_then(|v| v.as_str().map(String::from));
         reset();
         *CURRENT.lock().unwrap() = area.clone();
         // The game loaded this area's saved data itself, and its scene holds
@@ -143,7 +160,10 @@ pub(crate) fn tick() {
         plan_neighbours();
         unityforge::mono::log(
             unityforge::mono::LogLevel::Info,
-            &format!("obenseuer-mod: kept_loaded: arrived in {area:?}; to load alongside: {:?}", QUEUE.lock().unwrap()),
+            &format!(
+                "obenseuer-mod: kept_loaded: arrived in {area:?}; to load alongside: {:?}",
+                QUEUE.lock().unwrap()
+            ),
         );
     }
     if CURRENT.lock().unwrap().is_none() || !LOADING.lock().unwrap().is_empty() {
@@ -161,7 +181,10 @@ pub(crate) fn tick() {
     };
     if let Some(area) = next {
         if let Err(e) = load_alongside(Some(area.clone())) {
-            unityforge::mono::log(unityforge::mono::LogLevel::Warn, &format!("obenseuer-mod: load {area} alongside: {e}"));
+            unityforge::mono::log(
+                unityforge::mono::LogLevel::Warn,
+                &format!("obenseuer-mod: load {area} alongside: {e}"),
+            );
         }
     }
 }
@@ -170,10 +193,17 @@ pub(crate) fn tick() {
 /// current area is switched on, so its doors are the active ones.
 fn plan_neighbours() {
     let current = CURRENT.lock().unwrap().clone();
-    let me = obj(invoke_static("UnityEngine.Camera", "get_main", &json!([])).unwrap_or_default()).and_then(|c| position(&c));
+    let me = obj(invoke_static("UnityEngine.Camera", "get_main", &json!([])).unwrap_or_default())
+        .and_then(|c| position(&c));
     let mut doors: Vec<(f64, String)> = Vec::new();
     for d in crate::deposit::instances("Changelevel").unwrap_or_default() {
-        let Some(to) = d.read_field("OtherLevel").ok().and_then(|v| v.as_str().map(String::from)) else { continue };
+        let Some(to) = d
+            .read_field("OtherLevel")
+            .ok()
+            .and_then(|v| v.as_str().map(String::from))
+        else {
+            continue;
+        };
         if to.is_empty() || Some(&to) == current.as_ref() {
             continue;
         }
@@ -232,13 +262,24 @@ fn game_memory() -> String {
     #[link(name = "kernel32")]
     unsafe extern "system" {
         fn GetCurrentProcess() -> isize;
-        fn K32GetProcessMemoryInfo(process: isize, counters: *mut ProcessMemoryCounters, cb: u32) -> i32;
+        fn K32GetProcessMemoryInfo(
+            process: isize,
+            counters: *mut ProcessMemoryCounters,
+            cb: u32,
+        ) -> i32;
     }
-    let mut c = ProcessMemoryCounters { cb: std::mem::size_of::<ProcessMemoryCounters>() as u32, ..Default::default() };
+    let mut c = ProcessMemoryCounters {
+        cb: std::mem::size_of::<ProcessMemoryCounters>() as u32,
+        ..Default::default()
+    };
     // SAFETY: c is a ProcessMemoryCounters of the size passed; the pseudo
     // handle needs no closing.
     let ok = unsafe { K32GetProcessMemoryInfo(GetCurrentProcess(), &mut c, c.cb) };
-    if ok == 0 { "?".into() } else { format!("{:.2} GB", c.working_set_size as f64 / 1073741824.0) }
+    if ok == 0 {
+        "?".into()
+    } else {
+        format!("{:.2} GB", c.working_set_size as f64 / 1073741824.0)
+    }
 }
 
 /// The game's background loading priority before the mod lowered it.
@@ -285,7 +326,11 @@ fn load_alongside(area: Option<String>) -> Result<Json, String> {
             .as_str()
             .map(String::from)
             .ok_or("no current area name")?;
-        AREAS.lock().unwrap().entry(current.clone()).or_insert_with(|| before.clone());
+        AREAS
+            .lock()
+            .unwrap()
+            .entry(current.clone())
+            .or_insert_with(|| before.clone());
         CURRENT.lock().unwrap().get_or_insert(current);
         set_loading_priority(Some("Low"));
         // Nothing in the area starts until the player walks in: the shim
@@ -293,8 +338,12 @@ fn load_alongside(area: Option<String>) -> Result<Json, String> {
         // (an area's start sequence ran and left the screen black, docs
         // "Black screen from an area loaded alongside").
         invoke_static("Unityforge.Shim.SceneTools", "LoadQuietly", &json!([area]))?;
-        let load = obj(invoke_static("UnityEngine.SceneManagement.SceneManager", "LoadSceneAsync", &json!([area, "Additive"]))?)
-            .ok_or_else(|| format!("LoadSceneAsync({area}) gave nothing"))?;
+        let load = obj(invoke_static(
+            "UnityEngine.SceneManagement.SceneManager",
+            "LoadSceneAsync",
+            &json!([area, "Additive"]),
+        )?)
+        .ok_or_else(|| format!("LoadSceneAsync({area}) gave nothing"))?;
         LOADING.lock().unwrap().push(area.clone());
         let handle = load.handle().0;
         std::mem::forget(load); // finish_load_when_done takes it over
@@ -377,7 +426,12 @@ fn one_copy(class: &str) -> Result<MonoObject, String> {
 /// The one copy, unless it is null or destroyed (the shim names a destroyed
 /// Unity object "<null>").
 fn live_one_copy(class: &str) -> Option<MonoObject> {
-    let ty = obj(invoke_static("System.Type", "GetType", &json!([format!("{class}, Assembly-CSharp")])).ok()?)?;
+    let ty = obj(invoke_static(
+        "System.Type",
+        "GetType",
+        &json!([format!("{class}, Assembly-CSharp")]),
+    )
+    .ok()?)?;
     let field = obj(ty.invoke("GetField", &json!(["instance"])).ok()?)?;
     let v = field.invoke("GetValue", &json!([null])).ok()?;
     if v.get("name").and_then(Json::as_str) == Some("<null>") {
@@ -387,7 +441,8 @@ fn live_one_copy(class: &str) -> Option<MonoObject> {
 }
 
 fn arrival_points() -> Result<Vec<MonoObject>, String> {
-    let list = obj(one_copy("PlayerLevelEntrypoints")?.read_field("Entrypoints")?).ok_or("no Entrypoints list")?;
+    let list = obj(one_copy("PlayerLevelEntrypoints")?.read_field("Entrypoints")?)
+        .ok_or("no Entrypoints list")?;
     let n = list.invoke("get_Count", &json!([]))?.as_i64().unwrap_or(0);
     let mut out = Vec::new();
     for i in 0..n {
@@ -399,12 +454,20 @@ fn arrival_points() -> Result<Vec<MonoObject>, String> {
 /// The area an arrival point's location is in; None when it is destroyed.
 fn location_area(entry: &MonoObject) -> Option<String> {
     let location = obj(entry.read_field("Location").ok()?)?;
-    let area = invoke_static("Unityforge.Shim.SceneTools", "SceneOf", &json!([{"handle": location.handle().0}])).ok()?;
+    let area = invoke_static(
+        "Unityforge.Shim.SceneTools",
+        "SceneOf",
+        &json!([{"handle": location.handle().0}]),
+    )
+    .ok()?;
     area.as_str().filter(|a| !a.is_empty()).map(String::from)
 }
 
 fn location_id(entry: &MonoObject) -> Option<i64> {
-    obj(entry.read_field("Location").ok()?)?.invoke("GetInstanceID", &json!([])).ok()?.as_i64()
+    obj(entry.read_field("Location").ok()?)?
+        .invoke("GetInstanceID", &json!([]))
+        .ok()?
+        .as_i64()
 }
 
 /// Prefix on `NPCSceneUtilities.OnFollowingTarget(npc, followTarget)`
@@ -414,12 +477,19 @@ fn location_id(entry: &MonoObject) -> Option<i64> {
 /// active one (the live player away from that area), the method's own
 /// steps run with the area the player is in and the original is skipped;
 /// otherwise the original runs.
-extern "C" fn on_following_target(_instance: *const c_void, args: *const std::os::raw::c_char) -> i32 {
+extern "C" fn on_following_target(
+    _instance: *const c_void,
+    args: *const std::os::raw::c_char,
+) -> i32 {
     if args.is_null() || !crate::settings::get().get().kept_loaded.auto {
         return 0;
     }
-    let text = unsafe { std::ffi::CStr::from_ptr(args) }.to_string_lossy().into_owned();
-    let Ok(Json::Array(a)) = serde_json::from_str::<Json>(&text) else { return 0 };
+    let text = unsafe { std::ffi::CStr::from_ptr(args) }
+        .to_string_lossy()
+        .into_owned();
+    let Ok(Json::Array(a)) = serde_json::from_str::<Json>(&text) else {
+        return 0;
+    };
     // The callback owns the argument handles.
     let npc = a.first().and_then(json_handle).map(owned_object);
     let target = a.get(1).and_then(json_handle).map(owned_object);
@@ -430,18 +500,33 @@ extern "C" fn on_following_target(_instance: *const c_void, args: *const std::os
 }
 
 fn follow_in_players_area(npc: &MonoObject, target: &MonoObject) -> Result<i32, String> {
-    let scene = invoke_static("Unityforge.Shim.SceneTools", "SceneOf", &json!([{"handle": target.handle().0}]))?;
+    let scene = invoke_static(
+        "Unityforge.Shim.SceneTools",
+        "SceneOf",
+        &json!([{"handle": target.handle().0}]),
+    )?;
     let active = invoke_static("UnityEngine.Application", "get_loadedLevelName", &json!([]))?;
-    if scene == active || target.invoke("get_activeInHierarchy", &json!([]))?.as_bool() != Some(true) {
+    if scene == active
+        || target
+            .invoke("get_activeInHierarchy", &json!([]))?
+            .as_bool()
+            != Some(true)
+    {
         return Ok(0);
     }
     let active = active.as_str().unwrap_or("").to_string();
     let state = obj(npc.read_field("state")?).ok_or("NPC has no state")?;
     let on_path = !state.read_field("activePath")?.is_null();
     let heading_here = state.read_field("targetScene")?.as_str() == Some(active.as_str());
-    if state.read_field("currentScene")?.as_str() != Some(active.as_str()) && !(on_path && heading_here) {
+    if state.read_field("currentScene")?.as_str() != Some(active.as_str())
+        && !(on_path && heading_here)
+    {
         let entry = state.read_field("targetEntrypoint")?;
-        invoke_static("NPC.NPCSceneUtilities", "CalculateNPCTransition", &json!([{"handle": npc.handle().0}, active, entry]))?;
+        invoke_static(
+            "NPC.NPCSceneUtilities",
+            "CalculateNPCTransition",
+            &json!([{"handle": npc.handle().0}, active, entry]),
+        )?;
     }
     Ok(1)
 }
@@ -459,7 +544,10 @@ extern "C" fn on_door(ctx: *const c_void) -> i32 {
         Err(e) => {
             // The game's own door runs: a normal load that unloads every
             // kept area. Say why.
-            unityforge::mono::log(unityforge::mono::LogLevel::Warn, &format!("obenseuer-mod: kept_loaded: door failed, normal load instead: {e}"));
+            unityforge::mono::log(
+                unityforge::mono::LogLevel::Warn,
+                &format!("obenseuer-mod: kept_loaded: door failed, normal load instead: {e}"),
+            );
             0
         }
     }
@@ -468,13 +556,26 @@ extern "C" fn on_door(ctx: *const c_void) -> i32 {
 /// True when the door's destination is a loaded area and the player was
 /// moved to its arrival point.
 fn door_into_loaded_area(door: &MonoObject) -> Result<bool, String> {
-    let to = door.read_field("OtherLevel")?.as_str().unwrap_or("").to_string();
-    let arrival = door.read_field("OtherEntrypoint")?.as_str().unwrap_or("").to_string();
+    let to = door
+        .read_field("OtherLevel")?
+        .as_str()
+        .unwrap_or("")
+        .to_string();
+    let arrival = door
+        .read_field("OtherEntrypoint")?
+        .as_str()
+        .unwrap_or("")
+        .to_string();
     if to.is_empty() {
         return Ok(false);
     }
-    let door_object = obj(door.invoke("get_gameObject", &json!([]))?).ok_or("door has no game object")?;
-    let door_name = door.invoke("get_name", &json!([]))?.as_str().unwrap_or("?").to_string();
+    let door_object =
+        obj(door.invoke("get_gameObject", &json!([]))?).ok_or("door has no game object")?;
+    let door_name = door
+        .invoke("get_name", &json!([]))?
+        .as_str()
+        .unwrap_or("?")
+        .to_string();
     if AREAS.lock().unwrap().contains_key(&to) {
         return move_into(&to, &arrival, &door_object, &door_name);
     }
@@ -486,12 +587,22 @@ fn door_into_loaded_area(door: &MonoObject) -> Result<bool, String> {
     screen.invoke("Fade", &json!([true, true, 0.0, true, ""]))?;
     let handle = door_object.handle().0;
     std::mem::forget(door_object); // the pending move takes it over
-    *PENDING_DOOR.lock().unwrap() = Some(PendingDoor { to: to.clone(), arrival, door_object: handle, door_name });
+    *PENDING_DOOR.lock().unwrap() = Some(PendingDoor {
+        to: to.clone(),
+        arrival,
+        door_object: handle,
+        door_name,
+    });
     if !LOADING.lock().unwrap().contains(&to) {
         load_alongside(Some(to.clone()))?;
     }
     set_loading_priority(Some("High"));
-    unityforge::mono::log(unityforge::mono::LogLevel::Info, &format!("obenseuer-mod: kept_loaded: door into {to}, not loaded yet: loading it behind the loading screen"));
+    unityforge::mono::log(
+        unityforge::mono::LogLevel::Info,
+        &format!(
+            "obenseuer-mod: kept_loaded: door into {to}, not loaded yet: loading it behind the loading screen"
+        ),
+    );
     Ok(true)
 }
 
@@ -510,16 +621,26 @@ static PENDING_DOOR: Mutex<Option<PendingDoor>> = Mutex::new(None);
 fn finish_pending_door(area: &str) {
     let pending = {
         let mut p = PENDING_DOOR.lock().unwrap();
-        if p.as_ref().is_some_and(|d| d.to == area) { p.take() } else { None }
+        if p.as_ref().is_some_and(|d| d.to == area) {
+            p.take()
+        } else {
+            None
+        }
     };
     let Some(d) = pending else { return };
     let door_object = owned_object(d.door_object);
     let moved = move_into(&d.to, &d.arrival, &door_object, &d.door_name);
     if !matches!(moved, Ok(true)) {
-        unityforge::mono::log(unityforge::mono::LogLevel::Warn, &format!("obenseuer-mod: kept_loaded: move into {area} failed: {moved:?}"));
+        unityforge::mono::log(
+            unityforge::mono::LogLevel::Warn,
+            &format!("obenseuer-mod: kept_loaded: move into {area} failed: {moved:?}"),
+        );
         // The door disabled the controls (DoorChangelevel.cs:206): give them back.
         if let Ok(game) = one_copy("GameController") {
-            let _ = game.invoke("ControlsEnabled", &json!([{"handle": door_object.handle().0}, false]));
+            let _ = game.invoke(
+                "ControlsEnabled",
+                &json!([{"handle": door_object.handle().0}, false]),
+            );
         }
     }
     if let Ok(screen) = one_copy("LoadingScreen") {
@@ -530,7 +651,12 @@ fn finish_pending_door(area: &str) {
 /// Moves the player into a loaded area at its arrival point `arrival`:
 /// that area becomes the active scene and switches on, the player is
 /// teleported, the area left switches off.
-fn move_into(to: &str, arrival: &str, door_object: &MonoObject, door_name: &str) -> Result<bool, String> {
+fn move_into(
+    to: &str,
+    arrival: &str,
+    door_object: &MonoObject,
+    door_name: &str,
+) -> Result<bool, String> {
     let to = to.to_string();
     if !AREAS.lock().unwrap().contains_key(&to) {
         return Ok(false);
@@ -540,7 +666,10 @@ fn move_into(to: &str, arrival: &str, door_object: &MonoObject, door_name: &str)
     // (its arrival points; docs/kept-areas.md rule 1, which copy). Found
     // before anything changes: with none, the game's normal load runs.
     let Some(point) = arrival_point(&to, arrival)? else {
-        TRIPS.lock().unwrap().push(format!("no arrival point {arrival} in {to}"));
+        TRIPS
+            .lock()
+            .unwrap()
+            .push(format!("no arrival point {arrival} in {to}"));
         return Ok(false);
     };
     // The door as the game's (docs/kept-areas.md, the door): rule 3's steps
@@ -550,13 +679,24 @@ fn move_into(to: &str, arrival: &str, door_object: &MonoObject, door_name: &str)
     let from = CURRENT.lock().unwrap().clone().filter(|f| *f != to);
     let steps = from.as_ref().map(|f| leave_steps(f));
     point.invoke("TeleportPlayer", &json!([]))?;
-    let fixed = invoke_static("UnityEngine.Time", "get_fixedTime", &json!([]))?.as_f64().unwrap_or(0.0);
+    let fixed = invoke_static("UnityEngine.Time", "get_fixedTime", &json!([]))?
+        .as_f64()
+        .unwrap_or(0.0);
     // A handle of its own for the job below (the caller releases its own);
     // the job takes it over.
-    let held = obj(door_object.invoke("get_gameObject", &json!([]))?).ok_or("door has no game object")?;
+    let held =
+        obj(door_object.invoke("get_gameObject", &json!([]))?).ok_or("door has no game object")?;
     let door = held.handle().0;
     std::mem::forget(held);
-    let moved = Moved { from, to, arrival: arrival.to_string(), door, door_name: door_name.to_string(), start, steps: format!("{steps:?}") };
+    let moved = Moved {
+        from,
+        to,
+        arrival: arrival.to_string(),
+        door,
+        door_name: door_name.to_string(),
+        start,
+        steps: format!("{steps:?}"),
+    };
     after_physics_step(moved, fixed);
     Ok(true)
 }
@@ -577,7 +717,10 @@ struct Moved {
 /// entered switches on.
 fn after_physics_step(moved: Moved, fixed: f64) {
     MAIN_QUEUE.push(move || {
-        let now = invoke_static("UnityEngine.Time", "get_fixedTime", &json!([])).ok().and_then(|v| v.as_f64()).unwrap_or(fixed + 1.0);
+        let now = invoke_static("UnityEngine.Time", "get_fixedTime", &json!([]))
+            .ok()
+            .and_then(|v| v.as_f64())
+            .unwrap_or(fixed + 1.0);
         if now <= fixed {
             after_physics_step(moved, fixed);
             return;
@@ -585,21 +728,39 @@ fn after_physics_step(moved: Moved, fixed: f64) {
         let door_object = owned_object(moved.door);
         if let Some(from) = &moved.from {
             let off = leave_finish(from);
-            unityforge::mono::log(unityforge::mono::LogLevel::Info, &format!("obenseuer-mod: kept_loaded: left {from}: {}, {off:?}", moved.steps));
+            unityforge::mono::log(
+                unityforge::mono::LogLevel::Info,
+                &format!(
+                    "obenseuer-mod: kept_loaded: left {from}: {}, {off:?}",
+                    moved.steps
+                ),
+            );
         }
         if let Err(e) = enter_area(&moved.to) {
-            unityforge::mono::log(unityforge::mono::LogLevel::Warn, &format!("obenseuer-mod: kept_loaded: entering {} failed: {e}", moved.to));
+            unityforge::mono::log(
+                unityforge::mono::LogLevel::Warn,
+                &format!(
+                    "obenseuer-mod: kept_loaded: entering {} failed: {e}",
+                    moved.to
+                ),
+            );
         }
         // DoorChangelevel.OpenDoor disabled the controls for this door
         // before calling ChangeLevel (DoorChangelevel.cs:206); a scene load
         // would have thrown that away, the move does not.
         if let Ok(game) = one_copy("GameController") {
-            let _ = game.invoke("ControlsEnabled", &json!([{"handle": door_object.handle().0}, false]));
+            let _ = game.invoke(
+                "ControlsEnabled",
+                &json!([{"handle": door_object.handle().0}, false]),
+            );
         }
         plan_neighbours();
         let secs = moved.start.elapsed().as_secs_f64();
         crate::deposit::notify("Areas", &format!("No loading screen ({secs:.2}s)"));
-        TRIPS.lock().unwrap().push(format!("{} to {}/{} ({secs:.3}s)", moved.door_name, moved.to, moved.arrival));
+        TRIPS.lock().unwrap().push(format!(
+            "{} to {}/{} ({secs:.3}s)",
+            moved.door_name, moved.to, moved.arrival
+        ));
     });
 }
 
@@ -611,20 +772,30 @@ fn enter_area(area: &str) -> Result<(), String> {
     // Step 2 before the switch-on of step 1, as in a load (Awake sets
     // `instance` before OnEnable): its area-owned managers are the game's,
     // so one that checks `instance` in OnEnable finds itself.
-    invoke_static("Unityforge.Shim.FirstCopyGuard", "EnterArea", &json!([area]))?;
+    invoke_static(
+        "Unityforge.Shim.FirstCopyGuard",
+        "EnterArea",
+        &json!([area]),
+    )?;
     // Its navigation, before it switches on (docs/kept-areas.md, rule 1,
     // which copy): in the game a new area's pathfinder holds its map from
     // the start; loaded a frame later, animals got paths on the previous
     // area's map.
     let nav = load_navigation(area);
     if let Err(e) = &nav {
-        unityforge::mono::log(unityforge::mono::LogLevel::Warn, &format!("obenseuer-mod: kept_loaded: {area}: navigation: {e}"));
+        unityforge::mono::log(
+            unityforge::mono::LogLevel::Warn,
+            &format!("obenseuer-mod: kept_loaded: {area}: navigation: {e}"),
+        );
     }
     // The sound starts from nothing, as the game's rebuilt
     // SoundscapeController does (docs/sound.md), before the area's objects
     // start and pick their sound.
     if let Err(e) = fresh_sound() {
-        unityforge::mono::log(unityforge::mono::LogLevel::Warn, &format!("obenseuer-mod: kept_loaded: {area}: sound: {e}"));
+        unityforge::mono::log(
+            unityforge::mono::LogLevel::Warn,
+            &format!("obenseuer-mod: kept_loaded: {area}: sound: {e}"),
+        );
     }
     // Step 1: the area is the active scene (objects the game creates go
     // into it) and switches on: its objects start.
@@ -632,14 +803,24 @@ fn enter_area(area: &str) -> Result<(), String> {
     switch_area(area, true)?;
     // The sounds its scripts had started, before its load steps (which can
     // stop one, as the game's do: a machine whose fuel ran out while away).
-    if let Err(e) = invoke_static("Unityforge.Shim.SceneTools", "ResumePlaying", &json!([area])) {
-        unityforge::mono::log(unityforge::mono::LogLevel::Warn, &format!("obenseuer-mod: kept_loaded: {area}: sounds: {e}"));
+    if let Err(e) = invoke_static(
+        "Unityforge.Shim.SceneTools",
+        "ResumePlaying",
+        &json!([area]),
+    ) {
+        unityforge::mono::log(
+            unityforge::mono::LogLevel::Warn,
+            &format!("obenseuer-mod: kept_loaded: {area}: sounds: {e}"),
+        );
     }
     // The waypoint graph from its switched-on waypoints (the navigation
     // file went in before switching on).
     if nav.is_ok() {
         if let Err(e) = map_waypoints() {
-            unityforge::mono::log(unityforge::mono::LogLevel::Warn, &format!("obenseuer-mod: kept_loaded: {area}: waypoints: {e}"));
+            unityforge::mono::log(
+                unityforge::mono::LogLevel::Warn,
+                &format!("obenseuer-mod: kept_loaded: {area}: waypoints: {e}"),
+            );
         }
     }
     // Step 10 (the player at the arrival point) is done by the door before
@@ -705,13 +886,19 @@ fn enter_area(area: &str) -> Result<(), String> {
 /// stale (second visit to Open Sewer Tenement). None, logged, when there is
 /// no such point.
 fn arrival_point(area: &str, arrival: &str) -> Result<Option<MonoObject>, String> {
-    let own = obj(invoke_static("Unityforge.Shim.FirstCopyGuard", "AreaCopy", &json!(["PlayerLevelEntrypoints", area]))?)
-        .ok_or_else(|| format!("no PlayerLevelEntrypoints in {area}"))?;
+    let own = obj(invoke_static(
+        "Unityforge.Shim.FirstCopyGuard",
+        "AreaCopy",
+        &json!(["PlayerLevelEntrypoints", area]),
+    )?)
+    .ok_or_else(|| format!("no PlayerLevelEntrypoints in {area}"))?;
     let list = obj(own.read_field("Entrypoints")?).ok_or("no Entrypoints list")?;
     let n = list.invoke("get_Count", &json!([]))?.as_i64().unwrap_or(0);
     let mut named = Vec::new();
     for i in 0..n {
-        let Some(e) = obj(list.invoke("get_Item", &json!([i]))?) else { continue };
+        let Some(e) = obj(list.invoke("get_Item", &json!([i]))?) else {
+            continue;
+        };
         if e.read_field("Name")?.as_str() != Some(arrival) {
             continue;
         }
@@ -723,7 +910,9 @@ fn arrival_point(area: &str, arrival: &str) -> Result<Option<MonoObject>, String
     }
     unityforge::mono::log(
         unityforge::mono::LogLevel::Warn,
-        &format!("obenseuer-mod: kept_loaded: no arrival point {arrival} in {area}, normal load instead; its list: {n} arrival points, named {arrival}: {named:?}"),
+        &format!(
+            "obenseuer-mod: kept_loaded: no arrival point {arrival} in {area}, normal load instead; its list: {n} arrival points, named {arrival}: {named:?}"
+        ),
     );
     Ok(None)
 }
@@ -739,21 +928,29 @@ fn switch_area(area: &str, on: bool) -> Result<(), String> {
     // keeps some top objects off itself ("Test", "_LIGHT_BLOCKERS" in the
     // player's building; research_areas_on.rs), and switching everything
     // on put their strangers in the lobby.
-    let was_on = if on { SWAPPED_OFF.lock().unwrap().remove(area).unwrap_or_default() } else { Vec::new() };
+    let was_on = if on {
+        SWAPPED_OFF.lock().unwrap().remove(area).unwrap_or_default()
+    } else {
+        Vec::new()
+    };
     if on {
         // Its objects start now; their OnDestroy runs again (first_copy_wins).
         invoke_static("Unityforge.Shim.SceneTools", "Entered", &json!([area]))?;
     }
     let mut turned_off = Vec::new();
     for root in roots(area)? {
-        let Some(id) = root.invoke("GetInstanceID", &json!([]))?.as_i64() else { continue };
+        let Some(id) = root.invoke("GetInstanceID", &json!([]))?.as_i64() else {
+            continue;
+        };
         if never_on.contains(&id) || keep.contains(&id) {
             continue;
         }
         if on {
             // An area's screenshot cameras: on in the outdoor area, and
             // drawn over the player's camera (research_cameras.rs).
-            if was_on.contains(&id) && root.invoke("get_name", &json!([]))?.as_str() != Some(SCREENSHOT_ROOT) {
+            if was_on.contains(&id)
+                && root.invoke("get_name", &json!([]))?.as_str() != Some(SCREENSHOT_ROOT)
+            {
                 root.invoke("SetActive", &json!([true]))?;
             }
         } else if root.invoke("get_activeSelf", &json!([]))?.as_bool() == Some(true) {
@@ -762,7 +959,12 @@ fn switch_area(area: &str, on: bool) -> Result<(), String> {
         }
     }
     if !on {
-        SWAPPED_OFF.lock().unwrap().entry(area.to_string()).or_default().extend(turned_off);
+        SWAPPED_OFF
+            .lock()
+            .unwrap()
+            .entry(area.to_string())
+            .or_default()
+            .extend(turned_off);
     }
     Ok(())
 }
@@ -790,32 +992,56 @@ fn saved_data_first_frame(area: &str) -> Result<String, String> {
         // relays fired on load...). The DestructibleList steps and the steps
         // that create objects are not run: those objects are still there.
         let entries = fill_from_captured(area)?;
-        for phase in ["OnLoadingGamePrimary", "OnLoadingGameSecondary", "OnLoadingGameTertiary"] {
+        for phase in [
+            "OnLoadingGamePrimary",
+            "OnLoadingGameSecondary",
+            "OnLoadingGameTertiary",
+        ] {
             run_phase(area, phase, true)?;
         }
         return Ok(format!("{entries} area entries captured when it was left"));
     }
-    let folder = save_static("LastSaveFolderPath")?.as_str().map(String::from).ok_or("no save folder yet")?;
-    let header_type = obj(invoke_static("System.Type", "GetType", &json!(["SaveController+SaveDataHeader, Assembly-CSharp"]))?)
-        .ok_or("SaveDataHeader type not found")?;
+    let folder = save_static("LastSaveFolderPath")?
+        .as_str()
+        .map(String::from)
+        .ok_or("no save folder yet")?;
+    let header_type = obj(invoke_static(
+        "System.Type",
+        "GetType",
+        &json!(["SaveController+SaveDataHeader, Assembly-CSharp"]),
+    )?)
+    .ok_or("SaveDataHeader type not found")?;
     let read = |file: &str| -> Result<Option<MonoObject>, String> {
         let path = format!("{folder}/{file}");
-        let Ok(text) = std::fs::read_to_string(&path) else { return Ok(None) };
+        let Ok(text) = std::fs::read_to_string(&path) else {
+            return Ok(None);
+        };
         // The game's files start with a UTF-8 byte order mark, which its
         // own reader (SaveController.ReadSaveFile, File.ReadAllText) drops
         // and its parser rejects ("invalid token"). Read here, not through
         // ReadSaveFile: its 2 MB result would not fit the bridge's return
         // buffer.
         let text = text.trim_start_matches('\u{feff}');
-        let header = invoke_static("SaveController", "Deserialize", &json!([file, {"handle": header_type.handle().0}, text, null]))?;
+        let header = invoke_static(
+            "SaveController",
+            "Deserialize",
+            &json!([file, {"handle": header_type.handle().0}, text, null]),
+        )?;
         Ok(obj(header).and_then(|h| obj(h.read_field("Data").ok()?)))
     };
     let level = read(&format!("{area}.tnmt"))?;
     let globals = read("Globals.tnmt")?;
-    let entries = level.as_ref().and_then(|l| l.invoke("get_Count", &json!([])).ok()?.as_i64()).unwrap_or(0);
+    let entries = level
+        .as_ref()
+        .and_then(|l| l.invoke("get_Count", &json!([])).ok()?.as_i64())
+        .unwrap_or(0);
     set_save_static("tempSavedata_Level", level.as_ref())?;
     set_save_static("tempSavedata_Global", globals.as_ref())?;
-    for phase in ["OnLoadingGamePrimary", "OnLoadingGameSecondary", "OnLoadingGameTertiary"] {
+    for phase in [
+        "OnLoadingGamePrimary",
+        "OnLoadingGameSecondary",
+        "OnLoadingGameTertiary",
+    ] {
         run_phase(area, phase, false)?;
     }
     // Step 6 (644 is step 5, not run): the area's DestructibleList (the
@@ -853,7 +1079,12 @@ fn saved_data_next_frame(area: &str) -> Result<(), String> {
 /// left `area` (rule 3), for its load steps on a later visit. Returns how
 /// many area entries.
 fn fill_from_captured(area: &str) -> Result<i64, String> {
-    let (level_entries, global_entries) = CAPTURED.lock().unwrap().get(area).copied().ok_or_else(|| format!("nothing captured for {area}"))?;
+    let (level_entries, global_entries) = CAPTURED
+        .lock()
+        .unwrap()
+        .get(area)
+        .copied()
+        .ok_or_else(|| format!("nothing captured for {area}"))?;
     let level = obj(save_static("tempSavedata_Level")?).ok_or("no level list")?;
     let global = obj(save_static("tempSavedata_Global")?).ok_or("no global list")?;
     level.invoke("Clear", &json!([]))?;
@@ -872,13 +1103,18 @@ fn fill_from_captured(area: &str) -> Result<i64, String> {
 /// the area the save loaded) (docs/kept-areas.md, rule 2).
 fn run_phase(area: &str, phase: &str, again: bool) -> Result<(), String> {
     let skip = if again { CREATES_OBJECTS } else { "" };
-    invoke_static("Unityforge.Shim.EventTools", "RunStep", &json!(["Inventory, Assembly-CSharp", area, phase, "", skip, again]))?;
+    invoke_static(
+        "Unityforge.Shim.EventTools",
+        "RunStep",
+        &json!(["Inventory, Assembly-CSharp", area, phase, "", skip, again]),
+    )?;
     Ok(())
 }
 
 /// Classes whose load step creates objects (docs/save.md, load steps that
 /// create objects): on a later visit those objects are still there.
-const CREATES_OBJECTS: &str = "CollectibleItemSpawner,FurnitureBlueprintSpawner,FurnitureManager,ParcelLocker,RatFightArena";
+const CREATES_OBJECTS: &str =
+    "CollectibleItemSpawner,FurnitureBlueprintSpawner,FurnitureManager,ParcelLocker,RatFightArena";
 
 /// The area the save loaded into: its scene holds the live player and
 /// managers (Game_Logic, Player...), switched on wherever the player is.
@@ -896,7 +1132,11 @@ fn area_change_phase(area: &str, phase: &str) -> Result<(), String> {
         run_phase(&home, phase, false)?;
     }
     if phase == "OnMapChanging" {
-        invoke_static("SaveController", "ExecuteDontDestroyOnLoadSaveLoadFunctions", &json!([phase]))?;
+        invoke_static(
+            "SaveController",
+            "ExecuteDontDestroyOnLoadSaveLoadFunctions",
+            &json!([phase]),
+        )?;
     }
     Ok(())
 }
@@ -924,16 +1164,30 @@ static CAPTURED: Mutex<BTreeMap<String, (i32, i32)>> = Mutex::new(BTreeMap::new(
 fn leave_finish(area: &str) -> Result<String, String> {
     // The sounds its scripts started, to start again on entering
     // (docs/sound.md, sounds scripts started).
-    let sounds = invoke_static("Unityforge.Shim.SceneTools", "RememberPlaying", &json!([area, "Inventory, Assembly-CSharp", "SoundscapeArea"]))?;
+    let sounds = invoke_static(
+        "Unityforge.Shim.SceneTools",
+        "RememberPlaying",
+        &json!([area, "Inventory, Assembly-CSharp", "SoundscapeArea"]),
+    )?;
     switch_area(area, false)?;
     // Every handler, the clock's too: in the game an area not loaded does
     // not run; its load steps catch it up from `savedTimeAndDay` (rule 2,
     // time while away).
-    let out = invoke_static("Unityforge.Shim.EventTools", "LeaveArea", &json!(["Inventory, Assembly-CSharp", area, "", ""]))?;
+    let out = invoke_static(
+        "Unityforge.Shim.EventTools",
+        "LeaveArea",
+        &json!(["Inventory, Assembly-CSharp", area, "", ""]),
+    )?;
     // Its objects (and timers calling back into them) out of the game-wide
     // lists, as its destruction would (rule 1, game-wide lists).
-    let entries = invoke_static("Unityforge.Shim.EventTools", "LeaveAreaLists", &json!(["Inventory, Assembly-CSharp", area]))?;
-    Ok(format!("event handlers out {out}, list entries out {entries}, sounds playing {sounds}"))
+    let entries = invoke_static(
+        "Unityforge.Shim.EventTools",
+        "LeaveAreaLists",
+        &json!(["Inventory, Assembly-CSharp", area]),
+    )?;
+    Ok(format!(
+        "event handlers out {out}, list entries out {entries}, sounds playing {sounds}"
+    ))
 }
 
 /// The area's navigation file into the one pathfinder, as
@@ -943,16 +1197,36 @@ fn leave_finish(area: &str) -> Result<String, String> {
 /// loaded so its OnEnable does not load it again. Without a file, its
 /// OnEnable does what the game does (rebuilds the map).
 fn load_navigation(area: &str) -> Result<(), String> {
-    let nav = obj(invoke_static("Unityforge.Shim.FirstCopyGuard", "AreaCopy", &json!(["info_navigation", area]))?);
-    let assets = invoke_static("UnityEngine.Application", "get_streamingAssetsPath", &json!([]))?;
-    let path = format!("{}/NavigationData/{area}.nav", assets.as_str().unwrap_or(""));
-    let Some(bytes) = obj(invoke_static("Unityforge.Shim.FileTools", "ReadBytes", &json!([path]))?) else {
+    let nav = obj(invoke_static(
+        "Unityforge.Shim.FirstCopyGuard",
+        "AreaCopy",
+        &json!(["info_navigation", area]),
+    )?);
+    let assets = invoke_static(
+        "UnityEngine.Application",
+        "get_streamingAssetsPath",
+        &json!([]),
+    )?;
+    let path = format!(
+        "{}/NavigationData/{area}.nav",
+        assets.as_str().unwrap_or("")
+    );
+    let Some(bytes) = obj(invoke_static(
+        "Unityforge.Shim.FileTools",
+        "ReadBytes",
+        &json!([path]),
+    )?) else {
         if let Some(nav) = nav {
             nav.write_field("loaded", &json!(false))?;
         }
         return Ok(());
     };
-    let ty = obj(invoke_static("System.Type", "GetType", &json!(["AstarPath, AstarPathfindingProject"]))?).ok_or("no AstarPath type")?;
+    let ty = obj(invoke_static(
+        "System.Type",
+        "GetType",
+        &json!(["AstarPath, AstarPathfindingProject"]),
+    )?)
+    .ok_or("no AstarPath type")?;
     let field = obj(ty.invoke("GetField", &json!(["active"]))?).ok_or("no AstarPath.active")?;
     let astar = obj(field.invoke("GetValue", &json!([null]))?).ok_or("no live AstarPath")?;
     let data = obj(astar.read_field("data")?).ok_or("no pathfinder data")?;
@@ -969,9 +1243,13 @@ fn load_navigation(area: &str) -> Result<(), String> {
 /// only (FindObjectsOfType, docs/pathfinding.md), so it runs after the area
 /// switched on.
 fn map_waypoints() -> Result<(), String> {
-    if let Some(waypoints) = obj(invoke_static("System.Type", "GetType", &json!(["NPC.WaypointGraph, Assembly-CSharp"]))?)
-        .and_then(|t| obj(t.invoke("GetField", &json!(["instance"])).ok()?))
-        .and_then(|f| obj(f.invoke("GetValue", &json!([null])).ok()?))
+    if let Some(waypoints) = obj(invoke_static(
+        "System.Type",
+        "GetType",
+        &json!(["NPC.WaypointGraph, Assembly-CSharp"]),
+    )?)
+    .and_then(|t| obj(t.invoke("GetField", &json!(["instance"])).ok()?))
+    .and_then(|f| obj(f.invoke("GetValue", &json!([null])).ok()?))
     {
         waypoints.invoke("MapWaypoints", &json!([]))?;
     }
@@ -1019,13 +1297,26 @@ const RUN_AGAIN: &[(&str, &str, &str)] = &[
 /// (FurnitureManager.cs:175-178). On a later visit FurnitureManager's load
 /// step is skipped (it creates objects), so only that part is done here.
 fn build_space_again(area: &str) -> Result<(), String> {
-    let managers = obj(invoke_static("Unityforge.Shim.SceneTools", "ComponentsIn", &json!([area, "Inventory, Assembly-CSharp", "FurnitureManager"]))?).ok_or("no manager list")?;
+    let managers = obj(invoke_static(
+        "Unityforge.Shim.SceneTools",
+        "ComponentsIn",
+        &json!([area, "Inventory, Assembly-CSharp", "FurnitureManager"]),
+    )?)
+    .ok_or("no manager list")?;
     let n = managers.read_field("Length")?.as_i64().unwrap_or(0);
     for i in 0..n {
-        let Some(manager) = obj(managers.invoke("GetValue", &json!([i]))?) else { continue };
+        let Some(manager) = obj(managers.invoke("GetValue", &json!([i]))?) else {
+            continue;
+        };
         if manager.read_field("isActive")?.as_bool() == Some(true) {
-            let ty = obj(invoke_static("System.Type", "GetType", &json!(["BuildingSystem, Assembly-CSharp"]))?).ok_or("no BuildingSystem type")?;
-            let field = obj(ty.invoke("GetField", &json!(["activeManager"]))?).ok_or("no BuildingSystem.activeManager")?;
+            let ty = obj(invoke_static(
+                "System.Type",
+                "GetType",
+                &json!(["BuildingSystem, Assembly-CSharp"]),
+            )?)
+            .ok_or("no BuildingSystem type")?;
+            let field = obj(ty.invoke("GetField", &json!(["activeManager"]))?)
+                .ok_or("no BuildingSystem.activeManager")?;
             field.invoke("SetValue", &json!([null, {"handle": manager.handle().0}]))?;
         }
     }
@@ -1043,17 +1334,30 @@ fn map_again() -> Result<(), String> {
     // The panel MapController puts the landmarks on.
     let map = obj(controller.read_field("map")?).ok_or("no MapController.map")?;
     let markers = obj(map.read_field("landmarks")?).ok_or("no landmarks list")?;
-    let n = markers.invoke("get_Count", &json!([]))?.as_i64().unwrap_or(0);
+    let n = markers
+        .invoke("get_Count", &json!([]))?
+        .as_i64()
+        .unwrap_or(0);
     for i in 0..n {
         if let Some(marker) = obj(markers.invoke("get_Item", &json!([i]))?) {
-            invoke_static("UnityEngine.Object", "Destroy", &json!([{"handle": marker.handle().0}]))?;
+            invoke_static(
+                "UnityEngine.Object",
+                "Destroy",
+                &json!([{"handle": marker.handle().0}]),
+            )?;
         }
     }
     markers.invoke("Clear", &json!([]))?;
-    obj(map.read_field("selectedLandmarks")?).ok_or("no selectedLandmarks list")?.invoke("Clear", &json!([]))?;
+    obj(map.read_field("selectedLandmarks")?)
+        .ok_or("no selectedLandmarks list")?
+        .invoke("Clear", &json!([]))?;
     let reveal = obj(map.read_field("revealingImage")?).ok_or("no revealingImage")?;
-    obj(reveal.invoke("get_gameObject", &json!([]))?).ok_or("no reveal object")?.invoke("SetActive", &json!([false]))?;
-    obj(map.read_field("playerMarker")?).ok_or("no playerMarker")?.invoke("SetActive", &json!([true]))?;
+    obj(reveal.invoke("get_gameObject", &json!([]))?)
+        .ok_or("no reveal object")?
+        .invoke("SetActive", &json!([false]))?;
+    obj(map.read_field("playerMarker")?)
+        .ok_or("no playerMarker")?
+        .invoke("SetActive", &json!([true]))?;
     map.invoke("ShowMainMap", &json!([]))?;
     map.invoke("Start", &json!([]))?;
     controller.invoke("Start", &json!([]))?;
@@ -1067,7 +1371,14 @@ fn map_again() -> Result<(), String> {
 /// then set them as on a load.
 fn fresh_sound() -> Result<(), String> {
     let sc = one_copy("SoundscapeController")?;
-    for field in ["currentGlobalSoundscape", "previousSoundscape", "currentSoundscape", "currentBackgroundSoundscape", "currentBackgroundLocation", "currentTrigger"] {
+    for field in [
+        "currentGlobalSoundscape",
+        "previousSoundscape",
+        "currentSoundscape",
+        "currentBackgroundSoundscape",
+        "currentBackgroundLocation",
+        "currentTrigger",
+    ] {
         sc.write_field(field, &Json::Null)?;
     }
     Ok(())
@@ -1080,11 +1391,22 @@ fn fresh_sound() -> Result<(), String> {
 /// skipped and the area was silent. The game's are new on every load, with
 /// the lists empty.
 fn fresh_soundscapes(area: &str) -> Result<(), String> {
-    let all = obj(invoke_static("Unityforge.Shim.SceneTools", "ComponentsIn", &json!([area, "Inventory, Assembly-CSharp", "SoundscapeArea"]))?).ok_or("no soundscape list")?;
+    let all = obj(invoke_static(
+        "Unityforge.Shim.SceneTools",
+        "ComponentsIn",
+        &json!([area, "Inventory, Assembly-CSharp", "SoundscapeArea"]),
+    )?)
+    .ok_or("no soundscape list")?;
     let n = all.read_field("Length")?.as_i64().unwrap_or(0);
     for i in 0..n {
-        let Some(s) = obj(all.invoke("GetValue", &json!([i]))?) else { continue };
-        for list in ["loopSoundsStartCoroutines", "loopSoundsStopCoroutines", "randomSoundsCoroutines"] {
+        let Some(s) = obj(all.invoke("GetValue", &json!([i]))?) else {
+            continue;
+        };
+        for list in [
+            "loopSoundsStartCoroutines",
+            "loopSoundsStopCoroutines",
+            "randomSoundsCoroutines",
+        ] {
             if let Some(l) = obj(s.read_field(list)?) {
                 l.invoke("Clear", &json!([]))?;
             }
@@ -1108,7 +1430,11 @@ fn leave_steps(area: &str) -> Result<String, String> {
     // (FadeGameObjectController ShowAll, SMVHierarchy).
     fire_save_event("SavingStarted")?;
     // Step 4.
-    for phase in ["OnSavingGamePrimary", "OnSavingGameSecondary", "OnSavingGameTertiary"] {
+    for phase in [
+        "OnSavingGamePrimary",
+        "OnSavingGameSecondary",
+        "OnSavingGameTertiary",
+    ] {
         run_phase(area, phase, false)?;
     }
     // Step 5: the area's DestructibleList (still the game's: the area
@@ -1124,7 +1450,10 @@ fn leave_steps(area: &str) -> Result<String, String> {
     fire_save_event("SavingDone")?;
     let level_entries = obj(level.invoke("ToArray", &json!([]))?).ok_or("no level entries")?;
     let global_entries = obj(global.invoke("ToArray", &json!([]))?).ok_or("no global entries")?;
-    let counts = (level.invoke("get_Count", &json!([]))?, global.invoke("get_Count", &json!([]))?);
+    let counts = (
+        level.invoke("get_Count", &json!([]))?,
+        global.invoke("get_Count", &json!([]))?,
+    );
     level.invoke("Clear", &json!([]))?;
     global.invoke("Clear", &json!([]))?;
     let kept = (level_entries.handle().0, global_entries.handle().0);
@@ -1134,7 +1463,10 @@ fn leave_steps(area: &str) -> Result<String, String> {
         drop(owned_object(l));
         drop(owned_object(g));
     }
-    Ok(format!("{} area entries, {} global entries, {npcs} NPCs recorded", counts.0, counts.1))
+    Ok(format!(
+        "{} area entries, {} global entries, {npcs} NPCs recorded",
+        counts.0, counts.1
+    ))
 }
 
 /// Rule 3, step 6 for NPCs (docs/kept-areas.md, NPCs): each NPC object of
@@ -1143,16 +1475,26 @@ fn leave_steps(area: &str) -> Result<String, String> {
 /// the game's unload would (`scheduler.OnDestroy()` unsubscribes its
 /// schedule). Returns how many.
 fn npcs_leave(area: &str) -> Result<usize, String> {
-    let Some(manager) = obj(invoke_static("Unityforge.Shim.FirstCopyGuard", "AreaCopy", &json!(["NPCManager", area]))?) else {
+    let Some(manager) = obj(invoke_static(
+        "Unityforge.Shim.FirstCopyGuard",
+        "AreaCopy",
+        &json!(["NPCManager", area]),
+    )?) else {
         return Ok(0);
     };
     let list = obj(manager.invoke("GetAllNPCs", &json!([]))?).ok_or("no NPC list")?;
     let n = list.invoke("get_Count", &json!([]))?.as_i64().unwrap_or(0);
     let mut done = 0;
     for i in 0..n {
-        let Some(info) = obj(list.invoke("get_Item", &json!([i]))?) else { continue };
-        let Some(controller) = obj(info.read_field("npcController")?) else { continue };
-        let Some(data) = obj(controller.read_field("Data")?) else { continue };
+        let Some(info) = obj(list.invoke("get_Item", &json!([i]))?) else {
+            continue;
+        };
+        let Some(controller) = obj(info.read_field("npcController")?) else {
+            continue;
+        };
+        let Some(data) = obj(controller.read_field("Data")?) else {
+            continue;
+        };
         data.invoke("OnSavingGame", &json!([]))?;
         if let Some(schedule) = obj(data.read_field("scheduler")?) {
             schedule.invoke("OnDestroy", &json!([]))?;
@@ -1175,7 +1517,10 @@ extern "C" fn on_save_done(_ctx: *const c_void) {
     let result = write_kept_areas();
     unityforge::mono::log(
         unityforge::mono::LogLevel::Info,
-        &format!("obenseuer-mod: kept_loaded: save: {result:?} ({:.2}s)", start.elapsed().as_secs_f64()),
+        &format!(
+            "obenseuer-mod: kept_loaded: save: {result:?} ({:.2}s)",
+            start.elapsed().as_secs_f64()
+        ),
     );
 }
 
@@ -1184,12 +1529,33 @@ extern "C" fn on_save_done(_ctx: *const c_void) {
 /// written, so entries captured when the player left an area save that
 /// area's state now, switched off or not.
 fn write_kept_areas() -> Result<String, String> {
-    let character = save_static("CharacterName")?.as_str().map(String::from).ok_or("no character name")?;
-    let save = save_static("SaveName")?.as_str().map(String::from).ok_or("no save name")?;
-    let data_path = invoke_static("UnityEngine.Application", "get_persistentDataPath", &json!([]))?.as_str().map(String::from).ok_or("no data path")?;
+    let character = save_static("CharacterName")?
+        .as_str()
+        .map(String::from)
+        .ok_or("no character name")?;
+    let save = save_static("SaveName")?
+        .as_str()
+        .map(String::from)
+        .ok_or("no save name")?;
+    let data_path = invoke_static(
+        "UnityEngine.Application",
+        "get_persistentDataPath",
+        &json!([]),
+    )?
+    .as_str()
+    .map(String::from)
+    .ok_or("no data path")?;
     let folder = format!("{data_path}/Saves/{character}/{save}");
-    let active = invoke_static("UnityEngine.Application", "get_loadedLevelName", &json!([]))?.as_str().map(String::from).ok_or("no active area")?;
-    let captured: Vec<(String, (i32, i32))> = CAPTURED.lock().unwrap().iter().map(|(a, h)| (a.clone(), *h)).collect();
+    let active = invoke_static("UnityEngine.Application", "get_loadedLevelName", &json!([]))?
+        .as_str()
+        .map(String::from)
+        .ok_or("no active area")?;
+    let captured: Vec<(String, (i32, i32))> = CAPTURED
+        .lock()
+        .unwrap()
+        .iter()
+        .map(|(a, h)| (a.clone(), *h))
+        .collect();
     let names = (save.as_str(), character.as_str());
     let home = HOME.lock().unwrap().clone().filter(|h| *h != active);
     // 0. Away from home the live player and managers are in home's scene,
@@ -1208,9 +1574,19 @@ fn write_kept_areas() -> Result<String, String> {
     //    just wrote; home's live set fresh first.
     for (area, (level, _)) in &captured {
         if *area != active {
-            let mut before = if home.as_deref() == Some(area.as_str()) { live_level.take().unwrap_or_default() } else { Vec::new() };
+            let mut before = if home.as_deref() == Some(area.as_str()) {
+                live_level.take().unwrap_or_default()
+            } else {
+                Vec::new()
+            };
             before.extend(entries_of(*level)?);
-            write_merged(&format!("{folder}/{area}.tnmt"), before, Vec::new(), Some(area), names)?;
+            write_merged(
+                &format!("{folder}/{area}.tnmt"),
+                before,
+                Vec::new(),
+                Some(area),
+                names,
+            )?;
             written.push(area.clone());
         }
     }
@@ -1220,7 +1596,13 @@ fn write_kept_areas() -> Result<String, String> {
     if home.is_some() {
         let position = player_position_entries(&active)?;
         if !position.is_empty() {
-            write_merged(&format!("{folder}/{active}.tnmt"), position, Vec::new(), Some(&active), names)?;
+            write_merged(
+                &format!("{folder}/{active}.tnmt"),
+                position,
+                Vec::new(),
+                Some(&active),
+                names,
+            )?;
         }
     }
     // 2. Globals: the live set's fresh entries, then what the game wrote,
@@ -1230,8 +1612,18 @@ fn write_kept_areas() -> Result<String, String> {
     for (_, (_, global)) in &captured {
         globals.extend(entries_of(*global)?);
     }
-    write_merged(&format!("{folder}/Globals.tnmt"), live_global, globals, None, names)?;
-    Ok(format!("{} areas written ({}), globals merged, into {folder}", written.len(), written.join(", ")))
+    write_merged(
+        &format!("{folder}/Globals.tnmt"),
+        live_global,
+        globals,
+        None,
+        names,
+    )?;
+    Ok(format!(
+        "{} areas written ({}), globals merged, into {folder}",
+        written.len(),
+        written.join(", ")
+    ))
 }
 
 /// The save steps of the game's save (SaveController.cs:452-459) on home's
@@ -1243,7 +1635,13 @@ fn live_set_entries(home: &str) -> Result<(Vec<MonoObject>, Vec<MonoObject>), St
     let global = obj(save_static("tempSavedata_Global")?).ok_or("no global list")?;
     level.invoke("Clear", &json!([]))?;
     global.invoke("Clear", &json!([]))?;
-    for phase in ["OnSavingGamePrimary", "OnSavingGameSecondary", "OnSavingGameTertiary", "OnSavingGame", "OnSavingGameLatePrimary"] {
+    for phase in [
+        "OnSavingGamePrimary",
+        "OnSavingGameSecondary",
+        "OnSavingGameTertiary",
+        "OnSavingGame",
+        "OnSavingGameLatePrimary",
+    ] {
         run_phase(home, phase, false)?;
     }
     let take = |list: &MonoObject| -> Result<Vec<MonoObject>, String> {
@@ -1280,20 +1678,40 @@ fn entries_of(handle: i32) -> Result<Vec<MonoObject>, String> {
 /// Writes `path` from three sources, an entry of a GUID taken from the first
 /// that has it: `before`, then the entries already in the file, then
 /// `after`.
-fn write_merged(path: &str, before: Vec<MonoObject>, after: Vec<MonoObject>, level: Option<&str>, (save, character): (&str, &str)) -> Result<(), String> {
-    let header_type = obj(invoke_static("System.Type", "GetType", &json!(["SaveController+SaveDataHeader, Assembly-CSharp"]))?)
-        .ok_or("SaveDataHeader type not found")?;
-    let guid_of = |e: &MonoObject| -> Result<String, String> { Ok(e.read_field("GUID")?.as_str().unwrap_or("").to_string()) };
+fn write_merged(
+    path: &str,
+    before: Vec<MonoObject>,
+    after: Vec<MonoObject>,
+    level: Option<&str>,
+    (save, character): (&str, &str),
+) -> Result<(), String> {
+    let header_type = obj(invoke_static(
+        "System.Type",
+        "GetType",
+        &json!(["SaveController+SaveDataHeader, Assembly-CSharp"]),
+    )?)
+    .ok_or("SaveDataHeader type not found")?;
+    let guid_of = |e: &MonoObject| -> Result<String, String> {
+        Ok(e.read_field("GUID")?.as_str().unwrap_or("").to_string())
+    };
     let mut level_name = level.map(String::from);
     let mut entrypoint = "NONE".to_string();
     let mut existing_entries = Vec::new();
     if let Ok(text) = std::fs::read_to_string(path) {
         let text = text.trim_start_matches('\u{feff}');
         let file = path.rsplit('/').next().unwrap_or(path);
-        if let Some(existing) = obj(invoke_static("SaveController", "Deserialize", &json!([file, {"handle": header_type.handle().0}, text, null]))?) {
+        if let Some(existing) = obj(invoke_static(
+            "SaveController",
+            "Deserialize",
+            &json!([file, {"handle": header_type.handle().0}, text, null]),
+        )?) {
             if level_name.is_none() {
                 level_name = existing.read_field("LevelName")?.as_str().map(String::from);
-                entrypoint = existing.read_field("NewlevelEntrypoint")?.as_str().unwrap_or("NONE").to_string();
+                entrypoint = existing
+                    .read_field("NewlevelEntrypoint")?
+                    .as_str()
+                    .unwrap_or("NONE")
+                    .to_string();
             }
             if let Some(data) = obj(existing.read_field("Data")?) {
                 let n = data.invoke("get_Count", &json!([]))?.as_i64().unwrap_or(0);
@@ -1308,14 +1726,22 @@ fn write_merged(path: &str, before: Vec<MonoObject>, after: Vec<MonoObject>, lev
     let scratch = obj(save_static("tempSavedata_Level")?).ok_or("no scratch list")?;
     scratch.invoke("Clear", &json!([]))?;
     let mut guids = std::collections::HashSet::new();
-    for e in before.iter().chain(existing_entries.iter()).chain(after.iter()) {
+    for e in before
+        .iter()
+        .chain(existing_entries.iter())
+        .chain(after.iter())
+    {
         if guids.insert(guid_of(e)?) {
             scratch.invoke("Add", &json!([{"handle": e.handle().0}]))?;
         }
     }
     let level_name = level_name.ok_or_else(|| format!("no area name for {path}"))?;
-    let header = obj(invoke_static("SaveController+SaveDataHeader", ".ctor", &json!([{"handle": scratch.handle().0}, save, level_name, character, entrypoint]))?)
-        .ok_or("SaveDataHeader not made")?;
+    let header = obj(invoke_static(
+        "SaveController+SaveDataHeader",
+        ".ctor",
+        &json!([{"handle": scratch.handle().0}, save, level_name, character, entrypoint]),
+    )?)
+    .ok_or("SaveDataHeader not made")?;
     let written = invoke_static(
         "Unityforge.Shim.FileTools",
         "SerializeToFile",
@@ -1336,14 +1762,30 @@ fn player_position_entries(area: &str) -> Result<Vec<MonoObject>, String> {
     let home = HOME.lock().unwrap().clone().ok_or("no home area")?;
     let live: BTreeMap<String, MonoObject> = components_under(&home, "PersistLocation")?
         .into_iter()
-        .filter(|c| c.invoke("get_isActiveAndEnabled", &json!([])).ok().and_then(|v| v.as_bool()) == Some(true))
+        .filter(|c| {
+            c.invoke("get_isActiveAndEnabled", &json!([]))
+                .ok()
+                .and_then(|v| v.as_bool())
+                == Some(true)
+        })
         .filter_map(|c| Some((object_name(&c)?, c)))
         .collect();
     let mut out = Vec::new();
     for own in components_under(area, "PersistLocation")? {
-        let (Some(name), Some(guid)) = (object_name(&own), own.read_field("GUID")?.as_str().map(String::from)) else { continue };
-        let Some(live) = live.get(&name) else { continue };
-        if let Some(entry) = obj(invoke_static("SaveController+ObjectDataHeader", ".ctor", &json!([{"handle": live.handle().0}, guid]))?) {
+        let (Some(name), Some(guid)) = (
+            object_name(&own),
+            own.read_field("GUID")?.as_str().map(String::from),
+        ) else {
+            continue;
+        };
+        let Some(live) = live.get(&name) else {
+            continue;
+        };
+        if let Some(entry) = obj(invoke_static(
+            "SaveController+ObjectDataHeader",
+            ".ctor",
+            &json!([{"handle": live.handle().0}, guid]),
+        )?) {
             out.push(entry);
         }
     }
@@ -1352,10 +1794,20 @@ fn player_position_entries(area: &str) -> Result<Vec<MonoObject>, String> {
 
 /// Every component of a class under an area's top objects, on or off.
 fn components_under(area: &str, class: &str) -> Result<Vec<MonoObject>, String> {
-    let ty = obj(invoke_static("System.Type", "GetType", &json!([format!("{class}, Assembly-CSharp")]))?).ok_or_else(|| format!("{class} type"))?;
+    let ty = obj(invoke_static(
+        "System.Type",
+        "GetType",
+        &json!([format!("{class}, Assembly-CSharp")]),
+    )?)
+    .ok_or_else(|| format!("{class} type"))?;
     let mut out = Vec::new();
     for root in roots(area)? {
-        let Some(arr) = obj(root.invoke("GetComponentsInChildren", &json!([{"handle": ty.handle().0}, true]))?) else { continue };
+        let Some(arr) = obj(root.invoke(
+            "GetComponentsInChildren",
+            &json!([{"handle": ty.handle().0}, true]),
+        )?) else {
+            continue;
+        };
         let n = arr.read_field("Length")?.as_i64().unwrap_or(0);
         for i in 0..n {
             out.extend(obj(arr.invoke("GetValue", &json!([i]))?));
@@ -1365,7 +1817,11 @@ fn components_under(area: &str, class: &str) -> Result<Vec<MonoObject>, String> 
 }
 
 fn object_name(c: &MonoObject) -> Option<String> {
-    obj(c.invoke("get_gameObject", &json!([])).ok()?)?.invoke("get_name", &json!([])).ok()?.as_str().map(String::from)
+    obj(c.invoke("get_gameObject", &json!([])).ok()?)?
+        .invoke("get_name", &json!([]))
+        .ok()?
+        .as_str()
+        .map(String::from)
 }
 
 /// A static field of SaveController, public or private.
@@ -1389,25 +1845,50 @@ fn set_save_static(field: &str, value: Option<&MonoObject>) -> Result<(), String
 }
 
 fn save_field(field: &str) -> Result<MonoObject, String> {
-    let ty = obj(invoke_static("System.Type", "GetType", &json!(["SaveController, Assembly-CSharp"]))?).ok_or("SaveController type")?;
-    obj(ty.invoke("GetField", &json!([field, "Public, NonPublic, Static"]))?).ok_or_else(|| format!("SaveController.{field} not found"))
+    let ty = obj(invoke_static(
+        "System.Type",
+        "GetType",
+        &json!(["SaveController, Assembly-CSharp"]),
+    )?)
+    .ok_or("SaveController type")?;
+    obj(ty.invoke("GetField", &json!([field, "Public, NonPublic, Static"]))?)
+        .ok_or_else(|| format!("SaveController.{field} not found"))
 }
 
 /// Ids of the top objects the shim's LoadQuietly switched off in an area.
 fn taken_switched_off(area: &str) -> Vec<i64> {
-    let Some(arr) = invoke_static("Unityforge.Shim.SceneTools", "TakeSwitchedOff", &json!([area])).ok().and_then(obj) else {
+    let Some(arr) = invoke_static(
+        "Unityforge.Shim.SceneTools",
+        "TakeSwitchedOff",
+        &json!([area]),
+    )
+    .ok()
+    .and_then(obj) else {
         return Vec::new();
     };
-    let n = arr.read_field("Length").ok().and_then(|v| v.as_i64()).unwrap_or(0);
+    let n = arr
+        .read_field("Length")
+        .ok()
+        .and_then(|v| v.as_i64())
+        .unwrap_or(0);
     (0..n)
-        .filter_map(|i| obj(arr.invoke("GetValue", &json!([i])).ok()?)?.invoke("GetInstanceID", &json!([])).ok()?.as_i64())
+        .filter_map(|i| {
+            obj(arr.invoke("GetValue", &json!([i])).ok()?)?
+                .invoke("GetInstanceID", &json!([]))
+                .ok()?
+                .as_i64()
+        })
         .collect()
 }
 
 /// An area's top objects, on or off (SceneTools.RootsOf in the shim).
 fn roots(area: &str) -> Result<Vec<MonoObject>, String> {
-    let arr = obj(invoke_static("Unityforge.Shim.SceneTools", "RootsOf", &json!([area]))?)
-        .ok_or_else(|| format!("no top objects for {area}"))?;
+    let arr = obj(invoke_static(
+        "Unityforge.Shim.SceneTools",
+        "RootsOf",
+        &json!([area]),
+    )?)
+    .ok_or_else(|| format!("no top objects for {area}"))?;
     let n = arr.read_field("Length")?.as_i64().unwrap_or(0);
     let mut out = Vec::new();
     for i in 0..n {
@@ -1421,9 +1902,15 @@ fn live_roots() -> Vec<i64> {
     first_copy_wins::PLAYER_SETUP
         .iter()
         .filter_map(|class| {
-            let t = obj(one_copy(class).ok()?.invoke("get_transform", &json!([])).ok()?)?;
+            let t = obj(one_copy(class)
+                .ok()?
+                .invoke("get_transform", &json!([]))
+                .ok()?)?;
             let root = obj(t.invoke("get_root", &json!([])).ok()?)?;
-            obj(root.invoke("get_gameObject", &json!([])).ok()?)?.invoke("GetInstanceID", &json!([])).ok()?.as_i64()
+            obj(root.invoke("get_gameObject", &json!([])).ok()?)?
+                .invoke("GetInstanceID", &json!([]))
+                .ok()?
+                .as_i64()
         })
         .collect()
 }

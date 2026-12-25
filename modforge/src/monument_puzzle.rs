@@ -44,7 +44,11 @@ pub struct MonumentPuzzle {
 
 impl MonumentPuzzle {
     /// Deterministically generate a puzzle for any monument at `monument_tier` (`1..infinity`).
-    pub fn generate(monument_name: impl Into<String>, monument_tier: u32, storm_shifts: u32) -> Self {
+    pub fn generate(
+        monument_name: impl Into<String>,
+        monument_tier: u32,
+        storm_shifts: u32,
+    ) -> Self {
         let tier = monument_tier.max(1) + (storm_shifts / 3);
         let required_card = match tier {
             1..=2 => CardTier::Green,

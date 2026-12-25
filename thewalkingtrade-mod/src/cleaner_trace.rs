@@ -68,7 +68,10 @@ pub fn install() {
     for r in results {
         match r {
             Ok(h) => HOOK_REGISTRY.register(h),
-            Err(e) => log(LogLevel::Error, &format!("thewalkingtrade-mod: cleaner trace FAILED: {e}")),
+            Err(e) => log(
+                LogLevel::Error,
+                &format!("thewalkingtrade-mod: cleaner trace FAILED: {e}"),
+            ),
         }
     }
     // Order 50: game crates that touch game objects run before the
@@ -82,9 +85,14 @@ pub fn install() {
 
 extern "C" fn on_search_enter(ctx: *const c_void) -> i32 {
     let _m = modforge::counters::measure("twt: hook: cleaner trace search");
-    let Some(search) = ctx_object(ctx) else { return 0 };
+    let Some(search) = ctx_object(ctx) else {
+        return 0;
+    };
     if let Err(e) = search.write_field("_debugLogging", &json!(true)) {
-        log(LogLevel::Warn, &format!("thewalkingtrade-mod: cleaner trace: {e}"));
+        log(
+            LogLevel::Warn,
+            &format!("thewalkingtrade-mod: cleaner trace: {e}"),
+        );
     }
     keep(&SEARCHES, search);
     0
@@ -98,13 +106,16 @@ extern "C" fn after_find(
     _cap: i32,
 ) -> i32 {
     let _m = modforge::counters::measure("twt: hook: cleaner trace pick");
-    let Some(search) = ctx_object(instance) else { return -1 };
+    let Some(search) = ctx_object(instance) else {
+        return -1;
+    };
     // SAFETY: the shim passes NUL-terminated JSON valid for the call.
     let result = unsafe { CStr::from_ptr(result) }.to_str().unwrap_or("null");
     let Some(item) = object(&serde_json::from_str(result).unwrap_or(Json::Null)) else {
         return -1;
     };
-    let line = pick_line(&search, &item).unwrap_or_else(|e| format!("[twt cleaner trace] pick error: {e}"));
+    let line = pick_line(&search, &item)
+        .unwrap_or_else(|e| format!("[twt cleaner trace] pick error: {e}"));
     write(&line);
     // Keep the game's result.
     -1
@@ -115,7 +126,10 @@ extern "C" fn after_find(
 fn navigator_of(state: &MonoObject) -> Result<(i64, String), String> {
     let mob = object(&state.read_field("_mobObject")?).ok_or("no mob")?;
     let nav = object(&mob.invoke("get_Navigator", &json!([]))?).ok_or("no navigator")?;
-    let id = nav.invoke("GetInstanceID", &json!([]))?.as_i64().ok_or("no instance id")?;
+    let id = nav
+        .invoke("GetInstanceID", &json!([]))?
+        .as_i64()
+        .ok_or("no instance id")?;
     let name = mob.invoke("get_Name", &json!([]))?;
     Ok((id, name.as_str().unwrap_or("?").to_string()))
 }
@@ -132,7 +146,9 @@ extern "C" fn on_item_step_enter(ctx: *const c_void) -> i32 {
 /// owns the handle; the one it replaces is released), and note the
 /// cleaner's navigator.
 fn keep(map: &Mutex<BTreeMap<i64, i32>>, step: MonoObject) {
-    let Ok((id, name)) = navigator_of(&step) else { return };
+    let Ok((id, name)) = navigator_of(&step) else {
+        return;
+    };
     let handle = step.handle().0;
     std::mem::forget(step);
     if let Ok(mut steps) = map.lock()
@@ -150,7 +166,10 @@ fn keep(map: &Mutex<BTreeMap<i64, i32>>, step: MonoObject) {
 /// so removing this module leaves the searches as the game had them.
 /// Runs on the main thread, before the shim clears its handles.
 fn shutdown() {
-    let searches = SEARCHES.lock().map(|mut s| std::mem::take(&mut *s)).unwrap_or_default();
+    let searches = SEARCHES
+        .lock()
+        .map(|mut s| std::mem::take(&mut *s))
+        .unwrap_or_default();
     for h in searches.into_values() {
         let _ = owned_object(h).write_field("_debugLogging", &json!(false));
     }
@@ -159,7 +178,11 @@ fn shutdown() {
 /// The item step's own fields at the moment it sends a cleaner
 /// somewhere wrong.
 fn step_fields(step: &MonoObject) -> Result<String, String> {
-    let field = |f: &str| step.read_field(f).map(|v| v.to_string()).unwrap_or_else(|e| format!("<{e}>"));
+    let field = |f: &str| {
+        step.read_field(f)
+            .map(|v| v.to_string())
+            .unwrap_or_else(|e| format!("<{e}>"))
+    };
     let name = |f: &str| {
         step.read_field(f)
             .and_then(|v| call(&object(&v), "ToString"))
@@ -168,7 +191,11 @@ fn step_fields(step: &MonoObject) -> Result<String, String> {
     };
     let front = object(&step.read_field("_lastChosenTransform")?);
     let front_pos = match &front {
-        Some(f) => call(&object(&f.invoke("get_Transform", &json!([]))?), "get_position")?.to_string(),
+        Some(f) => call(
+            &object(&f.invoke("get_Transform", &json!([]))?),
+            "get_position",
+        )?
+        .to_string(),
         None => "-".to_string(),
     };
     Ok(format!(
@@ -191,14 +218,24 @@ fn step_fields(step: &MonoObject) -> Result<String, String> {
 /// and who asked (managed stack).
 extern "C" fn on_set_destination(instance: *const c_void, args: *const c_char) -> i32 {
     let _m = modforge::counters::measure("twt: hook: cleaner trace set destination");
-    let Some(nav) = ctx_object(instance) else { return 0 };
+    let Some(nav) = ctx_object(instance) else {
+        return 0;
+    };
     // SAFETY: the shim passes NUL-terminated JSON valid for the call.
     let args = unsafe { CStr::from_ptr(args) }.to_str().unwrap_or("[]");
     let args: Vec<Json> = serde_json::from_str(args).unwrap_or_default();
     // Every object argument is a handle this callback owns.
     let objs: Vec<Option<MonoObject>> = args.iter().map(object).collect();
-    let Some(id) = nav.invoke("GetInstanceID", &json!([])).ok().and_then(|v| v.as_i64()) else { return 0 };
-    let Some(name) = CLEANER_NAVS.lock().ok().and_then(|n| n.get(&id).cloned()) else { return 0 };
+    let Some(id) = nav
+        .invoke("GetInstanceID", &json!([]))
+        .ok()
+        .and_then(|v| v.as_i64())
+    else {
+        return 0;
+    };
+    let Some(name) = CLEANER_NAVS.lock().ok().and_then(|n| n.get(&id).cloned()) else {
+        return 0;
+    };
     let line = (|| -> Result<String, String> {
         let dest = call(objs.first().unwrap_or(&None), "ToString")?;
         let mut line = format!(
@@ -241,7 +278,10 @@ static LAST_FILTERED: AtomicI64 = AtomicI64::new(0);
 /// Inside (0) or Warehouse (3).
 fn shelf_filters(step: &MonoObject) -> Result<Option<String>, String> {
     let item = object(&step.read_field("_targetItem")?).ok_or("no item")?;
-    let id = item.invoke("GetInstanceID", &json!([]))?.as_i64().unwrap_or(0);
+    let id = item
+        .invoke("GetInstanceID", &json!([]))?
+        .as_i64()
+        .unwrap_or(0);
     if LAST_FILTERED.swap(id, Ordering::Relaxed) == id {
         return Ok(None);
     }
@@ -254,31 +294,65 @@ fn shelf_filters(step: &MonoObject) -> Result<Option<String>, String> {
     let model = object(&mgr.read_field("_Model_k__BackingField")?).ok_or("no StageModel")?;
     let shelves = object(&model.read_field("_Shelves_k__BackingField")?).ok_or("no Shelves")?;
     let en = object(&shelves.invoke("GetEnumerator", &json!([]))?).ok_or("no enumerator")?;
-    let [mut total, mut accepts, mut fits, mut own, mut not_failed, mut zone] = [0; 6];
+    let [
+        mut total,
+        mut accepts,
+        mut fits,
+        mut own,
+        mut not_failed,
+        mut zone,
+    ] = [0; 6];
     let mut fit_names = Vec::new();
     while en.invoke("MoveNext", &json!([]))?.as_bool() == Some(true) {
-        let Some(shelf) = object(&en.invoke("get_Current", &json!([]))?) else { continue };
+        let Some(shelf) = object(&en.invoke("get_Current", &json!([]))?) else {
+            continue;
+        };
         total += 1;
-        let Some(cfg) = object(&shelf.read_field("_stockingConfig")?) else { continue };
-        if cfg.invoke("AcceptsItem", &json!([{"$handle": data.handle().0}]))?.as_bool() != Some(true) {
+        let Some(cfg) = object(&shelf.read_field("_stockingConfig")?) else {
+            continue;
+        };
+        if cfg
+            .invoke("AcceptsItem", &json!([{"$handle": data.handle().0}]))?
+            .as_bool()
+            != Some(true)
+        {
             continue;
         }
         accepts += 1;
         let Some(s) = &sv else { continue };
-        if shelf.invoke("CanFitItem", &json!([{"$handle": s.handle().0}]))?.as_bool() != Some(true) {
+        if shelf
+            .invoke("CanFitItem", &json!([{"$handle": s.handle().0}]))?
+            .as_bool()
+            != Some(true)
+        {
             continue;
         }
         fits += 1;
-        fit_names.push(shelf.invoke("ToString", &json!([]))?.as_str().unwrap_or("?").to_string());
-        let Some(own_item) = object(&shelf.read_field("_itemObject")?) else { continue };
+        fit_names.push(
+            shelf
+                .invoke("ToString", &json!([]))?
+                .as_str()
+                .unwrap_or("?")
+                .to_string(),
+        );
+        let Some(own_item) = object(&shelf.read_field("_itemObject")?) else {
+            continue;
+        };
         own += 1;
         if let Some(f) = &failed
-            && f.invoke("Contains", &json!([{"$handle": shelf.handle().0}]))?.as_bool() == Some(true)
+            && f.invoke("Contains", &json!([{"$handle": shelf.handle().0}]))?
+                .as_bool()
+                == Some(true)
         {
             continue;
         }
         not_failed += 1;
-        if matches!(own_item.invoke("get_CurrentWorldZone", &json!([]))?.as_i64(), Some(0 | 3)) {
+        if matches!(
+            own_item
+                .invoke("get_CurrentWorldZone", &json!([]))?
+                .as_i64(),
+            Some(0 | 3)
+        ) {
             zone += 1;
         }
     }
@@ -304,7 +378,9 @@ extern "C" fn after_place(
     _cap: i32,
 ) -> i32 {
     let _m = modforge::counters::measure("twt: hook: cleaner trace place");
-    let Some(shelf) = ctx_object(instance) else { return -1 };
+    let Some(shelf) = ctx_object(instance) else {
+        return -1;
+    };
     // SAFETY: the shim passes NUL-terminated JSON valid for the call.
     let (args, result) = unsafe { (CStr::from_ptr(args), CStr::from_ptr(result)) };
     let args: Vec<Json> = serde_json::from_str(args.to_str().unwrap_or("[]")).unwrap_or_default();
@@ -314,7 +390,9 @@ extern "C" fn after_place(
     let line = (|| -> Result<String, String> {
         let so = objs.first().unwrap_or(&None);
         let fits = match (placed, so) {
-            ("false", Some(s)) => shelf.invoke("CanFitItem", &json!([{"$handle": s.handle().0}]))?.to_string(),
+            ("false", Some(s)) => shelf
+                .invoke("CanFitItem", &json!([{"$handle": s.handle().0}]))?
+                .to_string(),
             _ => "-".to_string(),
         };
         Ok(format!(
@@ -330,7 +408,9 @@ extern "C" fn after_place(
 
 extern "C" fn on_item_step_exit(ctx: *const c_void) -> i32 {
     let _m = modforge::counters::measure("twt: hook: cleaner trace item step");
-    let Some(step) = ctx_object(ctx) else { return 0 };
+    let Some(step) = ctx_object(ctx) else {
+        return 0;
+    };
     let line = describe(&step).unwrap_or_else(|e| format!("[twt cleaner trace] error: {e}"));
     write(&line);
     if line.ends_with("dropped with no place true") {
@@ -345,7 +425,10 @@ extern "C" fn on_item_step_exit(ctx: *const c_void) -> i32 {
 
 fn write(line: &str) {
     if let Err(e) = invoke_static("UnityEngine.Debug", "Log", &json!([line])) {
-        log(LogLevel::Warn, &format!("thewalkingtrade-mod: cleaner trace: Debug.Log: {e}; line: {line}"));
+        log(
+            LogLevel::Warn,
+            &format!("thewalkingtrade-mod: cleaner trace: Debug.Log: {e}; line: {line}"),
+        );
     }
 }
 
@@ -369,11 +452,19 @@ fn cleaner_of(state: &MonoObject) -> Result<Json, String> {
 
 /// Item name and instance id, the id matching pick and end lines.
 fn item_of(item: &MonoObject) -> Result<String, String> {
-    Ok(format!("{} #{}", item.invoke("ToString", &json!([]))?, item.invoke("GetInstanceID", &json!([]))?))
+    Ok(format!(
+        "{} #{}",
+        item.invoke("ToString", &json!([]))?,
+        item.invoke("GetInstanceID", &json!([]))?
+    ))
 }
 
 fn pick_line(search: &MonoObject, item: &MonoObject) -> Result<String, String> {
-    Ok(format!("[twt cleaner trace] pick: {} item {}", cleaner_of(search)?, item_of(item)?))
+    Ok(format!(
+        "[twt cleaner trace] pick: {} item {}",
+        cleaner_of(search)?,
+        item_of(item)?
+    ))
 }
 
 fn describe(step: &MonoObject) -> Result<String, String> {

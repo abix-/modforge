@@ -22,7 +22,10 @@ pub fn install() {
     ) {
         Ok(hook) => {
             HOOK_REGISTRY.register(hook);
-            log(LogLevel::Info, "terrainvicta-mod: councilor detention immunity armed");
+            log(
+                LogLevel::Info,
+                "terrainvicta-mod: councilor detention immunity armed",
+            );
         }
         Err(e) => log(
             LogLevel::Warn,

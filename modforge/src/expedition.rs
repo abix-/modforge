@@ -131,7 +131,15 @@ mod tests {
     fn wall_scouting_expedition_returns_with_loot_and_discovers_alien_show() {
         let mut board = ExpeditionBoard::default();
         let mut ledger = KnowledgeLedger::default();
-        let id = board.dispatch("player", "Roxanne", ExpeditionKind::ScoutWall, "alien_network", 2, 0.2, 15);
+        let id = board.dispatch(
+            "player",
+            "Roxanne",
+            ExpeditionKind::ScoutWall,
+            "alien_network",
+            2,
+            0.2,
+            15,
+        );
         assert!(board.step_day(42, 1, &mut ledger).is_empty());
         let done = board.step_day(42, 2, &mut ledger);
         assert_eq!(done.len(), 1);

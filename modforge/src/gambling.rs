@@ -44,7 +44,12 @@ pub struct BettingExchange {
 }
 
 impl BettingExchange {
-    pub fn open_market(&mut self, title: impl Into<String>, host_faction: impl Into<String>, house_rake: f32) -> u64 {
+    pub fn open_market(
+        &mut self,
+        title: impl Into<String>,
+        host_faction: impl Into<String>,
+        house_rake: f32,
+    ) -> u64 {
         self.next_id += 1;
         let id = self.next_id;
         self.markets.insert(
@@ -62,7 +67,13 @@ impl BettingExchange {
         id
     }
 
-    pub fn place_wager(&mut self, market_id: u64, bettor: impl Into<String>, pick: impl Into<String>, stake: i64) -> bool {
+    pub fn place_wager(
+        &mut self,
+        market_id: u64,
+        bettor: impl Into<String>,
+        pick: impl Into<String>,
+        stake: i64,
+    ) -> bool {
         let Some(m) = self.markets.get_mut(&market_id) else {
             return false;
         };
@@ -90,7 +101,12 @@ impl BettingExchange {
 
     /// Settle a market and return payouts (`actor -> credits_won`).
     /// If `scandal_exposed` is true on a rigged match, the market voids and refunds stakes.
-    pub fn settle(&mut self, market_id: u64, winner: &str, scandal_exposed: bool) -> BTreeMap<String, i64> {
+    pub fn settle(
+        &mut self,
+        market_id: u64,
+        winner: &str,
+        scandal_exposed: bool,
+    ) -> BTreeMap<String, i64> {
         let mut payouts = BTreeMap::new();
         let Some(m) = self.markets.get_mut(&market_id) else {
             return payouts;
@@ -109,14 +125,20 @@ impl BettingExchange {
         let total_pool: i64 = m.wagers.iter().map(|w| w.stake).sum();
         let house_cut = (total_pool as f32 * m.house_rake).round() as i64;
         let distributable = (total_pool - house_cut).max(0);
-        let winning_stakes: i64 = m.wagers.iter().filter(|w| w.pick == winner).map(|w| w.stake).sum();
+        let winning_stakes: i64 = m
+            .wagers
+            .iter()
+            .filter(|w| w.pick == winner)
+            .map(|w| w.stake)
+            .sum();
 
         if house_cut > 0 {
             *payouts.entry(m.host_faction.clone()).or_default() += house_cut;
         }
         if winning_stakes > 0 {
             for w in m.wagers.iter().filter(|w| w.pick == winner) {
-                let share = (distributable as i128 * w.stake as i128 / winning_stakes as i128) as i64;
+                let share =
+                    (distributable as i128 * w.stake as i128 / winning_stakes as i128) as i64;
                 *payouts.entry(w.bettor.clone()).or_default() += share;
             }
         }

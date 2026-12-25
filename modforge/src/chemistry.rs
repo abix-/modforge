@@ -92,7 +92,9 @@ impl MatterProps {
     /// (universal DRY physics: a fire or gas leak in Room A spreads to Room B).
     pub fn conduct_between(a: &mut Self, b: &mut Self, rate: f32) {
         let k = rate.clamp(0.0, 0.5);
-        let dt = (a.temperature_c - b.temperature_c) * k * (0.2 + (a.conductivity + b.conductivity) * 0.4);
+        let dt = (a.temperature_c - b.temperature_c)
+            * k
+            * (0.2 + (a.conductivity + b.conductivity) * 0.4);
         a.temperature_c -= dt;
         b.temperature_c += dt;
         let dtox = (a.toxicity - b.toxicity) * k;
@@ -104,22 +106,49 @@ impl MatterProps {
     }
 
     pub fn flesh() -> Self {
-        Self { conductivity: 0.35, flammability: 0.35, ..Self::default() }
+        Self {
+            conductivity: 0.35,
+            flammability: 0.35,
+            ..Self::default()
+        }
     }
     pub fn electronics() -> Self {
-        Self { conductivity: 0.9, flammability: 0.25, signal_emission: 0.9, ..Self::default() }
+        Self {
+            conductivity: 0.9,
+            flammability: 0.25,
+            signal_emission: 0.9,
+            ..Self::default()
+        }
     }
     pub fn crystal() -> Self {
-        Self { conductivity: 0.85, flammability: 0.0, signal_emission: 0.5, ..Self::default() }
+        Self {
+            conductivity: 0.85,
+            flammability: 0.0,
+            signal_emission: 0.5,
+            ..Self::default()
+        }
     }
     pub fn fuel() -> Self {
-        Self { conductivity: 0.05, flammability: 0.95, ..Self::default() }
+        Self {
+            conductivity: 0.05,
+            flammability: 0.95,
+            ..Self::default()
+        }
     }
     pub fn water() -> Self {
-        Self { conductivity: 0.75, flammability: 0.0, wetness: 1.0, ..Self::default() }
+        Self {
+            conductivity: 0.75,
+            flammability: 0.0,
+            wetness: 1.0,
+            ..Self::default()
+        }
     }
     pub fn metal() -> Self {
-        Self { conductivity: 1.0, flammability: 0.0, ..Self::default() }
+        Self {
+            conductivity: 1.0,
+            flammability: 0.0,
+            ..Self::default()
+        }
     }
 
     /// Apply one physical stimulus through the universal chemistry rules.
@@ -133,12 +162,18 @@ impl MatterProps {
                 self.wetness = (self.wetness - boiled).clamp(0.0, 1.0);
                 let eff = d * (1.0 - self.wetness * 0.6);
                 self.temperature_c += eff;
-                if !self.burning && self.temperature_c >= 220.0 && self.flammability >= 0.2 && self.oxygen > 0.15 {
+                if !self.burning
+                    && self.temperature_c >= 220.0
+                    && self.flammability >= 0.2
+                    && self.oxygen > 0.15
+                {
                     self.burning = true;
                     out.push(Reaction::Ignited);
                 }
                 if self.temperature_c > 80.0 {
-                    out.push(Reaction::ThermalDamage { dmg: (self.temperature_c - 80.0) * 0.08 });
+                    out.push(Reaction::ThermalDamage {
+                        dmg: (self.temperature_c - 80.0) * 0.08,
+                    });
                 }
             }
             Stimulus::Cold(delta) => {
@@ -159,7 +194,11 @@ impl MatterProps {
                         self.signal_emission = 0.0;
                         out.push(Reaction::SignalBlinded);
                     }
-                    if !self.burning && self.temperature_c >= 220.0 && self.flammability >= 0.3 && self.oxygen > 0.15 {
+                    if !self.burning
+                        && self.temperature_c >= 220.0
+                        && self.flammability >= 0.3
+                        && self.oxygen > 0.15
+                    {
                         self.burning = true;
                         out.push(Reaction::Ignited);
                     }
@@ -176,7 +215,9 @@ impl MatterProps {
             Stimulus::Toxin(amount) => {
                 self.toxicity = (self.toxicity + amount.max(0.0)).clamp(0.0, 1.0);
                 if self.toxicity >= 0.2 {
-                    out.push(Reaction::ToxicDamage { dmg: self.toxicity * 12.0 });
+                    out.push(Reaction::ToxicDamage {
+                        dmg: self.toxicity * 12.0,
+                    });
                 }
             }
             Stimulus::Jammer(power) => {
@@ -196,7 +237,9 @@ impl MatterProps {
         if sealed_room && self.burning && self.oxygen <= 0.12 {
             self.burning = false;
             out.push(Reaction::Extinguished);
-            out.push(Reaction::OxygenDepleted { oxygen: self.oxygen });
+            out.push(Reaction::OxygenDepleted {
+                oxygen: self.oxygen,
+            });
         }
         out
     }
@@ -216,7 +259,9 @@ impl MatterProps {
                 if self.oxygen <= 0.12 {
                     self.burning = false;
                     out.push(Reaction::Extinguished);
-                    out.push(Reaction::OxygenDepleted { oxygen: self.oxygen });
+                    out.push(Reaction::OxygenDepleted {
+                        oxygen: self.oxygen,
+                    });
                 }
             }
         } else {
@@ -349,7 +394,10 @@ mod tests {
 
     #[test]
     fn fire_in_sealed_room_burns_oxygen_and_self_extinguishes() {
-        let mut room = MatterProps { flammability: 0.8, ..Default::default() };
+        let mut room = MatterProps {
+            flammability: 0.8,
+            ..Default::default()
+        };
         let r = room.apply(Stimulus::Heat(250.0), true);
         assert!(r.contains(&Reaction::Ignited));
         assert!(room.burning);
@@ -357,7 +405,10 @@ mod tests {
         let mut depleted = false;
         for _ in 0..10 {
             let evs = room.tick(1.0, true);
-            if evs.iter().any(|e| matches!(e, Reaction::OxygenDepleted { .. })) {
+            if evs
+                .iter()
+                .any(|e| matches!(e, Reaction::OxygenDepleted { .. }))
+            {
                 depleted = true;
             }
         }
@@ -367,9 +418,17 @@ mod tests {
 
     #[test]
     fn wet_conductive_target_arcs_and_blinds_signals() {
-        let mut target = MatterProps { conductivity: 0.6, wetness: 0.5, signal_emission: 0.9, ..Default::default() };
+        let mut target = MatterProps {
+            conductivity: 0.6,
+            wetness: 0.5,
+            signal_emission: 0.9,
+            ..Default::default()
+        };
         let evs = target.apply(Stimulus::Electricity(40.0), false);
-        assert!(evs.iter().any(|e| matches!(e, Reaction::ArcSurge { intensity } if *intensity > 30.0)));
+        assert!(
+            evs.iter()
+                .any(|e| matches!(e, Reaction::ArcSurge { intensity } if *intensity > 30.0))
+        );
         assert!(evs.contains(&Reaction::SignalBlinded));
     }
 
@@ -379,7 +438,18 @@ mod tests {
         assert!(sealed.room_smoke > 0.35);
         assert!(sealed.room_oxygen < 0.8);
 
-        let vented = step_room_airflow(sealed.room_temp_c, sealed.room_oxygen, sealed.room_smoke, 0.0, 18.0, 0.0, 0.0, 2, true, 1.5);
+        let vented = step_room_airflow(
+            sealed.room_temp_c,
+            sealed.room_oxygen,
+            sealed.room_smoke,
+            0.0,
+            18.0,
+            0.0,
+            0.0,
+            2,
+            true,
+            1.5,
+        );
         assert!(vented.room_smoke < sealed.room_smoke);
         assert!(vented.room_oxygen > sealed.room_oxygen);
 
@@ -393,7 +463,10 @@ mod tests {
             }
         }
         assert!(wet > 0.45);
-        assert!(shorted, "rain through open window should trigger real MatterProps arc-short");
+        assert!(
+            shorted,
+            "rain through open window should trigger real MatterProps arc-short"
+        );
     }
 
     #[test]

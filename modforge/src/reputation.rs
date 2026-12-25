@@ -112,7 +112,10 @@ mod tests {
 
         let host_a = ActorId(7);
         rep.host_memory.record(host_a, HostDeed::ForcedMurder);
-        assert_eq!(rep.host_memory.stance_of(host_a), HostStance::VengefulNemesis);
+        assert_eq!(
+            rep.host_memory.stance_of(host_a),
+            HostStance::VengefulNemesis
+        );
 
         let host_b = ActorId(8);
         rep.host_memory.record(host_b, HostDeed::SavedLife);

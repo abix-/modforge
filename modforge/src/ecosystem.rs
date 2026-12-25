@@ -36,18 +36,29 @@ pub struct FarmSupply {
 impl FarmSupply {
     /// Whole orders supported by current ingredients, before funding or labor.
     pub fn batches(&self, order: &Self) -> u32 {
-        [(self.milk, order.milk), (self.eggs, order.eggs), (self.wool, order.wool),
-            (self.river_fish, order.river_fish)].into_iter()
-            .filter_map(|(held, required)| held.checked_div(required)).min().unwrap_or(0)
+        [
+            (self.milk, order.milk),
+            (self.eggs, order.eggs),
+            (self.wool, order.wool),
+            (self.river_fish, order.river_fish),
+        ]
+        .into_iter()
+        .filter_map(|(held, required)| held.checked_div(required))
+        .min()
+        .unwrap_or(0)
     }
 
     pub fn can_supply(&self, order: &Self) -> bool {
-        self.milk >= order.milk && self.eggs >= order.eggs
-            && self.wool >= order.wool && self.river_fish >= order.river_fish
+        self.milk >= order.milk
+            && self.eggs >= order.eggs
+            && self.wool >= order.wool
+            && self.river_fish >= order.river_fish
     }
 
     pub fn withdraw(&mut self, order: &Self) -> bool {
-        if !self.can_supply(order) { return false; }
+        if !self.can_supply(order) {
+            return false;
+        }
         self.milk -= order.milk;
         self.eggs -= order.eggs;
         self.wool -= order.wool;
@@ -146,8 +157,18 @@ impl EcosystemWorld {
                 pop.count = pop.count.saturating_sub(lost);
             }
         }
-        let total_producers: u32 = self.populations.values().filter(|p| p.niche == EcoNiche::Producer).map(|p| p.count).sum();
-        let total_grazers: u32 = self.populations.values().filter(|p| p.niche == EcoNiche::Grazer).map(|p| p.count).sum();
+        let total_producers: u32 = self
+            .populations
+            .values()
+            .filter(|p| p.niche == EcoNiche::Producer)
+            .map(|p| p.count)
+            .sum();
+        let total_grazers: u32 = self
+            .populations
+            .values()
+            .filter(|p| p.niche == EcoNiche::Grazer)
+            .map(|p| p.count)
+            .sum();
 
         let mut raiding_predators = Vec::new();
         for pop in self.populations.values_mut() {
@@ -206,7 +227,9 @@ impl EcosystemWorld {
     }
 
     pub fn river_yield(&self) -> u32 {
-        self.populations.get("River Fish").map_or(0, |p| p.count.min(40) / 4)
+        self.populations
+            .get("River Fish")
+            .map_or(0, |p| p.count.min(40) / 4)
             .min(100u32.saturating_sub(self.farm_supply.river_fish))
     }
 
@@ -216,12 +239,21 @@ impl EcosystemWorld {
 
     /// Consume real farm milk & eggs when Bakery / Cafe / Market bakes pastries or serves lattes.
     pub fn consume_bakery_ingredients(&mut self, milk: u32, eggs: u32) -> bool {
-        self.farm_supply.withdraw(&FarmSupply { milk, eggs, wool: 0, river_fish: 0 })
+        self.farm_supply.withdraw(&FarmSupply {
+            milk,
+            eggs,
+            wool: 0,
+            river_fish: 0,
+        })
     }
 
     /// Register or pet a town companion dog/cat, boosting affection and restoring rest.
     pub fn pet_companion(&mut self, animal_id: u64) -> bool {
-        let Some(c) = self.companions.iter_mut().find(|c| c.animal_id == animal_id) else {
+        let Some(c) = self
+            .companions
+            .iter_mut()
+            .find(|c| c.animal_id == animal_id)
+        else {
             return false;
         };
         c.affection = (c.affection + 0.14).min(1.0);
@@ -250,7 +282,13 @@ mod tests {
         let web = synthesize_ecosystem(77, "valley", 0.6);
         let mut eco = EcosystemWorld::default();
         eco.seed_from_web(&web);
-        let grazer_sp = web.iter().find(|(n, _)| *n == EcoNiche::Grazer).unwrap().1.species.clone();
+        let grazer_sp = web
+            .iter()
+            .find(|(n, _)| *n == EcoNiche::Grazer)
+            .unwrap()
+            .1
+            .species
+            .clone();
         assert!(eco.domesticate(&grazer_sp, 5) == 5);
         // Over-poach all remaining wild grazers!
         let remaining = eco.populations[&grazer_sp].count;
@@ -262,7 +300,10 @@ mod tests {
                 break;
             }
         }
-        assert!(raided, "crashing prey via poaching drives starving predators into towns/bunkers");
+        assert!(
+            raided,
+            "crashing prey via poaching drives starving predators into towns/bunkers"
+        );
     }
 
     #[test]
@@ -285,10 +326,17 @@ mod tests {
         let milk_before = eco.farm_supply.milk;
         eco.produce_farm_day();
         assert_eq!(eco.farm_supply.milk, milk_before);
-        eco.populations.insert("Dairy Cattle".into(), EcoPopulation {
-            species: "Dairy Cattle".into(), niche: EcoNiche::Grazer,
-            count: 0, domesticated: 1, carrying_capacity: 8, hunger_pressure: 0.0,
-        });
+        eco.populations.insert(
+            "Dairy Cattle".into(),
+            EcoPopulation {
+                species: "Dairy Cattle".into(),
+                niche: EcoNiche::Grazer,
+                count: 0,
+                domesticated: 1,
+                carrying_capacity: 8,
+                hunger_pressure: 0.0,
+            },
+        );
         eco.produce_farm_day();
         assert_eq!(eco.farm_supply.milk, milk_before + 2);
         assert!(eco.consume_bakery_ingredients(2, 2));

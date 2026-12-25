@@ -356,7 +356,12 @@ impl ItemRegistry {
     /// How many of what answers `wanted` (an item or a category) `held`
     /// holds.
     pub fn count_in(&self, held: &Inventory, wanted: &str) -> u32 {
-        held.slots.iter().flatten().filter(|s| self.answers(&s.item, wanted)).map(|s| s.count).sum()
+        held.slots
+            .iter()
+            .flatten()
+            .filter(|s| self.answers(&s.item, wanted))
+            .map(|s| s.count)
+            .sum()
     }
 
     /// Every def, in the order registered.
@@ -458,7 +463,9 @@ pub struct Note {
 /// A stack of one item. Stacks merge only when item name, quality, AND
 /// layers match; a Rare rifle never stacks on a Normal one, a pipe
 /// Slot categories for modular assembled devices (Row #45: MD03-MD06).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize)]
+#[derive(
+    Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize,
+)]
 pub enum AssemblySlot {
     Frame,
     Power,
@@ -611,7 +618,11 @@ impl AssembledState {
     pub fn lamp_chassis() -> Self {
         Self {
             kind: "lamp".to_string(),
-            required_slots: vec![AssemblySlot::Frame, AssemblySlot::Power, AssemblySlot::Emitter],
+            required_slots: vec![
+                AssemblySlot::Frame,
+                AssemblySlot::Power,
+                AssemblySlot::Emitter,
+            ],
             parts: Vec::new(),
             active: false,
         }
@@ -620,7 +631,11 @@ impl AssembledState {
     pub fn pump_chassis() -> Self {
         Self {
             kind: "pump".to_string(),
-            required_slots: vec![AssemblySlot::Frame, AssemblySlot::Power, AssemblySlot::Conduit],
+            required_slots: vec![
+                AssemblySlot::Frame,
+                AssemblySlot::Power,
+                AssemblySlot::Conduit,
+            ],
             parts: Vec::new(),
             active: false,
         }
@@ -653,7 +668,10 @@ impl AssembledState {
 
     pub fn summary(&self) -> AssemblySummary {
         let mass_kg: f32 = self.parts.iter().map(|p| p.mass_kg).sum();
-        let total_cost: i64 = self.parts.iter().fold(0i64, |acc, p| acc.saturating_add(p.cost));
+        let total_cost: i64 = self
+            .parts
+            .iter()
+            .fold(0i64, |acc, p| acc.saturating_add(p.cost));
         let condition = if self.parts.is_empty() {
             0.0
         } else {
@@ -664,10 +682,11 @@ impl AssembledState {
         };
         let power_kw: f32 = self.parts.iter().map(|p| p.power_kw).sum();
         let all_required = !self.required_slots.is_empty()
-            && self
-                .required_slots
-                .iter()
-                .all(|slot| self.parts.iter().any(|p| p.slot == *slot && p.condition > 0.0));
+            && self.required_slots.iter().all(|slot| {
+                self.parts
+                    .iter()
+                    .any(|p| p.slot == *slot && p.condition > 0.0)
+            });
         let operational = all_required && power_kw >= 0.0 && condition > 0.0;
         let light_lux = if operational {
             self.parts.iter().map(|p| p.light_lux).sum::<f32>() * condition
@@ -705,7 +724,10 @@ impl AssembledState {
         Ok(summary)
     }
 
-    pub fn detach_part(&mut self, slot: AssemblySlot) -> Result<(PartSpec, AssemblySummary), AssemblyError> {
+    pub fn detach_part(
+        &mut self,
+        slot: AssemblySlot,
+    ) -> Result<(PartSpec, AssemblySummary), AssemblyError> {
         let idx = self
             .parts
             .iter()
@@ -781,7 +803,11 @@ impl ItemStack {
         let count = self.count.min(qty);
         let lots = self.lots.take(count);
         self.count -= count;
-        Self { count, lots, ..self.clone() }
+        Self {
+            count,
+            lots,
+            ..self.clone()
+        }
     }
 
     pub fn discard(&mut self, qty: u32) {
@@ -792,7 +818,9 @@ impl ItemStack {
 
     pub(crate) fn merge_from(&mut self, source: &mut Self, qty: u32) {
         let moved = qty.min(source.count).min(u32::MAX - self.count);
-        if moved == 0 { return; }
+        if moved == 0 {
+            return;
+        }
         self.lots.append(self.count, source.lots.take(moved), moved);
         self.count += moved;
         source.count -= moved;
@@ -961,11 +989,13 @@ impl Inventory {
     /// Limit withdrawals before changing either end of a transfer. A full
     /// destination must not rearrange the source or its material history.
     pub fn room_for(&self, stack: &ItemStack, max_stack: u32) -> u32 {
-        self.slots.iter().fold(0u32, |total, slot| total.saturating_add(match slot {
-            None => max_stack,
-            Some(held) if held.stacks_with(stack) => max_stack.saturating_sub(held.count),
-            _ => 0,
-        }))
+        self.slots.iter().fold(0u32, |total, slot| {
+            total.saturating_add(match slot {
+                None => max_stack,
+                Some(held) if held.stacks_with(stack) => max_stack.saturating_sub(held.count),
+                _ => 0,
+            })
+        })
     }
 
     pub fn new(slot_count: usize) -> Self {
@@ -976,16 +1006,23 @@ impl Inventory {
 
     /// Whether adding this stack can move at least one item.
     pub fn can_accept(&self, stack: &ItemStack, max_stack: u32) -> bool {
-        stack.count > 0 && max_stack > 0 && self.slots.iter().any(|slot| {
-            slot.as_ref().is_none_or(|held| held.can_merge(stack, max_stack))
-        })
+        stack.count > 0
+            && max_stack > 0
+            && self.slots.iter().any(|slot| {
+                slot.as_ref()
+                    .is_none_or(|held| held.can_merge(stack, max_stack))
+            })
     }
 
     /// Add a stack: top up matching stacks first, then fill empty
     /// slots, splitting at `max_stack`. Returns what did not fit.
     pub fn add(&mut self, mut stack: ItemStack, max_stack: u32) -> Option<ItemStack> {
-        if stack.count == 0 { return None; }
-        if max_stack == 0 { return Some(stack); }
+        if stack.count == 0 {
+            return None;
+        }
+        if max_stack == 0 {
+            return Some(stack);
+        }
         for slot in self.slots.iter_mut().flatten() {
             if slot.can_merge(&stack, max_stack) {
                 let moved = stack.count.min(max_stack - slot.count);
@@ -1008,7 +1045,9 @@ impl Inventory {
     /// Take up to `count` out of one slot. Returns the taken stack;
     /// the slot keeps any rest.
     pub fn remove(&mut self, slot: usize, count: u32) -> Option<ItemStack> {
-        if count == 0 { return None; }
+        if count == 0 {
+            return None;
+        }
         let stack = self.slots.get_mut(slot)?.as_mut()?;
         let taken = stack.split_off_front(count);
         if stack.count == 0 {
@@ -1033,15 +1072,23 @@ impl Inventory {
     /// Usable material across the pack and belt. Physical totals including
     /// reserved deliveries remain available through count_of.
     pub fn count_with(&self, other: Option<&Self>, item: &str) -> u32 {
-        std::iter::once(self).chain(other).fold(0u32, |sum, bag|
-            sum.saturating_add(crate::universe::trade::available_units(bag, |id| id == item)))
+        std::iter::once(self).chain(other).fold(0u32, |sum, bag| {
+            sum.saturating_add(crate::universe::trade::available_units(bag, |id| {
+                id == item
+            }))
+        })
     }
 
-    fn plan_cost(&self, other: Option<&Self>, cost: &[(impl AsRef<str>, u32)])
-        -> Option<crate::universe::trade::Materials> {
+    fn plan_cost(
+        &self,
+        other: Option<&Self>,
+        cost: &[(impl AsRef<str>, u32)],
+    ) -> Option<crate::universe::trade::Materials> {
         let mut plan = crate::universe::trade::Materials::default();
         for (item, qty) in cost {
-            plan.reserve(std::iter::once(self).chain(other), *qty, |id| id == item.as_ref())?;
+            plan.reserve(std::iter::once(self).chain(other), *qty, |id| {
+                id == item.as_ref()
+            })?;
         }
         Some(plan)
     }
@@ -1051,13 +1098,19 @@ impl Inventory {
     }
 
     pub fn pay_with(&mut self, other: Option<&mut Self>, cost: &[(impl AsRef<str>, u32)]) -> bool {
-        let Some(plan) = self.plan_cost(other.as_deref(), cost) else { return false };
+        let Some(plan) = self.plan_cost(other.as_deref(), cost) else {
+            return false;
+        };
         plan.spend(std::iter::once(self).chain(other));
         true
     }
 
-    pub(crate) fn withdrawal(&self, other: Option<&Self>, item: &str, qty: u32)
-        -> Option<crate::universe::trade::Materials> {
+    pub(crate) fn withdrawal(
+        &self,
+        other: Option<&Self>,
+        item: &str,
+        qty: u32,
+    ) -> Option<crate::universe::trade::Materials> {
         self.plan_cost(other, &[(item, qty)])
     }
 
@@ -1713,14 +1766,23 @@ mod tests {
         assert_eq!(gear.effective_inventory_slots(&reg), BASE_INVENTORY_SLOTS);
 
         gear.wear(create(&daypack, 1, &[], 0.0, 2)).unwrap();
-        assert_eq!(gear.effective_inventory_slots(&reg), BASE_INVENTORY_SLOTS + 6);
+        assert_eq!(
+            gear.effective_inventory_slots(&reg),
+            BASE_INVENTORY_SLOTS + 6
+        );
 
         gear.wear(create(&rig, 1, &[], 0.0, 3)).unwrap();
-        assert_eq!(gear.effective_inventory_slots(&reg), BASE_INVENTORY_SLOTS + 14);
+        assert_eq!(
+            gear.effective_inventory_slots(&reg),
+            BASE_INVENTORY_SLOTS + 14
+        );
 
         // Grow inventory dynamically, fill BASE + 4 slots, then unequip both bags and verify lossless overflow.
         let mut inv = Inventory::new(BASE_INVENTORY_SLOTS);
-        assert!(inv.sync_capacity(gear.effective_inventory_slots(&reg)).is_empty());
+        assert!(
+            inv.sync_capacity(gear.effective_inventory_slots(&reg))
+                .is_empty()
+        );
         assert_eq!(inv.slots.len(), BASE_INVENTORY_SLOTS + 14);
         let fill_n = BASE_INVENTORY_SLOTS + 4;
         for i in 0..fill_n {
@@ -1740,8 +1802,18 @@ mod tests {
         pockets.slots[4] = Some(create(&def("scrap"), 1, &[], 0.0, 2));
         pockets.slots[5] = Some(create(&def("wood"), 3, &[], 0.0, 3));
         pockets.compact_and_sort(|_| 20);
-        assert_eq!(pockets.slots[0].as_ref().map(|s| (s.item.as_str(), s.count)), Some(("scrap", 1)));
-        assert_eq!(pockets.slots[1].as_ref().map(|s| (s.item.as_str(), s.count)), Some(("wood", 5)));
+        assert_eq!(
+            pockets.slots[0]
+                .as_ref()
+                .map(|s| (s.item.as_str(), s.count)),
+            Some(("scrap", 1))
+        );
+        assert_eq!(
+            pockets.slots[1]
+                .as_ref()
+                .map(|s| (s.item.as_str(), s.count)),
+            Some(("wood", 5))
+        );
         assert!(pockets.slots[2].is_none());
 
         let mut chest = Inventory::new(6);
@@ -1752,7 +1824,11 @@ mod tests {
             missing_recipe_inputs(&pockets, None, &req),
             vec!["missing 2x scrap".to_string()]
         );
-        assert!(consume_from_inventory_and_nearby(&mut pockets, Some(&mut chest), &req));
+        assert!(consume_from_inventory_and_nearby(
+            &mut pockets,
+            Some(&mut chest),
+            &req
+        ));
         assert_eq!(pockets.count_of("scrap"), 0);
         assert_eq!(chest.count_of("scrap"), 1);
         assert_eq!(pockets.count_of("wood"), 1);
@@ -1763,23 +1839,36 @@ mod tests {
         let mut lamp_stack = create(&def("lamp"), 1, &[], 0.0, 11);
         lamp_stack.assembled = Some(AssembledState::lamp_chassis());
         let lamp = lamp_stack.assembled.as_mut().expect("lamp chassis");
-        assert_eq!(lamp.fit_check(&PartSpec::pump_impeller()), Err(AssemblyError::IncompatibleSlot));
+        assert_eq!(
+            lamp.fit_check(&PartSpec::pump_impeller()),
+            Err(AssemblyError::IncompatibleSlot)
+        );
         let mut broken = PartSpec::lamp_bulb();
         broken.condition = 0.0;
         assert_eq!(lamp.fit_check(&broken), Err(AssemblyError::BrokenPart));
 
         let s1 = lamp.attach_part(PartSpec::lamp_frame()).expect("frame");
         assert!(!s1.operational);
-        assert_eq!(lamp.fit_check(&PartSpec::lamp_frame()), Err(AssemblyError::SlotOccupied));
-        let preview = lamp.preview_attach(&PartSpec::lamp_cell()).expect("preview cell");
+        assert_eq!(
+            lamp.fit_check(&PartSpec::lamp_frame()),
+            Err(AssemblyError::SlotOccupied)
+        );
+        let preview = lamp
+            .preview_attach(&PartSpec::lamp_cell())
+            .expect("preview cell");
         assert!(!preview.operational);
         assert!(preview.power_kw > 0.0);
         lamp.attach_part(PartSpec::lamp_cell()).expect("cell");
-        let preview_full = lamp.preview_attach(&PartSpec::lamp_bulb()).expect("preview bulb");
+        let preview_full = lamp
+            .preview_attach(&PartSpec::lamp_bulb())
+            .expect("preview bulb");
         assert!(preview_full.operational && preview_full.light_lux > 400.0);
         let full = lamp.attach_part(PartSpec::lamp_bulb()).expect("bulb");
         assert_eq!(full, preview_full);
-        assert_eq!(lamp.mesh_parts(), vec!["lamp_frame", "lamp_cell", "lamp_bulb"]);
+        assert_eq!(
+            lamp.mesh_parts(),
+            vec!["lamp_frame", "lamp_cell", "lamp_bulb"]
+        );
 
         let worn = lamp.use_assembled(0.25).expect("use lamp");
         assert!(worn.operational);
@@ -1791,7 +1880,9 @@ mod tests {
         assert_eq!(restored, lamp_stack);
 
         let lamp = lamp_stack.assembled.as_mut().expect("lamp chassis");
-        let (removed, after_detach) = lamp.detach_part(AssemblySlot::Emitter).expect("detach bulb");
+        let (removed, after_detach) = lamp
+            .detach_part(AssemblySlot::Emitter)
+            .expect("detach bulb");
         assert_eq!(removed.id, "lamp_bulb");
         assert!(!after_detach.operational);
         assert_eq!(lamp.use_assembled(0.1), Err(AssemblyError::NotOperational));
@@ -1799,12 +1890,21 @@ mod tests {
         let mut pump_stack = create(&def("pump"), 1, &[], 0.0, 22);
         pump_stack.assembled = Some(AssembledState::pump_chassis());
         let pump = pump_stack.assembled.as_mut().expect("pump chassis");
-        assert_eq!(pump.fit_check(&PartSpec::lamp_bulb()), Err(AssemblyError::IncompatibleSlot));
-        pump.attach_part(PartSpec::pump_frame()).expect("pump frame");
+        assert_eq!(
+            pump.fit_check(&PartSpec::lamp_bulb()),
+            Err(AssemblyError::IncompatibleSlot)
+        );
+        pump.attach_part(PartSpec::pump_frame())
+            .expect("pump frame");
         pump.attach_part(PartSpec::pump_cell()).expect("pump cell");
-        let p_full = pump.attach_part(PartSpec::pump_impeller()).expect("impeller");
+        let p_full = pump
+            .attach_part(PartSpec::pump_impeller())
+            .expect("impeller");
         assert!(p_full.operational && p_full.flow_lpm > 40.0 && p_full.power_kw > 0.0);
-        assert_eq!(pump.mesh_parts(), vec!["pump_frame", "pump_cell", "pump_impeller"]);
+        assert_eq!(
+            pump.mesh_parts(),
+            vec!["pump_frame", "pump_cell", "pump_impeller"]
+        );
         let p_worn = pump.use_assembled(0.5).expect("use pump");
         assert!((p_worn.flow_lpm - 22.5).abs() < 1e-4);
         let p_json = serde_json::to_string(&pump_stack).expect("serialize pump");

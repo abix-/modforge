@@ -113,13 +113,16 @@ impl Brief {
             return None;
         }
         let mut n = crate::roll::salted_index(seed, 0x1A_7E00 + k, total);
-        self.people.iter().find(|(_, w)| {
-            if n < *w {
-                return true;
-            }
-            n -= w;
-            false
-        }).map(|(who, _)| who.as_str())
+        self.people
+            .iter()
+            .find(|(_, w)| {
+                if n < *w {
+                    return true;
+                }
+                n -= w;
+                false
+            })
+            .map(|(who, _)| who.as_str())
     }
 
     /// Generatively scale a base brief to ANY `target_tier` (`1..infinity`),
@@ -214,7 +217,10 @@ fn grow<'a>(
             .flat_map(|(&at, sides)| sides.iter().map(move |&s| (at, s)))
             .filter(|&(at, s)| {
                 let to = next(at, s);
-                to.1 >= 0 && !doors.contains_key(&to) && piece.doors.contains(&back(s)) && fits(to, piece)
+                to.1 >= 0
+                    && !doors.contains_key(&to)
+                    && piece.doors.contains(&back(s))
+                    && fits(to, piece)
             })
             .collect();
         if spots.is_empty() {
@@ -272,7 +278,13 @@ pub fn roll(brief: &Brief, pieces: &[RoomPiece], seed: u64) -> PlanDef {
     // The rooms wanted, the front room first, the rest in rolled order.
     let mut wanted: Vec<(String, bool)> = Vec::new();
     let mut hidden_rooms: Vec<String> = Vec::new();
-    for BriefRoom { room, count: (lo, hi), upstairs, hidden } in &brief.rooms {
+    for BriefRoom {
+        room,
+        count: (lo, hi),
+        upstairs,
+        hidden,
+    } in &brief.rooms
+    {
         for _ in 0..roll.between(*lo, *hi) {
             wanted.push((room.clone(), *upstairs));
             if *hidden {
@@ -289,7 +301,12 @@ pub fn roll(brief: &Brief, pieces: &[RoomPiece], seed: u64) -> PlanDef {
     // When the brief asks for upstairs rooms, place the stairs piece right
     // after the front room so it is never squeezed out by lot bounds.
     if wanted.iter().any(|(_, up)| *up)
-        && let Some(pos) = wanted.iter().enumerate().skip(1).find(|(_, (r, up))| !*up && pieces.iter().any(|p| p.room == *r && p.stair)).map(|(i, _)| i)
+        && let Some(pos) = wanted
+            .iter()
+            .enumerate()
+            .skip(1)
+            .find(|(_, (r, up))| !*up && pieces.iter().any(|p| p.room == *r && p.stair))
+            .map(|(i, _)| i)
     {
         let stairs = wanted.remove(pos);
         wanted.insert(1, stairs);
@@ -304,18 +321,32 @@ pub fn roll(brief: &Brief, pieces: &[RoomPiece], seed: u64) -> PlanDef {
     let mut name_of = |room: &str| {
         let n = named.entry(room.to_string()).or_insert(0);
         *n += 1;
-        if *n == 1 { room.to_string() } else { format!("{room} {n}") }
+        if *n == 1 {
+            room.to_string()
+        } else {
+            format!("{room} {n}")
+        }
     };
     let Some((front, false)) = wanted.first().cloned() else {
         return empty(brief);
     };
-    let entry = pieces.iter().filter(|p| p.room == front && p.doors.contains(&Side::South)).collect::<Vec<_>>();
-    let Some(&first) = (if entry.is_empty() { None } else { Some(roll.pick(&entry)) }) else {
+    let entry = pieces
+        .iter()
+        .filter(|p| p.room == front && p.doors.contains(&Side::South))
+        .collect::<Vec<_>>();
+    let Some(&first) = (if entry.is_empty() {
+        None
+    } else {
+        Some(roll.pick(&entry))
+    }) else {
         return empty(brief);
     };
     down.insert((0, 0), (name_of(&front), first));
     for (room, _) in wanted.iter().skip(1).filter(|(_, up)| !up) {
-        let doors = down.iter().map(|(&c, (_, p))| (c, p.doors.clone())).collect();
+        let doors = down
+            .iter()
+            .map(|(&c, (_, p))| (c, p.doors.clone()))
+            .collect();
         let fits = |to: (i32, i32), piece: &RoomPiece| {
             brief.lot.is_none_or(|lot| {
                 let size = extent(down.iter().map(|(&c, (_, p))| (c, *p)).chain([(to, piece)]));
@@ -338,7 +369,11 @@ pub fn roll(brief: &Brief, pieces: &[RoomPiece], seed: u64) -> PlanDef {
     let mut up_ways: Vec<((i32, i32), Side)> = Vec::new();
     let stair = down.iter().find(|(_, (_, p))| p.stair).map(|(&c, _)| c);
     if let Some(stair) = stair {
-        let upper: Vec<&String> = wanted.iter().filter(|(_, up)| *up).map(|(room, _)| room).collect();
+        let upper: Vec<&String> = wanted
+            .iter()
+            .filter(|(_, up)| *up)
+            .map(|(room, _)| room)
+            .collect();
         if !upper.is_empty() {
             up.insert(stair, ("stairwell".to_string(), None));
         }
@@ -386,8 +421,20 @@ pub fn roll(brief: &Brief, pieces: &[RoomPiece], seed: u64) -> PlanDef {
     // A way joins two rooms from the west or front one, east or north,
     // a door hung in it.
     let way = |&(at, side): &((i32, i32), Side), level: u32, hidden: bool| match side {
-        Side::East | Side::North => PlanWay { from: cell(at), side, door: true, level, hidden },
-        Side::West | Side::South => PlanWay { from: cell(next(at, side)), side: back(side), door: true, level, hidden },
+        Side::East | Side::North => PlanWay {
+            from: cell(at),
+            side,
+            door: true,
+            level,
+            hidden,
+        },
+        Side::West | Side::South => PlanWay {
+            from: cell(next(at, side)),
+            side: back(side),
+            door: true,
+            level,
+            hidden,
+        },
     };
     let plan_ways = ways
         .iter()
@@ -402,26 +449,63 @@ pub fn roll(brief: &Brief, pieces: &[RoomPiece], seed: u64) -> PlanDef {
     // from (Claude's spot).
     for &k in &hidden_ways {
         if let Some((name, _)) = down.get(&ways[k].0) {
-            things.push(PlanThing { thing: HIDDEN_SWITCH.to_string(), room: name.clone(), at: [0.45, 0.45] });
+            things.push(PlanThing {
+                thing: HIDDEN_SWITCH.to_string(),
+                room: name.clone(),
+                at: [0.45, 0.45],
+            });
         }
     }
     for (&at, (name, p)) in &down {
-        plan_rooms.push(PlanRoom { at: cell(at), name: name.clone(), level: 0 });
-        furniture.extend(p.furniture.iter().map(|f| PlanFurniture { room: name.clone(), at: f.at, size: f.size, model: f.model.clone() }));
-        things.extend(p.things.iter().map(|t| PlanThing { thing: t.thing.clone(), room: name.clone(), at: t.at }));
+        plan_rooms.push(PlanRoom {
+            at: cell(at),
+            name: name.clone(),
+            level: 0,
+        });
+        furniture.extend(p.furniture.iter().map(|f| PlanFurniture {
+            room: name.clone(),
+            at: f.at,
+            size: f.size,
+            model: f.model.clone(),
+        }));
+        things.extend(p.things.iter().map(|t| PlanThing {
+            thing: t.thing.clone(),
+            room: name.clone(),
+            at: t.at,
+        }));
     }
     // Upstairs: both furniture and interactive things (plan::things_of
     // places each upstairs thing at its storey's floor height).
     for (&at, (name, p)) in &up {
-        plan_rooms.push(PlanRoom { at: cell(at), name: name.clone(), level: 1 });
+        plan_rooms.push(PlanRoom {
+            at: cell(at),
+            name: name.clone(),
+            level: 1,
+        });
         for f in p.iter().flat_map(|p| &p.furniture) {
-            furniture.push(PlanFurniture { room: name.clone(), at: f.at, size: f.size, model: f.model.clone() });
+            furniture.push(PlanFurniture {
+                room: name.clone(),
+                at: f.at,
+                size: f.size,
+                model: f.model.clone(),
+            });
         }
         for t in p.iter().flat_map(|p| &p.things) {
-            things.push(PlanThing { thing: t.thing.clone(), room: name.clone(), at: t.at });
+            things.push(PlanThing {
+                thing: t.thing.clone(),
+                room: name.clone(),
+                at: t.at,
+            });
         }
     }
-    let stairs = stair.filter(|_| !up.is_empty()).map(|s| PlanStair { from: cell(s), level: 0 }).into_iter().collect();
+    let stairs = stair
+        .filter(|_| !up.is_empty())
+        .map(|s| PlanStair {
+            from: cell(s),
+            level: 0,
+        })
+        .into_iter()
+        .collect();
     PlanDef {
         name: brief.place.clone(),
         about: String::new(),
@@ -430,7 +514,11 @@ pub fn roll(brief: &Brief, pieces: &[RoomPiece], seed: u64) -> PlanDef {
         rows,
         rooms: plan_rooms,
         ways: plan_ways,
-        exits: vec![PlanExit { from: cell((0, 0)), side: Side::South, width: brief.entry }],
+        exits: vec![PlanExit {
+            from: cell((0, 0)),
+            side: Side::South,
+            width: brief.entry,
+        }],
         furniture,
         things,
         outside: Vec::new(),
@@ -452,9 +540,17 @@ fn empty(brief: &Brief) -> PlanDef {
         edge: false,
         columns: vec![4.0],
         rows: vec![4.0],
-        rooms: vec![PlanRoom { at: (0, 0), name: "room".to_string(), level: 0 }],
+        rooms: vec![PlanRoom {
+            at: (0, 0),
+            name: "room".to_string(),
+            level: 0,
+        }],
         ways: Vec::new(),
-        exits: vec![PlanExit { from: (0, 0), side: Side::South, width: brief.entry }],
+        exits: vec![PlanExit {
+            from: (0, 0),
+            side: Side::South,
+            width: brief.entry,
+        }],
         furniture: Vec::new(),
         things: Vec::new(),
         outside: Vec::new(),

@@ -49,7 +49,9 @@ pub fn fill(to: &mut ItemStack, from: &mut f32, items: &ItemRegistry) -> f32 {
 /// Pours one container into another, as much as the one poured into has
 /// room for. Answers the litres poured.
 pub fn pour(from: &mut ItemStack, to: &mut ItemStack, items: &ItemRegistry) -> f32 {
-    if !drawable(from) { return 0.0; }
+    if !drawable(from) {
+        return 0.0;
+    }
     let room = fillable(to, items);
     transfer(&mut from.litres, &mut to.litres, room, f32::INFINITY)
 }
@@ -87,16 +89,26 @@ pub fn take_from(held: &mut Inventory, most: f32) -> f32 {
 /// Personal recipes may spend only unreserved water in registered containers.
 pub fn take_personal_water(held: &mut Inventory, items: &ItemRegistry, most: f32) -> f32 {
     take_from_where(held, most, |stack| {
-        stack.available_for_use() && stack.litres.is_finite()
-            && items.def(&stack.item).and_then(|def| def.holds_litres)
+        stack.available_for_use()
+            && stack.litres.is_finite()
+            && items
+                .def(&stack.item)
+                .and_then(|def| def.holds_litres)
                 .is_some_and(|capacity| stack.litres <= capacity)
     })
 }
 
 fn take_from_where(held: &mut Inventory, most: f32, eligible: impl Fn(&ItemStack) -> bool) -> f32 {
     let mut taken = 0.0;
-    for stack in held.slots.iter_mut().flatten().filter(|s| drawable(s) && eligible(s)) {
-        if taken >= most { break; }
+    for stack in held
+        .slots
+        .iter_mut()
+        .flatten()
+        .filter(|s| drawable(s) && eligible(s))
+    {
+        if taken >= most {
+            break;
+        }
         let left = most - taken;
         transfer(&mut stack.litres, &mut taken, f32::INFINITY, left);
     }
@@ -106,15 +118,28 @@ fn take_from_where(held: &mut Inventory, most: f32, eligible: impl Fn(&ItemStack
 /// Only single containers can change their contents in place. Total
 /// stock and capacity still include bottles that must first be split.
 pub fn pourable_litres(held: &Inventory) -> f32 {
-    held.slots.iter().flatten().filter(|s| drawable(s)).map(|s| s.litres).sum()
+    held.slots
+        .iter()
+        .flatten()
+        .filter(|s| drawable(s))
+        .map(|s| s.litres)
+        .sum()
 }
 
 pub fn fillable_room(held: &Inventory, items: &ItemRegistry) -> f32 {
-    held.slots.iter().flatten().map(|s| fillable(s, items)).sum()
+    held.slots
+        .iter()
+        .flatten()
+        .map(|s| fillable(s, items))
+        .sum()
 }
 
 pub fn fillable(stack: &ItemStack, items: &ItemRegistry) -> f32 {
-    if stack.count == 1 { room(stack, items) } else { 0.0 }
+    if stack.count == 1 {
+        room(stack, items)
+    } else {
+        0.0
+    }
 }
 
 /// The same serving the next draw can supply, without changing the
@@ -123,7 +148,9 @@ pub fn serving_available(tank: &Inventory) -> f32 {
     let mut litres = 0.0;
     for stack in tank.slots.iter().flatten().filter(|s| drawable(s)) {
         litres += stack.litres;
-        if litres >= MOUTHFUL { return 1.0; }
+        if litres >= MOUTHFUL {
+            return 1.0;
+        }
     }
     litres / MOUTHFUL
 }
@@ -139,9 +166,13 @@ pub fn draw_serving(tank: &mut Inventory) -> f32 {
 pub fn pour_into(held: &mut Inventory, from: &mut f32, items: &ItemRegistry) -> f32 {
     let mut poured = 0.0;
     for stack in held.slots.iter_mut().flatten() {
-        if *from <= 0.0 { break; }
+        if *from <= 0.0 {
+            break;
+        }
         let room = fillable(stack, items);
-        if room <= 0.0 { continue; }
+        if room <= 0.0 {
+            continue;
+        }
         poured += transfer(from, &mut stack.litres, room, f32::INFINITY);
     }
     poured

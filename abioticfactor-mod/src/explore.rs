@@ -32,7 +32,9 @@ static WALKING_TO: Mutex<BTreeMap<String, Option<u64>>> = Mutex::new(BTreeMap::n
 
 /// Her clock for memory: seconds since 1970, the same across sessions.
 pub(crate) fn now() -> u64 {
-    SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs())
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs())
 }
 
 /// The game's position as memory keeps it (glam, as every modforge person).
@@ -102,7 +104,11 @@ fn cycle(args: &Value) -> Result<Value, String> {
             Some(thing) => {
                 if done || flat_distance(&here, &to_point(thing.position)) <= VISIT_DISTANCE {
                     memory.visited(thing.key, now());
-                    ueforge::log!("AI player {name} finished with {} ({}): {status}", thing.key, thing.kind);
+                    ueforge::log!(
+                        "AI player {name} finished with {} ({}): {status}",
+                        thing.key,
+                        thing.kind
+                    );
                     WALKING_TO.lock().remove(&name);
                     save(&memory)?;
                 } else {
@@ -119,7 +125,8 @@ fn cycle(args: &Value) -> Result<Value, String> {
         .iter()
         .filter(|k| k.checked_at.is_none())
         .min_by(|a, b| {
-            flat_distance(&here, &to_point(a.position)).total_cmp(&flat_distance(&here, &to_point(b.position)))
+            flat_distance(&here, &to_point(a.position))
+                .total_cmp(&flat_distance(&here, &to_point(b.position)))
         })
         .map(|k| (k.key, to_point(k.position), k.kind.clone()));
     let Some((target, location, class)) = next else {
@@ -195,9 +202,16 @@ fn explore(args: &Value) -> Result<Value, String> {
 /// What she remembers: every thing she knows, and which she has been to.
 fn memory(args: &Value) -> Result<Value, String> {
     let name = crate::ai_player::player_name(args)?;
-    let memory = load_memory(&crate::ai_player::session_directory(&name)?).map_err(|e| e.to_string())?;
-    let visited = memory.known.iter().filter(|k| k.checked_at.is_some()).count();
-    Ok(json!({"name": name, "things": memory.known.len(), "visited": visited, "known": memory.known}))
+    let memory =
+        load_memory(&crate::ai_player::session_directory(&name)?).map_err(|e| e.to_string())?;
+    let visited = memory
+        .known
+        .iter()
+        .filter(|k| k.checked_at.is_some())
+        .count();
+    Ok(
+        json!({"name": name, "things": memory.known.len(), "visited": visited, "known": memory.known}),
+    )
 }
 
 pub fn register() {

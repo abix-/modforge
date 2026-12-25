@@ -76,7 +76,9 @@ pub fn accepts(values: &Values, terms: Terms, gives: &[ItemStack], gets: &[ItemS
     let (ask, credit) = terms.quote(values.worth(gives), values.worth(gets));
     // A gift is explicit. Unpriced goods cannot be taken for free or
     // exchanged for other unpriced goods to earn a trading relationship.
-    if gives.is_empty() { return !gets.is_empty(); }
+    if gives.is_empty() {
+        return !gets.is_empty();
+    }
     ask > 0.0 && credit >= ask
 }
 
@@ -97,32 +99,58 @@ pub fn suggest(
 }
 
 pub fn suggest_with_limit(
-    values: &Values, terms: Terms, mine: &Inventory, theirs: &Inventory, wanted: Option<&str>,
+    values: &Values,
+    terms: Terms,
+    mine: &Inventory,
+    theirs: &Inventory,
+    wanted: Option<&str>,
     limit: impl Fn(&str, &str) -> u32,
 ) -> Option<(Offer, Offer)> {
     let mut best = None;
     for (i, own) in mine.slots.iter().enumerate() {
         let Some(own) = own else { continue };
-        if !tradable(own) || Some(own.item.as_str()) == wanted
-            || (own.note.is_some() && crate::universe::work::Serving::read(own).is_none()) {
+        if !tradable(own)
+            || Some(own.item.as_str()) == wanted
+            || (own.note.is_some() && crate::universe::work::Serving::read(own).is_none())
+        {
             continue;
         }
         let value = values.of(&own.item);
-        if value == 0 { continue; }
+        if value == 0 {
+            continue;
+        }
         for (j, other) in theirs.slots.iter().enumerate() {
             let Some(other) = other else { continue };
             let price = values.of(&other.item);
-            if own.item == other.item || price == 0 || !tradable(other) { continue; }
+            if own.item == other.item || price == 0 || !tradable(other) {
+                continue;
+            }
             let mut low = 0;
-            let mut high = other.count.min(u32::MAX / price).min(limit(&own.item, &other.item));
+            let mut high = other
+                .count
+                .min(u32::MAX / price)
+                .min(limit(&own.item, &other.item));
             while low < high {
                 let mid = low + (high - low).div_ceil(2);
                 let (ask, credit) = terms.quote(price * mid, value);
-                if ask <= credit { low = mid; } else { high = mid - 1; }
+                if ask <= credit {
+                    low = mid;
+                } else {
+                    high = mid - 1;
+                }
             }
-            if low == 0 { continue; }
+            if low == 0 {
+                continue;
+            }
             let (ask, credit) = terms.quote(price * low, value);
-            let score = (wanted != Some(other.item.as_str()), credit - ask, value, i, j, low);
+            let score = (
+                wanted != Some(other.item.as_str()),
+                credit - ask,
+                value,
+                i,
+                j,
+                low,
+            );
             if best.is_none_or(|previous| score < previous) {
                 best = Some(score);
             }
@@ -147,8 +175,12 @@ pub fn pay_for(
 /// Apply the same quantity limit to currency and other goods. A caller
 /// may share a single allowance across several slots and substitutes.
 pub fn pay_with_limit(
-    values: &Values, terms: Terms, wanted: &[ItemStack], purse: &Inventory,
-    spare: impl Fn(&str) -> bool, mut limit: impl FnMut(&str, u32) -> u32,
+    values: &Values,
+    terms: Terms,
+    wanted: &[ItemStack],
+    purse: &Inventory,
+    spare: impl Fn(&str) -> bool,
+    mut limit: impl FnMut(&str, u32) -> u32,
 ) -> Option<Offer> {
     let mut slots: Vec<usize> = (0..purse.slots.len())
         .filter(|&i| {
@@ -160,7 +192,9 @@ pub fn pay_with_limit(
     slots.sort_by_key(|&i| purse.slots[i].as_ref().is_some_and(|s| s.item != CURRENCY));
     let mut offer: Offer = Vec::new();
     for slot in slots {
-        let have = purse.slots[slot].as_ref().map_or(0, |s| s.count.min(limit(&s.item, s.count)));
+        let have = purse.slots[slot]
+            .as_ref()
+            .map_or(0, |s| s.count.min(limit(&s.item, s.count)));
         for _ in 0..have {
             match offer.iter_mut().find(|(s, _)| *s == slot) {
                 Some((_, n)) => *n += 1,
@@ -185,7 +219,8 @@ pub fn offered(inventory: &Inventory, offer: &Offer) -> Option<Vec<ItemStack>> {
                 return None;
             }
             let stack = inventory.slots.get(slot)?.as_ref()?;
-            (tradable(stack) && count > 0 && count <= stack.count).then(|| stack.clone().split_off_front(count))
+            (tradable(stack) && count > 0 && count <= stack.count)
+                .then(|| stack.clone().split_off_front(count))
         })
         .collect()
 }
@@ -215,13 +250,25 @@ pub fn exchange(
     let from_b = take(&mut b2, b_offers);
     for stack in from_a {
         let size = max_stack(&stack.item);
-        if b2.add(stack.acquired_by(crate::world_lifecycle::ResolutionPath::Trade), size).is_some() {
+        if b2
+            .add(
+                stack.acquired_by(crate::world_lifecycle::ResolutionPath::Trade),
+                size,
+            )
+            .is_some()
+        {
             return Err("no room for it".to_string());
         }
     }
     for stack in from_b {
         let size = max_stack(&stack.item);
-        if a2.add(stack.acquired_by(crate::world_lifecycle::ResolutionPath::Trade), size).is_some() {
+        if a2
+            .add(
+                stack.acquired_by(crate::world_lifecycle::ResolutionPath::Trade),
+                size,
+            )
+            .is_some()
+        {
             return Err("no room for it".to_string());
         }
     }
@@ -362,7 +409,12 @@ mod tests {
         assert_eq!(give, vec![(1, 1)]);
         assert_eq!(get, vec![(0, 4)]);
         assert_eq!(mine.count_of("canned food"), 2);
-        assert!(accepts(&values(), terms, &offered(&theirs, &get).unwrap(), &offered(&mine, &give).unwrap()));
+        assert!(accepts(
+            &values(),
+            terms,
+            &offered(&theirs, &get).unwrap(),
+            &offered(&mine, &give).unwrap()
+        ));
         assert!(exchange(&mut mine, &mut theirs, &vec![(1, 2), (1, 1)], &get, |_| 100).is_err());
         assert_eq!(theirs.count_of("scrap"), 12);
         assert_eq!(mine.count_of("canned food"), 2);

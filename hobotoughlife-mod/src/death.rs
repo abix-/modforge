@@ -23,7 +23,13 @@ use unityforge::mono::{LogLevel, MonoObject, log};
 
 const CLASS: &str = "Il2CppGame.Character";
 /// The five stats RespawnCharacter lowers, by their getters.
-const STATS: [&str; 5] = ["get_Health", "get_Food", "get_Morale", "get_Freshness", "get_Warm"];
+const STATS: [&str; 5] = [
+    "get_Health",
+    "get_Food",
+    "get_Morale",
+    "get_Freshness",
+    "get_Warm",
+];
 
 static ENABLED: AtomicBool = AtomicBool::new(true);
 /// The Character handle the prefix took for the postfix. 0 = none.
@@ -34,11 +40,17 @@ static MAX_BEFORE: AtomicU32 = AtomicU32::new(0);
 pub fn install() {
     match patch_prefix_ctx(CLASS, "Respawn", HookCtx::Instance, before_respawn) {
         Ok(h) => HOOK_REGISTRY.register(h),
-        Err(e) => log(LogLevel::Error, &format!("no stat loss on death: prefix: {e}")),
+        Err(e) => log(
+            LogLevel::Error,
+            &format!("no stat loss on death: prefix: {e}"),
+        ),
     }
     match patch_postfix(CLASS, "Respawn", after_respawn) {
         Ok(h) => HOOK_REGISTRY.register(h),
-        Err(e) => log(LogLevel::Error, &format!("no stat loss on death: postfix: {e}")),
+        Err(e) => log(
+            LogLevel::Error,
+            &format!("no stat loss on death: postfix: {e}"),
+        ),
     }
     OP_REGISTRY.register(OpDef::new(
         "no_stat_loss_on_death",

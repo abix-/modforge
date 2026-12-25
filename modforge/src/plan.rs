@@ -119,8 +119,16 @@ pub fn hidden_doors(def: &PlanDef, front: Vec2) -> Vec<Vec2> {
             }
             let (here, there) = (room_at(def, c, r), room_at(def, other.0, other.1));
             let wall = match w.side {
-                Side::East => Vec3::new(here.x + (there.x - here.x).signum() * def.columns[c] / 2.0, 0.0, here.z),
-                _ => Vec3::new(here.x, 0.0, here.z + (there.z - here.z).signum() * def.rows[r] / 2.0),
+                Side::East => Vec3::new(
+                    here.x + (there.x - here.x).signum() * def.columns[c] / 2.0,
+                    0.0,
+                    here.z,
+                ),
+                _ => Vec3::new(
+                    here.x,
+                    0.0,
+                    here.z + (there.z - here.z).signum() * def.rows[r] / 2.0,
+                ),
             };
             Some(turn(wall, front))
         })
@@ -174,7 +182,12 @@ pub struct PlanOutside {
 fn room_at(def: &PlanDef, c: usize, r: usize) -> Vec3 {
     let xs = spaced(&def.columns, 1.0);
     let zs = spaced(&def.rows, -1.0);
-    let mid = Vec3::new((xs[0] + xs[xs.len() - 1]) / 2.0, 0.0, (zs[0] + zs[zs.len() - 1]) / 2.0).round();
+    let mid = Vec3::new(
+        (xs[0] + xs[xs.len() - 1]) / 2.0,
+        0.0,
+        (zs[0] + zs[zs.len() - 1]) / 2.0,
+    )
+    .round();
     Vec3::new(xs[c], 0.0, zs[r]) - mid
 }
 
@@ -198,15 +211,30 @@ pub fn build(def: &PlanDef, front: Vec2, seed: u64) -> StructureDef {
     let mut furniture = Vec::new();
     let mut lights = Vec::new();
     let mut stairs = Vec::new();
-    for PlanRoom { at: (c, r), name, level } in &def.rooms {
+    for PlanRoom {
+        at: (c, r),
+        name,
+        level,
+    } in &def.rooms
+    {
         let (c, r, level) = (*c, *r, *level);
         let (w, l) = (def.columns[c], def.rows[r]);
         let origin = room_at(def, c, r) + Vec3::Y * level_height(def, level);
         // A room with one over it has that room's floor for its ceiling;
         // a room a stair comes up into is open over the flight.
-        let covered = def.rooms.iter().any(|o| o.at == (c, r) && o.level == level + 1);
-        let stair_below = level > 0 && def.stairs.iter().any(|s| s.from == (c, r) && s.level + 1 == level);
-        let climbing = def.stairs.iter().any(|s| s.from == (c, r) && s.level == level);
+        let covered = def
+            .rooms
+            .iter()
+            .any(|o| o.at == (c, r) && o.level == level + 1);
+        let stair_below = level > 0
+            && def
+                .stairs
+                .iter()
+                .any(|s| s.from == (c, r) && s.level + 1 == level);
+        let climbing = def
+            .stairs
+            .iter()
+            .any(|s| s.from == (c, r) && s.level == level);
         let west = -w * 0.5 + 1.6;
         let east = west + 2.0 * PLAN_STAIR_WIDTH;
         if climbing {
@@ -214,27 +242,40 @@ pub fn build(def: &PlanDef, front: Vec2, seed: u64) -> StructureDef {
             // shared north landing and south apron divide the remaining depth.
             // Match the room's snapped wall grid so the turn and doorway
             // retain their full depth, even in an odd-width room.
-            let origin = Vec3::new((origin.x - w * 0.5).round() + w * 0.5,
-                origin.y, (origin.z - l * 0.5).round() + l * 0.5);
+            let origin = Vec3::new(
+                (origin.x - w * 0.5).round() + w * 0.5,
+                origin.y,
+                (origin.z - l * 0.5).round() + l * 0.5,
+            );
             let rise = def.height * 0.5;
             let run = crate::structure::stair_steps(rise) as f32 * crate::structure::STEP_DEPTH;
             let apron = (l - run) * 0.5;
             let south = run * 0.5;
             stairs.push(StairDef {
                 base: origin + Vec3::new(west + PLAN_STAIR_WIDTH * 0.5, 0.0, south),
-                side: Side::North, width: PLAN_STAIR_WIDTH, rise, landing: 0.0,
+                side: Side::North,
+                width: PLAN_STAIR_WIDTH,
+                rise,
+                landing: 0.0,
             });
             stairs.push(StairDef {
                 base: origin + Vec3::new(east - PLAN_STAIR_WIDTH * 0.5, rise, -south),
-                side: Side::South, width: PLAN_STAIR_WIDTH, rise, landing: 0.0,
+                side: Side::South,
+                width: PLAN_STAIR_WIDTH,
+                rise,
+                landing: 0.0,
             });
             // The engine places stair solids on top of the level slab.
             let mut deck = |x0: f32, x1: f32, z0: f32, z1: f32, y: f32| {
-                if x1 <= x0 || z1 <= z0 { return; }
+                if x1 <= x0 || z1 <= z0 {
+                    return;
+                }
                 furniture.push(SolidDef {
                     center: origin + Vec3::new((x0 + x1) * 0.5, y - SLAB * 0.5, (z0 + z1) * 0.5),
                     size: Vec3::new(x1 - x0, SLAB, z1 - z0),
-                    color: def.floor, model: None, yaw: 0.0,
+                    color: def.floor,
+                    model: None,
+                    yaw: 0.0,
                 });
             };
             deck(west, east, -l * 0.5, -south, rise);
@@ -243,7 +284,14 @@ pub fn build(def: &PlanDef, front: Vec2, seed: u64) -> StructureDef {
             deck(east, w * 0.5, -l * 0.5, south, def.height);
         }
         let mut openings: Vec<Opening> = Vec::new();
-        for &PlanWay { from: (wc, wr), side, door: hung, level: on, .. } in &def.ways {
+        for &PlanWay {
+            from: (wc, wr),
+            side,
+            door: hung,
+            level: on,
+            ..
+        } in &def.ways
+        {
             if on != level {
                 continue;
             }
@@ -253,10 +301,20 @@ pub fn build(def: &PlanDef, front: Vec2, seed: u64) -> StructureDef {
                 _ => continue,
             };
             if (wc, wr) == (c, r) {
-                openings.push(Opening { door: hung, ..door(side, 0.0) });
+                openings.push(Opening {
+                    door: hung,
+                    ..door(side, 0.0)
+                });
             } else if other == (c, r) {
-                let back = if side == Side::East { Side::West } else { Side::South };
-                openings.push(Opening { door: false, ..door(back, 0.0) });
+                let back = if side == Side::East {
+                    Side::West
+                } else {
+                    Side::South
+                };
+                openings.push(Opening {
+                    door: false,
+                    ..door(back, 0.0)
+                });
             }
         }
         for &PlanExit { from, side, width } in &def.exits {
@@ -270,12 +328,21 @@ pub fn build(def: &PlanDef, front: Vec2, seed: u64) -> StructureDef {
         }
         // Windows on the front's outside walls a door is not on, and by
         // chance on the sides.
-        let outside = [(Side::South, r == 0), (Side::West, c == 0), (Side::East, c == last_col), (Side::North, r == last_row)];
+        let outside = [
+            (Side::South, r == 0),
+            (Side::West, c == 0),
+            (Side::East, c == last_col),
+            (Side::North, r == last_row),
+        ];
         for (side, out) in outside {
             if !out || openings.iter().any(|o| o.side == side) {
                 continue;
             }
-            let run = if matches!(side, Side::North | Side::South) { w } else { l };
+            let run = if matches!(side, Side::North | Side::South) {
+                w
+            } else {
+                l
+            };
             if side == Side::South || (side != Side::North && roll.chance(500)) {
                 let s = (run / 2.0 - 1.0).max(0.0);
                 openings.push(window(side, roll.measure(-s, s)));
@@ -292,19 +359,37 @@ pub fn build(def: &PlanDef, front: Vec2, seed: u64) -> StructureDef {
         for f in def.furniture.iter().filter(|f| &f.room == name) {
             let ([fx, fz], [sx, sy, sz]) = (f.at, f.size);
             let size = Vec3::new(sx.min(w - 0.4), sy, sz.min(l - 0.4));
-            let dx = (fx * w).clamp(-(w / 2.0 - size.x / 2.0 - 0.1), w / 2.0 - size.x / 2.0 - 0.1);
-            let dz = (fz * l).clamp(-(l / 2.0 - size.z / 2.0 - 0.1), l / 2.0 - size.z / 2.0 - 0.1);
+            let dx = (fx * w).clamp(
+                -(w / 2.0 - size.x / 2.0 - 0.1),
+                w / 2.0 - size.x / 2.0 - 0.1,
+            );
+            let dz = (fz * l).clamp(
+                -(l / 2.0 - size.z / 2.0 - 0.1),
+                l / 2.0 - size.z / 2.0 - 0.1,
+            );
             // Keep rendered furniture and its solid together outside both flights.
             let (dx, size) = if climbing && dx + size.x * 0.5 > west && dx - size.x * 0.5 < east {
                 let span = w * 0.5 - east - 0.3;
                 let size = Vec3::new(size.x.min(span.max(0.1)), size.y, size.z);
                 (east + 0.15 + size.x * 0.5, size)
-            } else { (dx, size) };
+            } else {
+                (dx, size)
+            };
             let model = f.model.clone().filter(|m| !m.is_empty());
             let yaw = inward_wall_yaw(Vec2::new(dx, dz), Vec2::new(w, l), 0);
-            furniture.push(SolidDef { center: origin + Vec3::new(dx, size.y / 2.0, dz), size, color: def.furniture_color, model, yaw });
+            furniture.push(SolidDef {
+                center: origin + Vec3::new(dx, size.y / 2.0, dz),
+                size,
+                color: def.furniture_color,
+                model,
+                yaw,
+            });
         }
-        lights.push(LightDef { position: origin + Vec3::new(0.0, def.height - 0.4, 0.0), color: [1.0, 0.95, 0.85], intensity: 400_000.0 });
+        lights.push(LightDef {
+            position: origin + Vec3::new(0.0, def.height - 0.4, 0.0),
+            color: [1.0, 0.95, 0.85],
+            intensity: 400_000.0,
+        });
     }
     let plan = StructureDef {
         name: def.name.clone(),
@@ -331,21 +416,42 @@ pub fn room_spots(def: &PlanDef, front: Vec2) -> Vec<(&str, Vec2)> {
         .iter()
         .map(|room| {
             let (c, r) = room.at;
-            (room.name.as_str(), turn(room_at(def, c, r) + Vec3::new(0.0, 0.0, 0.35 * def.rows[r]), front))
+            (
+                room.name.as_str(),
+                turn(
+                    room_at(def, c, r) + Vec3::new(0.0, 0.0, 0.35 * def.rows[r]),
+                    front,
+                ),
+            )
         })
         .collect()
 }
 
 /// Unturned room-local `(dx, dz, size_x, size_z)` for one furniture piece in a room.
-fn room_furniture_local(def: &PlanDef, c: usize, r: usize, level: u32, f: &PlanFurniture) -> (f32, f32, f32, f32) {
+fn room_furniture_local(
+    def: &PlanDef,
+    c: usize,
+    r: usize,
+    level: u32,
+    f: &PlanFurniture,
+) -> (f32, f32, f32, f32) {
     let (w, l) = (def.columns[c], def.rows[r]);
-    let climbing = def.stairs.iter().any(|s| s.from == (c, r) && s.level == level);
+    let climbing = def
+        .stairs
+        .iter()
+        .any(|s| s.from == (c, r) && s.level == level);
     let west = -w * 0.5 + 1.6;
     let east = west + 2.0 * PLAN_STAIR_WIDTH;
     let ([fx, fz], [sx, sy, sz]) = (f.at, f.size);
     let size = Vec3::new(sx.min(w - 0.4), sy, sz.min(l - 0.4));
-    let dx = (fx * w).clamp(-(w / 2.0 - size.x / 2.0 - 0.1), w / 2.0 - size.x / 2.0 - 0.1);
-    let dz = (fz * l).clamp(-(l / 2.0 - size.z / 2.0 - 0.1), l / 2.0 - size.z / 2.0 - 0.1);
+    let dx = (fx * w).clamp(
+        -(w / 2.0 - size.x / 2.0 - 0.1),
+        w / 2.0 - size.x / 2.0 - 0.1,
+    );
+    let dz = (fz * l).clamp(
+        -(l / 2.0 - size.z / 2.0 - 0.1),
+        l / 2.0 - size.z / 2.0 - 0.1,
+    );
     let (dx, size) = if climbing && dx + size.x * 0.5 > west && dx - size.x * 0.5 < east {
         let span = w * 0.5 - east - 0.3;
         let size = Vec3::new(size.x.min(span.max(0.1)), size.y, size.z);
@@ -361,7 +467,12 @@ fn room_furniture_local(def: &PlanDef, c: usize, r: usize, level: u32, f: &PlanF
 pub fn room_furniture_footprints(def: &PlanDef, front: Vec2) -> Vec<(Vec2, Vec2)> {
     let odd_turn = quarters_for(front) % 2 == 1;
     let mut out = Vec::new();
-    for PlanRoom { at: (c, r), name, level } in &def.rooms {
+    for PlanRoom {
+        at: (c, r),
+        name,
+        level,
+    } in &def.rooms
+    {
         if *level != 0 {
             continue;
         }
@@ -384,7 +495,10 @@ pub fn room_furniture_footprints(def: &PlanDef, front: Vec2) -> Vec<(Vec2, Vec2)
 /// Build a room-local `WorldFootprints` pre-populated with furniture, doorway aprons,
 /// and outer wall boundaries so indoor `PlanThing` placement stays inside the room
 /// and clear of furniture and doorways.
-fn build_room_footprints(def: &PlanDef, room: &PlanRoom) -> crate::universe::space::WorldFootprints {
+fn build_room_footprints(
+    def: &PlanDef,
+    room: &PlanRoom,
+) -> crate::universe::space::WorldFootprints {
     use crate::universe::space::{FootprintKind, FootprintRect, WorldFootprints};
 
     let (c, r) = room.at;
@@ -425,21 +539,47 @@ fn build_room_footprints(def: &PlanDef, room: &PlanRoom) -> crate::universe::spa
 
     for f in def.furniture.iter().filter(|f| f.room == room.name) {
         let (dx, dz, sx, sz) = room_furniture_local(def, c, r, room.level, f);
-        fp.reserve_center(FootprintKind::FURNITURE, Vec2::new(dx, dz), Vec2::new(sx * 0.5, sz * 0.5));
+        fp.reserve_center(
+            FootprintKind::FURNITURE,
+            Vec2::new(dx, dz),
+            Vec2::new(sx * 0.5, sz * 0.5),
+        );
     }
 
     let mut reserve_apron = |side: Side, width: f32| {
         let half_w = width.max(1.2) * 0.5 + 0.2;
         let depth = 0.6;
         match side {
-            Side::South => fp.reserve_center(FootprintKind::DOOR_APRON, Vec2::new(0.0, l * 0.5 - depth), Vec2::new(half_w, depth)),
-            Side::North => fp.reserve_center(FootprintKind::DOOR_APRON, Vec2::new(0.0, -l * 0.5 + depth), Vec2::new(half_w, depth)),
-            Side::East => fp.reserve_center(FootprintKind::DOOR_APRON, Vec2::new(w * 0.5 - depth, 0.0), Vec2::new(depth, half_w)),
-            Side::West => fp.reserve_center(FootprintKind::DOOR_APRON, Vec2::new(-w * 0.5 + depth, 0.0), Vec2::new(depth, half_w)),
+            Side::South => fp.reserve_center(
+                FootprintKind::DOOR_APRON,
+                Vec2::new(0.0, l * 0.5 - depth),
+                Vec2::new(half_w, depth),
+            ),
+            Side::North => fp.reserve_center(
+                FootprintKind::DOOR_APRON,
+                Vec2::new(0.0, -l * 0.5 + depth),
+                Vec2::new(half_w, depth),
+            ),
+            Side::East => fp.reserve_center(
+                FootprintKind::DOOR_APRON,
+                Vec2::new(w * 0.5 - depth, 0.0),
+                Vec2::new(depth, half_w),
+            ),
+            Side::West => fp.reserve_center(
+                FootprintKind::DOOR_APRON,
+                Vec2::new(-w * 0.5 + depth, 0.0),
+                Vec2::new(depth, half_w),
+            ),
         }
     };
 
-    for &PlanWay { from: (wc, wr), side, level: on, .. } in &def.ways {
+    for &PlanWay {
+        from: (wc, wr),
+        side,
+        level: on,
+        ..
+    } in &def.ways
+    {
         if on != room.level {
             continue;
         }
@@ -451,7 +591,11 @@ fn build_room_footprints(def: &PlanDef, room: &PlanRoom) -> crate::universe::spa
         if (wc, wr) == (c, r) {
             reserve_apron(side, 1.2);
         } else if other == (c, r) {
-            let back = if side == Side::East { Side::West } else { Side::South };
+            let back = if side == Side::East {
+                Side::West
+            } else {
+                Side::South
+            };
             reserve_apron(back, 1.2);
         }
     }
@@ -473,8 +617,10 @@ fn build_room_footprints(def: &PlanDef, room: &PlanRoom) -> crate::universe::spa
 pub fn things_of(def: &PlanDef, front: Vec2) -> Vec<(&str, Vec3)> {
     use crate::universe::space::FootprintKind;
 
-    let mut room_fps: std::collections::BTreeMap<(usize, usize, u32), crate::universe::space::WorldFootprints> =
-        std::collections::BTreeMap::new();
+    let mut room_fps: std::collections::BTreeMap<
+        (usize, usize, u32),
+        crate::universe::space::WorldFootprints,
+    > = std::collections::BTreeMap::new();
     let blocked = FootprintKind::FURNITURE
         | FootprintKind::DOOR_APRON
         | FootprintKind::PROP
@@ -492,13 +638,25 @@ pub fn things_of(def: &PlanDef, front: Vec2) -> Vec<(&str, Vec3)> {
             let lim_x = (w * 0.5 - 0.5).max(0.0);
             let lim_z = (l * 0.5 - 0.5).max(0.0);
             let pref = Vec2::new((fx * w).clamp(-lim_x, lim_x), (fz * l).clamp(-lim_z, lim_z));
-            let fwd = if pref.length_squared() > 1e-4 { -pref.normalize() } else { Vec2::Y };
+            let fwd = if pref.length_squared() > 1e-4 {
+                -pref.normalize()
+            } else {
+                Vec2::Y
+            };
             let max_r = (w.max(l) * 0.75).max(3.0);
             let fp = room_fps
                 .entry((c, r, room.level))
                 .or_insert_with(|| build_room_footprints(def, room));
             let local = fp
-                .place_and_reserve(FootprintKind::PROP, pref, fwd, thing_half, 0.1, max_r, blocked)
+                .place_and_reserve(
+                    FootprintKind::PROP,
+                    pref,
+                    fwd,
+                    thing_half,
+                    0.1,
+                    max_r,
+                    blocked,
+                )
                 .map(|v| Vec2::new(v.x.clamp(-lim_x, lim_x), v.y.clamp(-lim_z, lim_z)))
                 .unwrap_or_else(|| {
                     fp.reserve_center(FootprintKind::PROP, pref, thing_half);
@@ -522,11 +680,17 @@ pub fn front_door(def: &PlanDef, front: Vec2) -> Option<Vec2> {
     let (c, r) = exit.from;
     def.columns.get(c)?;
     def.rows.get(r)?;
-    let room_index = def.rooms.iter().position(|room| room.at == (c, r) && room.level == 0)?;
+    let room_index = def
+        .rooms
+        .iter()
+        .position(|room| room.at == (c, r) && room.level == 0)?;
     let plan = build(def, front, 0);
     let room = plan.rooms.get(room_index)?;
     let outward = turn(exit.side.outward(), front);
-    let opening = room.openings.iter().find(|o| o.door && o.side.outward() == Vec3::new(outward.x, 0.0, outward.y))?;
+    let opening = room
+        .openings
+        .iter()
+        .find(|o| o.door && o.side.outward() == Vec3::new(outward.x, 0.0, outward.y))?;
     let tiles = crate::structure::opening_tiles(room, opening);
     let &(x, z) = tiles.first()?;
     let &(u, v) = tiles.last()?;
@@ -550,7 +714,10 @@ pub fn house_extras(def: &PlanDef, front: Vec2) -> (Vec3, Vec<(Vec3, Vec3)>, Vec
     let breaker = breaker_room.map_or(Vec3::ZERO, |room| {
         let (c, r) = room.at;
         let w = def.columns.get(c).copied().unwrap_or(3.0);
-        to3(room_at(def, c, r) + Vec3::new(-w / 2.0 + 0.35, 0.0, 0.0), room.level)
+        to3(
+            room_at(def, c, r) + Vec3::new(-w / 2.0 + 0.35, 0.0, 0.0),
+            room.level,
+        )
     });
     let rooms = def
         .rooms
@@ -560,7 +727,10 @@ pub fn house_extras(def: &PlanDef, front: Vec2) -> (Vec3, Vec<(Vec3, Vec3)>, Vec
             let w = def.columns.get(c).copied().unwrap_or(3.0);
             let l = def.rows.get(r).copied().unwrap_or(3.0);
             let base = room_at(def, c, r);
-            let switch = to3(base + Vec3::new(w / 2.0 - 0.35, 0.0, -l / 2.0 + 0.45), room.level);
+            let switch = to3(
+                base + Vec3::new(w / 2.0 - 0.35, 0.0, -l / 2.0 + 0.45),
+                room.level,
+            );
             // ceiling light.glb already carries its ceiling lift (2.5 m) like
             // light switch (1.2 m) and breaker box (1.2 m), so anchor it at
             // floor level for its story.
@@ -571,13 +741,20 @@ pub fn house_extras(def: &PlanDef, front: Vec2) -> (Vec3, Vec<(Vec3, Vec3)>, Vec
     let safe_room = def
         .rooms
         .iter()
-        .find(|r| r.name.starts_with("bedroom") || r.name.starts_with("office") || r.name.starts_with("study"))
+        .find(|r| {
+            r.name.starts_with("bedroom")
+                || r.name.starts_with("office")
+                || r.name.starts_with("study")
+        })
         .or_else(|| def.rooms.last());
     let safe = safe_room.map_or(Vec3::ZERO, |room| {
         let (c, r) = room.at;
         let w = def.columns.get(c).copied().unwrap_or(3.0);
         let l = def.rows.get(r).copied().unwrap_or(3.0);
-        to3(room_at(def, c, r) + Vec3::new(w / 2.0 - 0.55, 0.0, -l / 2.0 + 0.55), room.level)
+        to3(
+            room_at(def, c, r) + Vec3::new(w / 2.0 - 0.55, 0.0, -l / 2.0 + 0.55),
+            room.level,
+        )
     });
     let has_couch = def.things.iter().any(|t| t.thing == "couch");
     let couch = if has_couch {
@@ -630,7 +807,10 @@ mod tests {
                 let built = build(&shop, front, 7);
                 let at = front_door(&shop, front).expect("shop front door");
                 let blocks = crate::structure::door_blocks(&built);
-                let exit = blocks.iter().find(|block| block.centre == at).expect("built exit block");
+                let exit = blocks
+                    .iter()
+                    .find(|block| block.centre == at)
+                    .expect("built exit block");
                 assert_eq!(exit.width, width.max(crate::structure::DOOR_BLOCK));
                 assert_eq!(exit.doorway(), crate::structure::DOORWAY);
                 assert!(at.dot(front) > 0.0);

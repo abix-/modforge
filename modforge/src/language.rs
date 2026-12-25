@@ -58,8 +58,10 @@ impl Language {
                 if known_roll < f {
                     word.to_string()
                 } else {
-                    let s1 = &self.syllables[salted_index(h, 1, self.syllables.len() as u64) as usize];
-                    let s2 = &self.syllables[salted_index(h, 2, self.syllables.len() as u64) as usize];
+                    let s1 =
+                        &self.syllables[salted_index(h, 1, self.syllables.len() as u64) as usize];
+                    let s2 =
+                        &self.syllables[salted_index(h, 2, self.syllables.len() as u64) as usize];
                     format!("{s1}{s2}")
                 }
             })

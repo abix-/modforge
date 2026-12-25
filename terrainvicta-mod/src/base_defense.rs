@@ -27,9 +27,15 @@ const SHARE: f32 = 1.0;
 static DEFENDED_VALUE: AtomicU32 = AtomicU32::new(0);
 
 pub fn install() {
-    let patches: [(&str, extern "C" fn(*const c_void, *const c_char, f32) -> f32); 2] = [
+    let patches: [(
+        &str,
+        extern "C" fn(*const c_void, *const c_char, f32) -> f32,
+    ); 2] = [
         ("TIMissionModifier_DefendedAsset", on_defended_asset),
-        ("TIMissionModifier_numDefendedControlPoints", on_coup_defense),
+        (
+            "TIMissionModifier_numDefendedControlPoints",
+            on_coup_defense,
+        ),
     ];
     for (class, f) in patches {
         match patch_postfix_float_result(class, "GetModifier", f) {
@@ -75,7 +81,10 @@ fn take_args(args: *const c_char) -> Vec<Option<MonoObject>> {
     let Ok(Json::Array(values)) = serde_json::from_str::<Json>(&text) else {
         return Vec::new();
     };
-    values.iter().map(|v| json_handle(v).map(owned_object)).collect()
+    values
+        .iter()
+        .map(|v| json_handle(v).map(owned_object))
+        .collect()
 }
 
 fn players(faction: Option<MonoObject>) -> Result<bool, String> {
@@ -106,7 +115,10 @@ fn defended_value() -> Result<f32, String> {
 }
 
 fn warn(what: &str, e: String) {
-    log(LogLevel::Warn, &format!("terrainvicta-mod: base defense {what}: {e}"));
+    log(
+        LogLevel::Warn,
+        &format!("terrainvicta-mod: base defense {what}: {e}"),
+    );
 }
 
 /// GetModifier(attackingCouncilor, target, resourcesSpent, resource).
@@ -130,7 +142,13 @@ extern "C" fn on_defended_asset(instance: *const c_void, args: *const c_char, re
         }
         Ok(false)
     };
-    match undefended_players().and_then(|yes| Ok(if yes { defended_value()? * SHARE } else { result })) {
+    match undefended_players().and_then(|yes| {
+        Ok(if yes {
+            defended_value()? * SHARE
+        } else {
+            result
+        })
+    }) {
         Ok(v) => v,
         Err(e) => {
             warn("defended asset", e);

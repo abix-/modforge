@@ -129,7 +129,10 @@ impl Terrain {
 
     /// MapEdgeDetector.TotalRows: rows of walkable data.
     pub fn rows(&self) -> usize {
-        self.walkable.len().checked_div(self.bytes_per_row).unwrap_or(0)
+        self.walkable
+            .len()
+            .checked_div(self.bytes_per_row)
+            .unwrap_or(0)
     }
 
     /// The tiles, row by row.
@@ -159,7 +162,8 @@ fn nibble(data: &[u8], bytes_per_row: usize, x: usize, y: usize) -> u8 {
         return 0;
     }
     let shift = if x.is_multiple_of(2) { 0 } else { 4 };
-    data.get(y * bytes_per_row + x / 2).map_or(0, |b| (b >> shift) & 0xF)
+    data.get(y * bytes_per_row + x / 2)
+        .map_or(0, |b| (b >> shift) & 0xF)
 }
 
 /// The terrain targeting grid alone, light enough to read each zone
@@ -173,7 +177,10 @@ pub struct Targeting {
 impl Targeting {
     #[cfg(test)]
     pub fn with(bytes_per_row: usize, data: Vec<u8>) -> Self {
-        Self { bytes_per_row, data }
+        Self {
+            bytes_per_row,
+            data,
+        }
     }
 
     pub fn value(&self, x: i32, y: i32) -> u8 {

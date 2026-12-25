@@ -30,15 +30,24 @@ use ueforge::{
 pub type Position = [f64; 3];
 
 pub fn distance(a: Position, b: Position) -> f64 {
-    a.into_iter().zip(b).map(|(a, b)| (a - b).powi(2)).sum::<f64>().sqrt()
+    a.into_iter()
+        .zip(b)
+        .map(|(a, b)| (a - b).powi(2))
+        .sum::<f64>()
+        .sqrt()
 }
 
 /// Where she is asked to be: by a human she follows, or at a spot.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum Assignment {
-    Follow { player: String },
-    Hold { position: Position, protected_player: Option<String> },
+    Follow {
+        player: String,
+    },
+    Hold {
+        position: Position,
+        protected_player: Option<String>,
+    },
 }
 
 /// Whom she counts as a threat: nobody, whoever attacked her or the one
@@ -95,9 +104,13 @@ impl OrdersDef {
     pub fn configure(&mut self, command: &str, args: &Value) -> Result<bool, String> {
         let mut next = self.clone();
         match command {
-            "stance" => next.stance = serde_json::from_value(args["stance"].clone()).map_err(|e| e.to_string())?,
+            "stance" => {
+                next.stance =
+                    serde_json::from_value(args["stance"].clone()).map_err(|e| e.to_string())?
+            }
             "groups" => {
-                next.groups = serde_json::from_value(args["groups"].clone()).map_err(|e| e.to_string())?;
+                next.groups =
+                    serde_json::from_value(args["groups"].clone()).map_err(|e| e.to_string())?;
                 if next.groups.iter().any(|g| g.trim().is_empty()) {
                     return Err("group names cannot be empty".into());
                 }
@@ -123,16 +136,27 @@ impl OrdersDef {
 }
 
 /// The AI players a command names: one, several, a group, or all.
-fn recipients<'a>(args: &Value, players: impl Iterator<Item = (&'a str, &'a OrdersDef)>) -> Result<Vec<String>, String> {
+fn recipients<'a>(
+    args: &Value,
+    players: impl Iterator<Item = (&'a str, &'a OrdersDef)>,
+) -> Result<Vec<String>, String> {
     let players: BTreeMap<_, _> = players.collect();
     let mut names: Vec<String> = if args["all"] == true {
         players.keys().map(|n| (*n).into()).collect()
     } else if let Some(group) = args["group"].as_str() {
-        players.iter().filter(|(_, def)| def.groups.iter().any(|g| g == group)).map(|(n, _)| (*n).into()).collect()
+        players
+            .iter()
+            .filter(|(_, def)| def.groups.iter().any(|g| g == group))
+            .map(|(n, _)| (*n).into())
+            .collect()
     } else if let Some(names) = args["players"].as_array() {
         names
             .iter()
-            .map(|n| n.as_str().map(str::to_owned).ok_or("players must contain names".into()))
+            .map(|n| {
+                n.as_str()
+                    .map(str::to_owned)
+                    .ok_or("players must contain names".into())
+            })
             .collect::<Result<_, String>>()?
     } else if let Some(name) = args["player"].as_str() {
         vec![name.into()]
@@ -171,7 +195,11 @@ fn to_brain(p: Position) -> Vec3 {
 }
 
 fn to_unreal(p: Vec3) -> Position {
-    [f64::from(p.x) * 100.0, f64::from(p.z) * 100.0, f64::from(p.y) * 100.0]
+    [
+        f64::from(p.x) * 100.0,
+        f64::from(p.z) * 100.0,
+        f64::from(p.y) * 100.0,
+    ]
 }
 
 /// Her tree: the states every game shares (modforge brain), nothing of
@@ -200,7 +228,11 @@ struct AbioticBinder {
 }
 
 impl PersonaBinder for AbioticBinder {
-    fn perceive<'a>(&'a self, persona: &'a Persona, worth: &'a dyn Fn(&Known, Need) -> f32) -> Perception<'a> {
+    fn perceive<'a>(
+        &'a self,
+        persona: &'a Persona,
+        worth: &'a dyn Fn(&Known, Need) -> f32,
+    ) -> Perception<'a> {
         Perception {
             now: self.now,
             position: self.position,
@@ -313,7 +345,8 @@ pub(crate) fn stop(name: &str) {
 
 /// Her person back to her folder.
 fn save_persona(name: &str, persona: &Persona) {
-    let saved = crate::ai_player::session_directory(name).and_then(|d| persona.save(&d).map_err(|e| e.to_string()));
+    let saved = crate::ai_player::session_directory(name)
+        .and_then(|d| persona.save(&d).map_err(|e| e.to_string()));
     if let Err(error) = saved {
         ueforge::log!("AI player {name} persona: {error}");
     }
@@ -409,7 +442,9 @@ fn decide(
     }
     let Some(anchor) = anchor else {
         orders.explicit = None;
-        return Action::Blocked { reason: "assignment destination unavailable".into() };
+        return Action::Blocked {
+            reason: "assignment destination unavailable".into(),
+        };
     };
     let (radius, following) = match orders.def.assignment {
         Assignment::Follow { .. } => (orders.def.limits.follow_distance, true),
@@ -420,9 +455,13 @@ fn decide(
     }
     let limits = &orders.def.limits;
     let in_bounds = |t: &&Target| {
-        distance(t.position, anchor) <= limits.chase_distance && distance(here, anchor) <= limits.chase_distance
+        distance(t.position, anchor) <= limits.chase_distance
+            && distance(here, anchor) <= limits.chase_distance
     };
-    if orders.explicit.is_some_and(|id| !targets.iter().any(|t| t.id == id)) {
+    if orders
+        .explicit
+        .is_some_and(|id| !targets.iter().any(|t| t.id == id))
+    {
         orders.explicit = None;
     }
     let stance = orders.def.stance;
@@ -450,7 +489,12 @@ fn decide(
         asked: Some(to_brain(anchor)),
         decided: Vec::new(),
     };
-    modforge::persona::think(&mut binder, &mut orders.persona, &orders.brain, &mut orders.roll);
+    modforge::persona::think(
+        &mut binder,
+        &mut orders.persona,
+        &orders.brain,
+        &mut orders.roll,
+    );
     orders.ticks += 1;
     if orders.ticks % SAVE_EVERY == 0 {
         save_persona(name, &orders.persona);

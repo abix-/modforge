@@ -88,7 +88,11 @@ fn read_memory(addr: usize, len: usize) -> Result<Json, String> {
         }
         let _ = write!(hex, "{byte:02x}");
         let _ = write!(bytes_hex, "{byte:02x}");
-        ascii.push(if byte.is_ascii_graphic() || *byte == b' ' { char::from(*byte) } else { '.' });
+        ascii.push(if byte.is_ascii_graphic() || *byte == b' ' {
+            char::from(*byte)
+        } else {
+            '.'
+        });
     }
     Ok(json!({
         "addr": format!("0x{addr:x}"),

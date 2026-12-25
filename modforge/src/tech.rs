@@ -70,7 +70,12 @@ impl TechTree {
     /// A group's bench tier: 1, and one more for each level of every topic
     /// that raises it. No last tier.
     pub fn tier(&self, known: &Known) -> u32 {
-        1 + self.topics.iter().filter(|t| t.raises_tier).map(|t| known.level(&t.name)).sum::<u32>()
+        1 + self
+            .topics
+            .iter()
+            .filter(|t| t.raises_tier)
+            .map(|t| known.level(&t.name))
+            .sum::<u32>()
     }
 
     /// The topics a group can research now, in the tree's order: every
@@ -90,7 +95,11 @@ impl TechTree {
     /// to come (level 1 the cost itself).
     pub fn cost(&self, topic: &TopicDef, known: &Known) -> Vec<(String, u32)> {
         let next = known.level(&topic.name) + 1;
-        topic.cost.iter().map(|(item, n)| (item.clone(), n * next)).collect()
+        topic
+            .cost
+            .iter()
+            .map(|(item, n)| (item.clone(), n * next))
+            .collect()
     }
 
     /// Mark the next level researched, if it is open: the new level.
@@ -104,7 +113,9 @@ impl TechTree {
     /// Whether a recipe is locked for a group: some topic unlocks it and
     /// that topic is not done.
     pub fn locked(&self, recipe: &str, known: &Known) -> bool {
-        self.topics.iter().any(|t| t.unlocks.iter().any(|r| r == recipe) && known.level(&t.name) == 0)
+        self.topics
+            .iter()
+            .any(|t| t.unlocks.iter().any(|r| r == recipe) && known.level(&t.name) == 0)
     }
 }
 
@@ -128,7 +139,13 @@ mod tests {
             tier: 1,
             raises_tier: false,
         };
-        TechTree { topics: vec![t("tools", &[], &["pipe"], false), t("guns", &["tools"], &["shotgun"], false), t("better tools", &["tools"], &[], true)] }
+        TechTree {
+            topics: vec![
+                t("tools", &[], &["pipe"], false),
+                t("guns", &["tools"], &["shotgun"], false),
+                t("better tools", &["tools"], &[], true),
+            ],
+        }
     }
 
     #[test]
@@ -140,7 +157,11 @@ mod tests {
         assert_eq!(tree.research("guns", &mut known), None);
         assert_eq!(tree.research("tools", &mut known), Some(1));
         assert!(!tree.locked("pipe", &known));
-        assert_eq!(tree.open(&known).len(), 2, "guns and better tools branch from tools");
+        assert_eq!(
+            tree.open(&known).len(),
+            2,
+            "guns and better tools branch from tools"
+        );
         assert_eq!(tree.research("better tools", &mut known), Some(1));
         let endless = tree.topic("better tools").unwrap();
         assert_eq!(tree.cost(endless, &known), vec![("scrap".to_string(), 10)]);

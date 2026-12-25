@@ -458,7 +458,11 @@ pub fn read_data_table_rows<S: DeserializeOwned>(
             break;
         }
         let fname = u64::from_le_bytes(slot_bytes[off..off + 8].try_into().expect("8-byte slice"));
-        let addr = u64::from_le_bytes(slot_bytes[off + 8..off + 16].try_into().expect("8-byte slice"));
+        let addr = u64::from_le_bytes(
+            slot_bytes[off + 8..off + 16]
+                .try_into()
+                .expect("8-byte slice"),
+        );
         if addr == 0 {
             continue;
         }

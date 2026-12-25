@@ -45,9 +45,14 @@ pub fn install() {
 
 extern "C" fn on_hire_damaged(ctx: *const c_void) -> i32 {
     let _m = modforge::counters::measure("twt: hook: hire damaged (no death)");
-    let Some(staff) = ctx_object(ctx) else { return 0 };
+    let Some(staff) = ctx_object(ctx) else {
+        return 0;
+    };
     if let Err(e) = rescue(&staff) {
-        log(LogLevel::Warn, &format!("thewalkingtrade-mod: no death: {e}"));
+        log(
+            LogLevel::Warn,
+            &format!("thewalkingtrade-mod: no death: {e}"),
+        );
     }
     // Never skip: the low-HP check still runs.
     0
@@ -55,9 +60,14 @@ extern "C" fn on_hire_damaged(ctx: *const c_void) -> i32 {
 
 fn rescue(staff: &MonoObject) -> Result<(), String> {
     let d = staff.read_field("_damageable")?;
-    let Some(dh) = json_handle(&d) else { return Ok(()) };
+    let Some(dh) = json_handle(&d) else {
+        return Ok(());
+    };
     let dmg = owned_object(dh);
-    let health = dmg.invoke("get_Health", &json!([]))?.as_f64().unwrap_or(1.0);
+    let health = dmg
+        .invoke("get_Health", &json!([]))?
+        .as_f64()
+        .unwrap_or(1.0);
     if health > 0.0 {
         return Ok(());
     }

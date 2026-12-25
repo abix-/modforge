@@ -50,7 +50,11 @@ fn on_init() {
     spiked_wall::install();
     // nav_snap::install();
     cleaner_trace::install();
-    match unityforge::hook::patch_postfix("Il2CppRuntime.Progression.Skills.Skill", "Load", after_skill_load) {
+    match unityforge::hook::patch_postfix(
+        "Il2CppRuntime.Progression.Skills.Skill",
+        "Load",
+        after_skill_load,
+    ) {
         Ok(h) => unityforge::hook::HOOK_REGISTRY.register(h),
         Err(e) => unityforge::mono::log(
             unityforge::mono::LogLevel::Error,
@@ -71,9 +75,8 @@ fn on_init() {
 /// the callback owns it. None when the context object was null.
 pub(crate) fn ctx_object(ctx: *const std::ffi::c_void) -> Option<unityforge::mono::MonoObject> {
     let h = ctx as isize as i32;
-    (h != 0).then(|| {
-        unityforge::mono::MonoObject::from_owned_handle(unityforge::bridge::MonoHandle(h))
-    })
+    (h != 0)
+        .then(|| unityforge::mono::MonoObject::from_owned_handle(unityforge::bridge::MonoHandle(h)))
 }
 
 /// Wall time of the previous frame, to count slow frames while
@@ -85,7 +88,9 @@ fn count_frame() {
         return;
     }
     let now = std::time::Instant::now();
-    let Ok(mut last) = LAST_FRAME.lock() else { return };
+    let Ok(mut last) = LAST_FRAME.lock() else {
+        return;
+    };
     if let Some(prev) = last.replace(now) {
         let ms = now.duration_since(prev).as_secs_f64() * 1000.0;
         modforge::counters::tally("twt: frames", 1);

@@ -15,11 +15,17 @@ use unityforge::hook::{HOOK_REGISTRY, patch_postfix};
 use unityforge::mono::{LogLevel, MonoType, json_handle, log, owned_object};
 
 pub fn install() {
-    match patch_postfix("Il2CppRuntime.Game.GameController", "OnPlayerSleepCompleted", after_sleep) {
+    match patch_postfix(
+        "Il2CppRuntime.Game.GameController",
+        "OnPlayerSleepCompleted",
+        after_sleep,
+    ) {
         Ok(h) => HOOK_REGISTRY.register(h),
         Err(e) => log(
             LogLevel::Error,
-            &format!("thewalkingtrade-mod: patch GameController.OnPlayerSleepCompleted FAILED: {e}"),
+            &format!(
+                "thewalkingtrade-mod: patch GameController.OnPlayerSleepCompleted FAILED: {e}"
+            ),
         ),
     }
 }
@@ -27,13 +33,20 @@ pub fn install() {
 extern "C" fn after_sleep(_: *const c_void) {
     let _m = modforge::counters::measure("twt: hook: new day open shop");
     match open() {
-        Ok(msg) => log(LogLevel::Info, &format!("thewalkingtrade-mod: new day: {msg}")),
-        Err(e) => log(LogLevel::Warn, &format!("thewalkingtrade-mod: new day open: {e}")),
+        Ok(msg) => log(
+            LogLevel::Info,
+            &format!("thewalkingtrade-mod: new day: {msg}"),
+        ),
+        Err(e) => log(
+            LogLevel::Warn,
+            &format!("thewalkingtrade-mod: new day open: {e}"),
+        ),
     }
 }
 
 fn open() -> Result<String, String> {
-    let ty = MonoType::find("Il2CppRuntime.Game.StoreManager").ok_or("type StoreManager not found")?;
+    let ty =
+        MonoType::find("Il2CppRuntime.Game.StoreManager").ok_or("type StoreManager not found")?;
     let walked = ty.walk(false)?;
     let list = walked
         .get("instances")
@@ -41,7 +54,10 @@ fn open() -> Result<String, String> {
         .or_else(|| walked.as_array())
         .cloned()
         .unwrap_or_default();
-    let h = list.first().and_then(json_handle).ok_or("no StoreManager")?;
+    let h = list
+        .first()
+        .and_then(json_handle)
+        .ok_or("no StoreManager")?;
     let store = owned_object(h);
     for v in list.iter().skip(1) {
         if let Some(h) = json_handle(v) {

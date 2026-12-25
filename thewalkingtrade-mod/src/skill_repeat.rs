@@ -30,7 +30,9 @@ use unityforge::hook::{
     HOOK_REGISTRY, HookCtx, patch_postfix, patch_postfix_result, patch_prefix_ctx,
     patch_prefix_instance_args, write_result,
 };
-use unityforge::mono::{LogLevel, MonoObject, MonoType, invoke_static, json_handle, log, owned_object};
+use unityforge::mono::{
+    LogLevel, MonoObject, MonoType, invoke_static, json_handle, log, owned_object,
+};
 
 use crate::ctx_object;
 use crate::settings::settings;
@@ -58,7 +60,10 @@ pub fn install() {
     for r in results {
         match r {
             Ok(h) => HOOK_REGISTRY.register(h),
-            Err(e) => log(LogLevel::Error, &format!("thewalkingtrade-mod: skill repeat FAILED: {e}")),
+            Err(e) => log(
+                LogLevel::Error,
+                &format!("thewalkingtrade-mod: skill repeat FAILED: {e}"),
+            ),
         }
     }
 }
@@ -76,7 +81,9 @@ const STACKING: &[&str] = &[
 fn multiplier(node: &MonoObject) -> Result<Option<(String, String)>, String> {
     let s = node.invoke("ToString", &json!([]))?;
     let s = s.as_str().unwrap_or("");
-    let Some((name, class)) = s.rsplit_once(" (") else { return Ok(None) };
+    let Some((name, class)) = s.rsplit_once(" (") else {
+        return Ok(None);
+    };
     let class = class.trim_end_matches(')');
     let stacks = class.ends_with("MultiplierSkillNode") || STACKING.contains(&class);
     if !stacks || name.contains(COPY_MARK) {
@@ -97,7 +104,9 @@ extern "C" fn can_unlock(
     cap: i32,
 ) -> i32 {
     let _m = modforge::counters::measure("twt: hook: skill CanUnlock");
-    let Some(node) = ctx_object(instance) else { return -1 };
+    let Some(node) = ctx_object(instance) else {
+        return -1;
+    };
     // SAFETY: the shim passes NUL-terminated JSON valid for the call.
     let result = unsafe { CStr::from_ptr(result) }.to_str().unwrap_or("");
     if result == "true" {
@@ -108,7 +117,10 @@ extern "C" fn can_unlock(
         Ok(true) => unsafe { write_result(out, cap, &json!(true)) },
         Ok(false) => -1,
         Err(e) => {
-            log(LogLevel::Warn, &format!("thewalkingtrade-mod: skill repeat CanUnlock: {e}"));
+            log(
+                LogLevel::Warn,
+                &format!("thewalkingtrade-mod: skill repeat CanUnlock: {e}"),
+            );
             -1
         }
     }
@@ -119,11 +131,15 @@ extern "C" fn can_unlock(
 /// whatever `CanUnlock` says. Remember the call for the postfix.
 extern "C" fn on_node_pressed(instance: *const c_void, args: *const c_char) -> i32 {
     let _m = modforge::counters::measure("twt: hook: skill node pressed");
-    let Some(view) = ctx_object(instance) else { return 0 };
+    let Some(view) = ctx_object(instance) else {
+        return 0;
+    };
     // SAFETY: the shim passes NUL-terminated JSON valid for the call.
     let args = unsafe { CStr::from_ptr(args) }.to_str().unwrap_or("[]");
     let args: Json = serde_json::from_str(args).unwrap_or(Json::Null);
-    let Some(nh) = args.get(0).and_then(json_handle) else { return 0 };
+    let Some(nh) = args.get(0).and_then(json_handle) else {
+        return 0;
+    };
     if let Ok(mut p) = PRESSED.lock() {
         *p = Some((view, owned_object(nh)));
     }
@@ -134,14 +150,19 @@ extern "C" fn on_node_pressed(instance: *const c_void, args: *const c_char) -> i
 /// skill has points.
 extern "C" fn after_node_pressed(_: *const c_void) {
     let _m = modforge::counters::measure("twt: hook: skill node pressed (after)");
-    let Some((view, node)) = PRESSED.lock().ok().and_then(|mut p| p.take()) else { return };
+    let Some((view, node)) = PRESSED.lock().ok().and_then(|mut p| p.take()) else {
+        return;
+    };
     let show = || -> Result<(), String> {
         if multiplier(&node)?.is_none() || !is_unlocked(&node)? {
             return Ok(());
         }
         let skill = node.invoke("get_Skill", &json!([]))?;
         let sh = json_handle(&skill).ok_or("node has no Skill")?;
-        let points = owned_object(sh).invoke("get_UnspentPoints", &json!([]))?.as_i64().unwrap_or(0);
+        let points = owned_object(sh)
+            .invoke("get_UnspentPoints", &json!([]))?
+            .as_i64()
+            .unwrap_or(0);
         if points <= 0 {
             return Ok(());
         }
@@ -151,31 +172,46 @@ extern "C" fn after_node_pressed(_: *const c_void) {
         Ok(())
     };
     if let Err(e) = show() {
-        log(LogLevel::Warn, &format!("thewalkingtrade-mod: skill repeat button: {e}"));
+        log(
+            LogLevel::Warn,
+            &format!("thewalkingtrade-mod: skill repeat button: {e}"),
+        );
     }
 }
 
 extern "C" fn on_try_unlock(instance: *const c_void, args: *const c_char) -> i32 {
     let _m = modforge::counters::measure("twt: hook: skill buy");
-    let Some(skill) = ctx_object(instance) else { return 0 };
+    let Some(skill) = ctx_object(instance) else {
+        return 0;
+    };
     // SAFETY: the shim passes NUL-terminated JSON valid for the call.
     let args = unsafe { CStr::from_ptr(args) }.to_str().unwrap_or("[]");
     let args: Json = serde_json::from_str(args).unwrap_or(Json::Null);
-    let Some(nh) = args.get(0).and_then(json_handle) else { return 0 };
+    let Some(nh) = args.get(0).and_then(json_handle) else {
+        return 0;
+    };
     let node = owned_object(nh);
     if let Err(e) = repeat(&skill, &node) {
-        log(LogLevel::Warn, &format!("thewalkingtrade-mod: skill repeat: {e}"));
+        log(
+            LogLevel::Warn,
+            &format!("thewalkingtrade-mod: skill repeat: {e}"),
+        );
     }
     // Never skip: the original takes the point and refreshes.
     0
 }
 
 fn repeat(skill: &MonoObject, node: &MonoObject) -> Result<(), String> {
-    let Some((class, name)) = multiplier(node)? else { return Ok(()) };
+    let Some((class, name)) = multiplier(node)? else {
+        return Ok(());
+    };
     if !is_unlocked(node)? {
         return Ok(());
     }
-    let points = skill.invoke("get_UnspentPoints", &json!([]))?.as_i64().unwrap_or(0);
+    let points = skill
+        .invoke("get_UnspentPoints", &json!([]))?
+        .as_i64()
+        .unwrap_or(0);
     if points <= 0 {
         return Ok(());
     }
@@ -184,7 +220,10 @@ fn repeat(skill: &MonoObject, node: &MonoObject) -> Result<(), String> {
     let n = settings()
         .update(|s| *s.skill_repeats.entry(key.clone()).or_insert(0) += 1)
         .skill_repeats[&key];
-    log(LogLevel::Info, &format!("thewalkingtrade-mod: {name} bought again, x{}", n + 1));
+    log(
+        LogLevel::Info,
+        &format!("thewalkingtrade-mod: {name} bought again, x{}", n + 1),
+    );
     Ok(())
 }
 
@@ -215,7 +254,8 @@ fn add_copy(class: &str, name: &str, node: &MonoObject) -> Result<(), String> {
 
 /// Every live object of `class`, typed as `class`, with its name.
 fn instances(class: &str) -> Result<Vec<(String, MonoObject)>, String> {
-    let ty = MonoType::find(&format!("Il2Cpp{class}")).ok_or_else(|| format!("type {class} not found"))?;
+    let ty = MonoType::find(&format!("Il2Cpp{class}"))
+        .ok_or_else(|| format!("type {class} not found"))?;
     let walked = ty.walk(true)?;
     let list = walked
         .get("instances")
@@ -226,7 +266,11 @@ fn instances(class: &str) -> Result<Vec<(String, MonoObject)>, String> {
     Ok(list
         .iter()
         .filter_map(|v| {
-            let name = v.get("name").and_then(Json::as_str).unwrap_or("").to_string();
+            let name = v
+                .get("name")
+                .and_then(Json::as_str)
+                .unwrap_or("")
+                .to_string();
             json_handle(v).map(|h| (name, owned_object(h)))
         })
         .collect())
@@ -234,21 +278,31 @@ fn instances(class: &str) -> Result<Vec<(String, MonoObject)>, String> {
 
 /// The live object of `class` named `name`, typed as `class`.
 fn find(class: &str, name: &str) -> Result<Option<MonoObject>, String> {
-    Ok(instances(class)?.into_iter().find(|(n, _)| n == name).map(|(_, o)| o))
+    Ok(instances(class)?
+        .into_iter()
+        .find(|(n, _)| n == name)
+        .map(|(_, o)| o))
 }
 
 /// Every copy of `class` in the scene, found by its name mark. The
 /// copies themselves are the record, so a hot reload (which clears
 /// the mod's memory and the shim's handles) loses nothing.
 fn copies(class: &str) -> Result<Vec<MonoObject>, String> {
-    Ok(instances(class)?.into_iter().filter(|(n, _)| n.contains(COPY_MARK)).map(|(_, o)| o).collect())
+    Ok(instances(class)?
+        .into_iter()
+        .filter(|(n, _)| n.contains(COPY_MARK))
+        .map(|(_, o)| o)
+        .collect())
 }
 
 extern "C" fn on_load(instance: *const c_void) -> i32 {
     let _m = modforge::counters::measure("twt: hook: skill load");
     drop(ctx_object(instance));
     if let Err(e) = remove_copies() {
-        log(LogLevel::Warn, &format!("thewalkingtrade-mod: skill repeat remove: {e}"));
+        log(
+            LogLevel::Warn,
+            &format!("thewalkingtrade-mod: skill repeat remove: {e}"),
+        );
     }
     0
 }
@@ -265,7 +319,11 @@ fn remove_copies() -> Result<(), String> {
     for class in classes {
         for copy in copies(&class)? {
             copy.invoke("Reset", &json!([]))?;
-            invoke_static("UnityEngine.Object", "Destroy", &json!([{"$handle": copy.handle().0}]))?;
+            invoke_static(
+                "UnityEngine.Object",
+                "Destroy",
+                &json!([{"$handle": copy.handle().0}]),
+            )?;
         }
     }
     Ok(())
@@ -277,7 +335,9 @@ pub fn reapply() {
     let repeats = settings().get().skill_repeats;
     let mut added = 0;
     for (key, count) in repeats {
-        let Some((class, name)) = key.split_once('|') else { continue };
+        let Some((class, name)) = key.split_once('|') else {
+            continue;
+        };
         let result = find(class, name).and_then(|node| {
             let Some(node) = node else { return Ok(0) };
             if !is_unlocked(&node)? {
@@ -290,8 +350,14 @@ pub fn reapply() {
         });
         match result {
             Ok(n) => added += n,
-            Err(e) => log(LogLevel::Warn, &format!("thewalkingtrade-mod: skill repeat {name}: {e}")),
+            Err(e) => log(
+                LogLevel::Warn,
+                &format!("thewalkingtrade-mod: skill repeat {name}: {e}"),
+            ),
         }
     }
-    log(LogLevel::Info, &format!("thewalkingtrade-mod: skill repeats restored: {added} copies"));
+    log(
+        LogLevel::Info,
+        &format!("thewalkingtrade-mod: skill repeats restored: {added} copies"),
+    );
 }

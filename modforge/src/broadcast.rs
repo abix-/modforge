@@ -21,7 +21,13 @@ pub fn on_air(channel: &[Programme], hour: f32) -> Option<&'static str> {
     let hour = hour.rem_euclid(24.0);
     channel
         .iter()
-        .find(|p| if p.from <= p.to { (p.from..p.to).contains(&hour) } else { hour >= p.from || hour < p.to })
+        .find(|p| {
+            if p.from <= p.to {
+                (p.from..p.to).contains(&hour)
+            } else {
+                hour >= p.from || hour < p.to
+            }
+        })
         .map(|p| p.words)
 }
 
@@ -44,7 +50,13 @@ pub struct ProceduralNewsFeed {
 }
 
 impl ProceduralNewsFeed {
-    pub fn publish(&mut self, tick: u64, category: &str, headline: impl Into<String>, body: impl Into<String>) -> u64 {
+    pub fn publish(
+        &mut self,
+        tick: u64,
+        category: &str,
+        headline: impl Into<String>,
+        body: impl Into<String>,
+    ) -> u64 {
         self.next_id += 1;
         let id = self.next_id;
         self.bulletins.push(NewsBulletin {
@@ -69,7 +81,18 @@ impl ProceduralNewsFeed {
 mod tests {
     use super::*;
 
-    const CHANNEL: [Programme; 2] = [Programme { from: 6.0, to: 12.0, words: "the news" }, Programme { from: 22.0, to: 2.0, words: "static" }];
+    const CHANNEL: [Programme; 2] = [
+        Programme {
+            from: 6.0,
+            to: 12.0,
+            words: "the news",
+        },
+        Programme {
+            from: 22.0,
+            to: 2.0,
+            words: "static",
+        },
+    ];
 
     #[test]
     fn the_programme_on_at_the_hour_plays() {

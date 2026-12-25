@@ -49,8 +49,11 @@ impl Fire {
 /// before checking range so a partial spray cannot settle the entire call.
 pub fn incident(engine: Vec2, reach: f32, spread: f32, fires: &[Vec2]) -> Vec<usize> {
     let mut group = put_out(engine, reach, fires);
-    let Some(first) = group.drain(..).min_by(|&a, &b|
-        engine.distance_squared(fires[a]).total_cmp(&engine.distance_squared(fires[b]))) else {
+    let Some(first) = group.drain(..).min_by(|&a, &b| {
+        engine
+            .distance_squared(fires[a])
+            .total_cmp(&engine.distance_squared(fires[b]))
+    }) else {
         return Vec::new();
     };
     group.push(first);
@@ -79,14 +82,24 @@ pub fn sounds(def: &FireDef, at: Vec2, fires: impl IntoIterator<Item = Vec2>) ->
 /// The fires, of `fires`, that something put out from `at` with `reach`
 /// puts out: every one within it (an extinguisher's spray, a hose).
 pub fn put_out(at: Vec2, reach: f32, fires: &[Vec2]) -> Vec<usize> {
-    fires.iter().enumerate().filter(|(_, f)| f.distance(at) <= reach).map(|(i, _)| i).collect()
+    fires
+        .iter()
+        .enumerate()
+        .filter(|(_, f)| f.distance(at) <= reach)
+        .map(|(i, _)| i)
+        .collect()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    const DEF: FireDef = FireDef { spread_after: 10.0, spread_reach: 2.0, burns_for: 60.0, smoke_reach: 8.0 };
+    const DEF: FireDef = FireDef {
+        spread_after: 10.0,
+        spread_reach: 2.0,
+        burns_for: 60.0,
+        smoke_reach: 8.0,
+    };
 
     #[test]
     fn a_fire_spreads_once_it_has_burned_and_then_burns_away() {

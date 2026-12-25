@@ -5,8 +5,8 @@ use crate::power::{MunicipalGrid, UtilityKind};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
-use super::trade::{Representative, SupplyHistory};
 use super::UniverseSim;
+use super::trade::{Representative, SupplyHistory};
 
 pub const WOOD_STOCK: &[&str] = &["wood", "market_wood", "lumber_rack"];
 pub const SCRAP_STOCK: &[&str] = &["scrap", "flea_market", "foundry_ingots"];
@@ -319,7 +319,8 @@ impl SiteUpgrades {
     }
 
     pub fn max_tier(&self, kind: SiteKind) -> u8 {
-        self.entries.values()
+        self.entries
+            .values()
             .filter(|e| e.kind == kind)
             .map(|e| e.tier)
             .max()
@@ -327,7 +328,8 @@ impl SiteUpgrades {
     }
 
     pub fn latest_of(&self, kind: SiteKind) -> Option<&SiteImprovement> {
-        self.entries.values()
+        self.entries
+            .values()
             .filter(|e| e.kind == kind)
             .max_by_key(|e| (e.tick, e.tier))
     }
@@ -338,7 +340,9 @@ impl SiteUpgrades {
         }
         match kind {
             SiteKind::LandmarkBroadcast => {
-                if grid.is_utility_online(UtilityKind::Power) && grid.is_utility_online(UtilityKind::Cell) {
+                if grid.is_utility_online(UtilityKind::Power)
+                    && grid.is_utility_online(UtilityKind::Cell)
+                {
                     saved
                 } else {
                     0
@@ -360,7 +364,9 @@ impl SiteUpgrades {
     }
 
     pub fn effective_tier(&self, kind: SiteKind, site: [i32; 3], grid: &MunicipalGrid) -> u8 {
-        let Some(entry) = self.get(kind, site) else { return 0 };
+        let Some(entry) = self.get(kind, site) else {
+            return 0;
+        };
         if entry.condition.is_broken() {
             return 0;
         }
@@ -368,7 +374,8 @@ impl SiteUpgrades {
     }
 
     pub fn effective_max_tier(&self, kind: SiteKind, grid: &MunicipalGrid) -> u8 {
-        self.entries.values()
+        self.entries
+            .values()
             .filter(|e| e.kind == kind && !e.condition.is_broken())
             .map(|e| Self::effective_for(kind, e.tier, grid))
             .max()
@@ -379,8 +386,12 @@ impl SiteUpgrades {
     /// Safe to call on every upgrade and on save/load restore without double-counting.
     pub fn sync_grid_loads(&self, grid: &mut MunicipalGrid) {
         for kind in SiteKind::ALL {
-            let Some((key, kw)) = kind.grid_load_key() else { continue };
-            let count = self.entries.values()
+            let Some((key, kw)) = kind.grid_load_key() else {
+                continue;
+            };
+            let count = self
+                .entries
+                .values()
                 .filter(|e| e.kind == kind && e.tier >= 2 && !e.condition.is_broken())
                 .count() as u32;
             if count > 0 {
@@ -448,7 +459,9 @@ impl UniverseSim {
         }
         let stock = match materials {
             Some(keys) => {
-                let key = keys.iter().copied()
+                let key = keys
+                    .iter()
+                    .copied()
                     .find(|k| self.town_stock.stock_of(k) > 0)
                     .ok_or("Required conserved material is out of stock.")?;
                 Some((key, 1u32))
@@ -458,7 +471,9 @@ impl UniverseSim {
         if !self.purchase(actor.account, cost, Some(spec.payee_till), stock) {
             return Err("Upgrade unavailable. No charge.");
         }
-        let (prev_invested, mut condition) = self.site_upgrades.get(spec.kind, site)
+        let (prev_invested, mut condition) = self
+            .site_upgrades
+            .get(spec.kind, site)
             .map(|e| (e.invested, e.condition))
             .unwrap_or((0, PhysicalCondition::intact(TIER1_MAX_HP)));
         if next_tier >= 2 {
@@ -466,19 +481,24 @@ impl UniverseSim {
         } else {
             condition = PhysicalCondition::intact(TIER1_MAX_HP);
         }
-        self.site_upgrades.entries.insert((spec.kind, site), SiteImprovement {
-            kind: spec.kind,
-            site,
-            tier: next_tier,
-            owner: actor.citizen,
-            owner_name: name.to_owned(),
-            invested: prev_invested.saturating_add(cost),
-            tick,
-            condition,
-        });
+        self.site_upgrades.entries.insert(
+            (spec.kind, site),
+            SiteImprovement {
+                kind: spec.kind,
+                site,
+                tier: next_tier,
+                owner: actor.citizen,
+                owner_name: name.to_owned(),
+                invested: prev_invested.saturating_add(cost),
+                tick,
+                condition,
+            },
+        );
         self.site_upgrades.sync_grid_loads(&mut self.municipal_grid);
         let units = u32::try_from(cost.max(0)).unwrap_or(u32::MAX);
-        self.supply_history.record(spec.history_key, site, actor.citizen, name, units, 1).last_taken = Some(tick);
+        self.supply_history
+            .record(spec.history_key, site, actor.citizen, name, units, 1)
+            .last_taken = Some(tick);
         self.credit_service(actor.citizen);
         if spec.kind == SiteKind::LandmarkBroadcast {
             let d = self.flourishing.drives_mut(actor.citizen);
@@ -531,7 +551,10 @@ impl UniverseSim {
             return Err("Repairer unavailable.");
         }
         let tier = {
-            let entry = self.site_upgrades.get(kind, site).ok_or("No upgraded structure here.")?;
+            let entry = self
+                .site_upgrades
+                .get(kind, site)
+                .ok_or("No upgraded structure here.")?;
             if !entry.condition.is_damaged() {
                 return Err("Structure is already intact.");
             }
@@ -542,21 +565,36 @@ impl UniverseSim {
             return Err("Need $20 to repair this structure.");
         }
         let materials = if tier >= 2 { SCRAP_STOCK } else { WOOD_STOCK };
-        let stock_key = materials.iter().copied()
+        let stock_key = materials
+            .iter()
+            .copied()
             .find(|k| self.town_stock.stock_of(k) > 0)
             .ok_or("Required conserved repair material is out of stock.")?;
-        if !self.purchase(actor.account, SITE_REPAIR_COST, Some(spec.payee_till), Some((stock_key, 1))) {
+        if !self.purchase(
+            actor.account,
+            SITE_REPAIR_COST,
+            Some(spec.payee_till),
+            Some((stock_key, 1)),
+        ) {
             return Err("Repair unavailable. No charge.");
         }
         let restored = {
-            let entry = self.site_upgrades.entries.get_mut(&(kind, site)).expect("validated site");
+            let entry = self
+                .site_upgrades
+                .entries
+                .get_mut(&(kind, site))
+                .expect("validated site");
             let missing = entry.condition.max_hp.saturating_sub(entry.condition.hp);
             entry.condition.repair(missing)
         };
         self.site_upgrades.sync_grid_loads(&mut self.municipal_grid);
-        self.supply_history.record(SITE_REPAIR_KEY, site, actor.citizen, name, restored, 1).last_taken = Some(tick);
+        self.supply_history
+            .record(SITE_REPAIR_KEY, site, actor.citizen, name, restored, 1)
+            .last_taken = Some(tick);
         self.credit_service(actor.citizen);
-        let is_player = self.npc_finances.worker(actor.account)
+        let is_player = self
+            .npc_finances
+            .worker(actor.account)
             .is_some_and(|a| a.player_controlled);
         let skills = if is_player {
             &mut self.perks
@@ -568,7 +606,10 @@ impl UniverseSim {
     }
 
     pub fn witness_report_lifetime(&self, base: u64) -> u64 {
-        match self.site_upgrades.effective_max_tier(SiteKind::CivicWatch, &self.municipal_grid) {
+        match self
+            .site_upgrades
+            .effective_max_tier(SiteKind::CivicWatch, &self.municipal_grid)
+        {
             0 => base,
             1 => base.saturating_mul(13) / 10,
             _ => base.saturating_mul(16) / 10,
@@ -576,7 +617,10 @@ impl UniverseSim {
     }
 
     pub fn civic_rent_multiplier(&self) -> f32 {
-        match self.site_upgrades.effective_max_tier(SiteKind::CivicWatch, &self.municipal_grid) {
+        match self
+            .site_upgrades
+            .effective_max_tier(SiteKind::CivicWatch, &self.municipal_grid)
+        {
             0 => 1.0,
             1 => 1.05,
             _ => 1.10,
@@ -584,7 +628,10 @@ impl UniverseSim {
     }
 
     pub fn bicycle_speed_multiplier(&self) -> f32 {
-        match self.site_upgrades.effective_max_tier(SiteKind::BikeRack, &self.municipal_grid) {
+        match self
+            .site_upgrades
+            .effective_max_tier(SiteKind::BikeRack, &self.municipal_grid)
+        {
             0 => 1.0,
             1 => 1.15,
             _ => 1.30,
@@ -592,7 +639,10 @@ impl UniverseSim {
     }
 
     pub fn express_delivery_bonus(&self) -> i64 {
-        match self.site_upgrades.effective_max_tier(SiteKind::BikeRack, &self.municipal_grid) {
+        match self
+            .site_upgrades
+            .effective_max_tier(SiteKind::BikeRack, &self.municipal_grid)
+        {
             0 => 0,
             1 => 5,
             _ => 15,
@@ -600,7 +650,10 @@ impl UniverseSim {
     }
 
     pub fn social_game_xp_multiplier(&self) -> f32 {
-        match self.site_upgrades.effective_max_tier(SiteKind::GameHall, &self.municipal_grid) {
+        match self
+            .site_upgrades
+            .effective_max_tier(SiteKind::GameHall, &self.municipal_grid)
+        {
             0 => 1.0,
             1 => 1.20,
             _ => 1.45,
@@ -608,7 +661,10 @@ impl UniverseSim {
     }
 
     pub fn mine_vein_yield_bonus(&self) -> u32 {
-        match self.site_upgrades.effective_max_tier(SiteKind::MineShaft, &self.municipal_grid) {
+        match self
+            .site_upgrades
+            .effective_max_tier(SiteKind::MineShaft, &self.municipal_grid)
+        {
             0 => 0,
             1 => 1,
             _ => 2,
@@ -638,7 +694,9 @@ impl UniverseSim {
         if !self.mined_veins.insert(cell) {
             return Err("This vein has already been mined.");
         }
-        let mine_tier = self.site_upgrades.effective_max_tier(SiteKind::MineShaft, &self.municipal_grid);
+        let mine_tier = self
+            .site_upgrades
+            .effective_max_tier(SiteKind::MineShaft, &self.municipal_grid);
         let total_yield = ore_yield.saturating_add(self.mine_vein_yield_bonus());
         if deposit_to_town {
             self.town_stock.add_stock("scrap", total_yield);
@@ -650,7 +708,9 @@ impl UniverseSim {
             .record(UNDERGROUND_VEIN, site, actor.citizen, name, total_yield, 1)
             .last_taken = Some(tick);
         self.credit_service(actor.citizen);
-        let is_player = self.npc_finances.worker(actor.account)
+        let is_player = self
+            .npc_finances
+            .worker(actor.account)
             .is_some_and(|a| a.player_controlled);
         let skills = if is_player {
             &mut self.perks
@@ -666,8 +726,8 @@ impl UniverseSim {
 mod tests {
     use super::*;
     use crate::craft_engine::{CraftedDevice, MaterialSample, PartNode, PartSocket};
-    use crate::world_lifecycle::{DeficitKind, FacilityDeficitDef, FacilityDeficitState};
     use crate::structure::WindowState;
+    use crate::world_lifecycle::{DeficitKind, FacilityDeficitDef, FacilityDeficitState};
 
     #[test]
     fn structural_trait_unifies_site_window_and_deficit() {
@@ -732,41 +792,77 @@ mod tests {
         let mut u = UniverseSim::default();
         u.municipal_grid.substation_output_kw = 50.0;
         u.municipal_grid.breaker_closed = true;
-        u.municipal_grid.set_utility_online(UtilityKind::Power, true);
+        u.municipal_grid
+            .set_utility_online(UtilityKind::Power, true);
         u.municipal_grid.set_utility_online(UtilityKind::Cell, true);
         u.ensure_account(1, 1, "bank", 500);
         u.npc_finances.bind_control(1, Some(1));
         u.town_stock.add_stock("wood", 5);
         u.town_stock.add_stock("scrap", 5);
 
-        let actor = Representative { account: 1, citizen: 1 };
+        let actor = Representative {
+            account: 1,
+            citizen: 1,
+        };
         let site = [10, 0, 20];
         let spec = SiteKind::Workplace.spec();
         let (grid_key, _) = SiteKind::Workplace.grid_load_key().unwrap();
 
         assert_eq!(u.upgrade_site(spec, site, actor, "Player", 10), Ok(1));
-        assert_eq!(u.site_upgrades.effective_tier(SiteKind::Workplace, site, &u.municipal_grid), 1);
+        assert_eq!(
+            u.site_upgrades
+                .effective_tier(SiteKind::Workplace, site, &u.municipal_grid),
+            1
+        );
         assert!(!u.municipal_grid.loads.contains_key(grid_key));
 
         let hits = u.storm_damage_sites(|_| Some(1.0));
         assert_eq!(hits.len(), 1);
-        assert!(u.site_upgrades.get(SiteKind::Workplace, site).unwrap().is_damaged());
+        assert!(
+            u.site_upgrades
+                .get(SiteKind::Workplace, site)
+                .unwrap()
+                .is_damaged()
+        );
         assert!(u.upgrade_site(spec, site, actor, "Player", 20).is_err());
 
-        assert_eq!(u.repair_site(SiteKind::Workplace, site, actor, "Player", 30), Ok(STORM_SITE_DAMAGE));
+        assert_eq!(
+            u.repair_site(SiteKind::Workplace, site, actor, "Player", 30),
+            Ok(STORM_SITE_DAMAGE)
+        );
         assert_eq!(u.upgrade_site(spec, site, actor, "Player", 40), Ok(2));
-        assert_eq!(u.site_upgrades.effective_tier(SiteKind::Workplace, site, &u.municipal_grid), 2);
+        assert_eq!(
+            u.site_upgrades
+                .effective_tier(SiteKind::Workplace, site, &u.municipal_grid),
+            2
+        );
         assert_eq!(u.municipal_grid.units(grid_key), 1);
 
         for _ in 0..4 {
             u.storm_damage_sites(|_| Some(1.0));
         }
-        assert!(u.site_upgrades.get(SiteKind::Workplace, site).unwrap().is_broken());
-        assert_eq!(u.site_upgrades.effective_tier(SiteKind::Workplace, site, &u.municipal_grid), 0);
+        assert!(
+            u.site_upgrades
+                .get(SiteKind::Workplace, site)
+                .unwrap()
+                .is_broken()
+        );
+        assert_eq!(
+            u.site_upgrades
+                .effective_tier(SiteKind::Workplace, site, &u.municipal_grid),
+            0
+        );
         assert_eq!(u.municipal_grid.units(grid_key), 0);
 
-        assert_eq!(u.repair_site(SiteKind::Workplace, site, actor, "Player", 50), Ok(TIER2_MAX_HP));
-        assert_eq!(u.site_upgrades.effective_tier(SiteKind::Workplace, site, &u.municipal_grid), 2);
+        assert_eq!(
+            u.repair_site(SiteKind::Workplace, site, actor, "Player", 50),
+            Ok(TIER2_MAX_HP)
+        );
+        assert_eq!(
+            u.site_upgrades
+                .effective_tier(SiteKind::Workplace, site, &u.municipal_grid),
+            2
+        );
         assert_eq!(u.municipal_grid.units(grid_key), 1);
     }
 
@@ -807,7 +903,9 @@ mod tests {
 
         let mut build = Build::default();
         let slot = Slot::cell(0, 0, 0);
-        build.place("player", Kind::Foundation, slot, (0, 0)).unwrap();
+        build
+            .place("player", Kind::Foundation, slot, (0, 0))
+            .unwrap();
         let hits = build.storm_damage_exposed(|_| true, 100.0);
         assert_eq!(hits.len(), 1);
         assert!(hits[0].1);
@@ -820,8 +918,14 @@ mod tests {
         u.ensure_account(1, 1, "bank", 100);
         u.npc_finances.bind_control(1, Some(1));
         u.ensure_account(2, 1, "bank", 100);
-        let a1 = Representative { account: 1, citizen: 1 };
-        let a2 = Representative { account: 2, citizen: 2 };
+        let a1 = Representative {
+            account: 1,
+            citizen: 1,
+        };
+        let a2 = Representative {
+            account: 2,
+            citizen: 2,
+        };
         let cell = (0, 0, 1);
         let site = [0, -50, 0];
 
@@ -836,26 +940,43 @@ mod tests {
         let mut u = UniverseSim::default();
         u.municipal_grid.substation_output_kw = 50.0;
         u.municipal_grid.breaker_closed = true;
-        u.municipal_grid.set_utility_online(UtilityKind::Power, true);
+        u.municipal_grid
+            .set_utility_online(UtilityKind::Power, true);
         u.municipal_grid.set_utility_online(UtilityKind::Cell, true);
         u.ensure_account(1, 1, "bank", 600);
         u.npc_finances.bind_control(1, Some(1));
         u.town_stock.add_stock("wood", 5);
         u.town_stock.add_stock("scrap", 5);
         u.town_stock.shop_treasury.insert("market".into(), 200);
-        let actor = Representative { account: 1, citizen: 1 };
+        let actor = Representative {
+            account: 1,
+            citizen: 1,
+        };
 
         // Witnesses -> Property rent multiplier
         assert!((u.civic_rent_multiplier() - 1.0).abs() < 1e-5);
-        assert_eq!(u.upgrade_site(SiteKind::CivicWatch.spec(), [5, 0, 5], actor, "Alice", 1), Ok(1));
+        assert_eq!(
+            u.upgrade_site(SiteKind::CivicWatch.spec(), [5, 0, 5], actor, "Alice", 1),
+            Ok(1)
+        );
         assert!((u.civic_rent_multiplier() - 1.05).abs() < 1e-5);
-        assert_eq!(u.upgrade_site(SiteKind::CivicWatch.spec(), [5, 0, 5], actor, "Alice", 2), Ok(2));
+        assert_eq!(
+            u.upgrade_site(SiteKind::CivicWatch.spec(), [5, 0, 5], actor, "Alice", 2),
+            Ok(2)
+        );
         assert!((u.civic_rent_multiplier() - 1.10).abs() < 1e-5);
 
         // Animal care -> BarnTrough surplus milk + market dividend
         let barn_site = [20, 0, 20];
-        assert_eq!(u.upgrade_site(SiteKind::BarnTrough.spec(), barn_site, actor, "Alice", 3), Ok(1));
-        let mut cow = crate::wildlife::CreatureState::spawn(3001, crate::wildlife::CreatureKind::DairyCow, [0.0; 3]);
+        assert_eq!(
+            u.upgrade_site(SiteKind::BarnTrough.spec(), barn_site, actor, "Alice", 3),
+            Ok(1)
+        );
+        let mut cow = crate::wildlife::CreatureState::spawn(
+            3001,
+            crate::wildlife::CreatureKind::DairyCow,
+            [0.0; 3],
+        );
         cow.hunger = 0.95;
         cow.hydration = 0.95;
         u.animals.restore(cow);
@@ -872,20 +993,30 @@ mod tests {
         let mut u = UniverseSim::default();
         u.municipal_grid.substation_output_kw = 50.0;
         u.municipal_grid.breaker_closed = true;
-        u.municipal_grid.set_utility_online(UtilityKind::Power, true);
+        u.municipal_grid
+            .set_utility_online(UtilityKind::Power, true);
         u.ensure_account(1, 1, "bank", 500);
         u.npc_finances.bind_control(1, Some(1));
         u.town_stock.add_stock("wood", 5);
         u.town_stock.add_stock("scrap", 5);
-        let actor = Representative { account: 1, citizen: 1 };
+        let actor = Representative {
+            account: 1,
+            citizen: 1,
+        };
         let site = [12, 0, 14];
 
         assert!((u.bicycle_speed_multiplier() - 1.0).abs() < 1e-5);
         assert_eq!(u.express_delivery_bonus(), 0);
-        assert_eq!(u.upgrade_site(SiteKind::BikeRack.spec(), site, actor, "Alice", 1), Ok(1));
+        assert_eq!(
+            u.upgrade_site(SiteKind::BikeRack.spec(), site, actor, "Alice", 1),
+            Ok(1)
+        );
         assert!((u.bicycle_speed_multiplier() - 1.15).abs() < 1e-5);
         assert_eq!(u.express_delivery_bonus(), 5);
-        assert_eq!(u.upgrade_site(SiteKind::BikeRack.spec(), site, actor, "Alice", 2), Ok(2));
+        assert_eq!(
+            u.upgrade_site(SiteKind::BikeRack.spec(), site, actor, "Alice", 2),
+            Ok(2)
+        );
         assert!((u.bicycle_speed_multiplier() - 1.30).abs() < 1e-5);
         assert_eq!(u.express_delivery_bonus(), 15);
     }
@@ -895,18 +1026,28 @@ mod tests {
         let mut u = UniverseSim::default();
         u.municipal_grid.substation_output_kw = 50.0;
         u.municipal_grid.breaker_closed = true;
-        u.municipal_grid.set_utility_online(UtilityKind::Power, true);
+        u.municipal_grid
+            .set_utility_online(UtilityKind::Power, true);
         u.ensure_account(1, 1, "bank", 500);
         u.npc_finances.bind_control(1, Some(1));
         u.town_stock.add_stock("wood", 5);
         u.town_stock.add_stock("scrap", 5);
-        let actor = Representative { account: 1, citizen: 1 };
+        let actor = Representative {
+            account: 1,
+            citizen: 1,
+        };
         let site = [30, 0, 12];
 
         assert!((u.social_game_xp_multiplier() - 1.0).abs() < 1e-5);
-        assert_eq!(u.upgrade_site(SiteKind::GameHall.spec(), site, actor, "Alice", 1), Ok(1));
+        assert_eq!(
+            u.upgrade_site(SiteKind::GameHall.spec(), site, actor, "Alice", 1),
+            Ok(1)
+        );
         assert!((u.social_game_xp_multiplier() - 1.20).abs() < 1e-5);
-        assert_eq!(u.upgrade_site(SiteKind::GameHall.spec(), site, actor, "Alice", 2), Ok(2));
+        assert_eq!(
+            u.upgrade_site(SiteKind::GameHall.spec(), site, actor, "Alice", 2),
+            Ok(2)
+        );
         assert!((u.social_game_xp_multiplier() - 1.45).abs() < 1e-5);
     }
 
@@ -915,26 +1056,45 @@ mod tests {
         let mut u = UniverseSim::default();
         u.municipal_grid.substation_output_kw = 50.0;
         u.municipal_grid.breaker_closed = true;
-        u.municipal_grid.set_utility_online(UtilityKind::Power, true);
+        u.municipal_grid
+            .set_utility_online(UtilityKind::Power, true);
         u.ensure_account(1, 1, "bank", 500);
         u.npc_finances.bind_control(1, Some(1));
         u.town_stock.add_stock("wood", 5);
         u.town_stock.add_stock("scrap", 5);
         u.town_stock.shop_treasury.insert("hardware".into(), 200);
-        let actor = Representative { account: 1, citizen: 1 };
+        let actor = Representative {
+            account: 1,
+            citizen: 1,
+        };
         let site = [40, 0, 40];
 
         assert_eq!(u.mine_vein_yield_bonus(), 0);
-        assert_eq!(u.prospect_vein((0, 0, 1), [0, -10, 0], actor, "Alice", 3, true, 1), Ok(3));
+        assert_eq!(
+            u.prospect_vein((0, 0, 1), [0, -10, 0], actor, "Alice", 3, true, 1),
+            Ok(3)
+        );
 
-        assert_eq!(u.upgrade_site(SiteKind::MineShaft.spec(), site, actor, "Alice", 2), Ok(1));
+        assert_eq!(
+            u.upgrade_site(SiteKind::MineShaft.spec(), site, actor, "Alice", 2),
+            Ok(1)
+        );
         assert_eq!(u.mine_vein_yield_bonus(), 1);
-        assert_eq!(u.prospect_vein((1, 0, 1), [10, -10, 0], actor, "Alice", 3, true, 3), Ok(4));
+        assert_eq!(
+            u.prospect_vein((1, 0, 1), [10, -10, 0], actor, "Alice", 3, true, 3),
+            Ok(4)
+        );
 
-        assert_eq!(u.upgrade_site(SiteKind::MineShaft.spec(), site, actor, "Alice", 4), Ok(2));
+        assert_eq!(
+            u.upgrade_site(SiteKind::MineShaft.spec(), site, actor, "Alice", 4),
+            Ok(2)
+        );
         assert_eq!(u.mine_vein_yield_bonus(), 2);
         let cash_before = u.npc_finances.cash_of(1);
-        assert_eq!(u.prospect_vein((2, 0, 1), [20, -10, 0], actor, "Alice", 3, true, 5), Ok(5));
+        assert_eq!(
+            u.prospect_vein((2, 0, 1), [20, -10, 0], actor, "Alice", 3, true, 5),
+            Ok(5)
+        );
         assert_eq!(u.npc_finances.cash_of(1), cash_before + 15);
     }
 }

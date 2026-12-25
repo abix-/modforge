@@ -202,7 +202,11 @@ mod tests {
         let mut server = [0u8; 0x60];
         put(&mut server[..], 0x48, vector_of(&players));
         let mut area = [0u8; AREA_SERVER_DATA as usize + 8];
-        put(&mut area[..], AREA_SERVER_DATA as usize, server.as_ptr() as u64);
+        put(
+            &mut area[..],
+            AREA_SERVER_DATA as usize,
+            server.as_ptr() as u64,
+        );
 
         let found = list(&mem, area.as_ptr() as u64).unwrap();
         assert_eq!(found, [(1, inventory.as_ptr() as u64)]);

@@ -47,8 +47,14 @@ fn read() -> Result<Json, String> {
     let police = json_handle(&crime.read_field("activePolices")?)
         .map(owned_object)
         .ok_or("Crime has no activePolices list")?;
-    out.insert("police after you".to_string(), police.invoke("get_Count", &json!([]))?);
-    out.insert("times in jail".to_string(), crime.read_field("timesInJail")?);
+    out.insert(
+        "police after you".to_string(),
+        police.invoke("get_Count", &json!([]))?,
+    );
+    out.insert(
+        "times in jail".to_string(),
+        crime.read_field("timesInJail")?,
+    );
     // 0 until the police dialog asks the game for a bribe price.
     out.insert("bribe price".to_string(), crime.read_field("latestBribe")?);
     Ok(Json::Object(out))

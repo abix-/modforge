@@ -42,7 +42,11 @@ impl Default for Provenance {
 
 impl Provenance {
     pub fn forensics_signature(&self) -> String {
-        format!("BATCH-{:06X}-{}", self.batch_id & 0xFF_FFFF, self.origin_region)
+        format!(
+            "BATCH-{:06X}-{}",
+            self.batch_id & 0xFF_FFFF,
+            self.origin_region
+        )
     }
 }
 
@@ -574,7 +578,12 @@ pub struct ProcessOutcome {
     pub discovered_signature: String,
 }
 
-fn mix_batch_hash(inputs: &[MaterialSample], params: ProcessParams, maker_id: u32, day: u32) -> u64 {
+fn mix_batch_hash(
+    inputs: &[MaterialSample],
+    params: ProcessParams,
+    maker_id: u32,
+    day: u32,
+) -> u64 {
     let mut h: u64 = 0xcbf2_9ce4_8422_2325;
     for inp in inputs {
         h ^= inp.provenance.batch_id;
@@ -670,8 +679,10 @@ pub fn run_process(
 
     let quality = match params.kind {
         ProcessKind::HeatSmelt
-            if matches!(primary_kind, MaterialKind::OrganicFood | MaterialKind::Fermentable)
-                && structural.melting_c < 260.0 =>
+            if matches!(
+                primary_kind,
+                MaterialKind::OrganicFood | MaterialKind::Fermentable
+            ) && structural.melting_c < 260.0 =>
         {
             if params.temperature_c >= 290.0 {
                 out_kind = MaterialKind::Chemical;
@@ -690,7 +701,8 @@ pub fn run_process(
             } else if (160.0..=240.0).contains(&params.temperature_c)
                 && (10.0..=35.0).contains(&params.duration_mins)
             {
-                let purity_factor = (structural.purity + params.tooling.purity_bonus()).clamp(0.2, 1.0);
+                let purity_factor =
+                    (structural.purity + params.tooling.purity_bonus()).clamp(0.2, 1.0);
                 matter.wetness = (matter.wetness * 0.35).clamp(0.0, 1.0);
                 out_name = format!("Artisan {}", inputs[0].name);
                 base_value *= 1.85 + 0.65 * purity_factor;
@@ -711,10 +723,15 @@ pub fn run_process(
                 base_value *= 0.75;
                 ProcessQuality::Crude
             } else {
-                structural.purity = (structural.purity + params.tooling.purity_bonus()).clamp(0.1, 1.0);
+                structural.purity =
+                    (structural.purity + params.tooling.purity_bonus()).clamp(0.1, 1.0);
                 let synergy = 0.08 * max_storm + 0.12 * structural.purity;
-                matter.conductivity = (matter.conductivity + (1.0 - matter.conductivity) * synergy.clamp(0.0, 0.85)).clamp(0.0, 1.0);
-                structural.hardness = (structural.hardness + (1.0 - structural.hardness) * (0.08 * structural.purity)).clamp(0.1, 1.0);
+                matter.conductivity = (matter.conductivity
+                    + (1.0 - matter.conductivity) * synergy.clamp(0.0, 0.85))
+                .clamp(0.0, 1.0);
+                structural.hardness = (structural.hardness
+                    + (1.0 - structural.hardness) * (0.08 * structural.purity))
+                    .clamp(0.1, 1.0);
                 base_value *= 1.25 + 0.75 * structural.purity + 0.4 * max_storm;
                 if inputs.len() > 1 {
                     out_name = format!("{}-{} Alloy", inputs[0].name, inputs[1].name);
@@ -732,7 +749,8 @@ pub fn run_process(
             let dur_factor = (params.duration_mins / 30.0).clamp(0.3, 2.0);
             chem.alkaloids = (chem.alkaloids * (1.0 + 0.35 * dur_factor)).clamp(0.0, 1.0);
             chem.lipids = (chem.lipids * (1.0 + 0.20 * dur_factor)).clamp(0.0, 1.0);
-            structural.purity = (structural.purity + params.tooling.purity_bonus() + 0.05).clamp(0.1, 1.0);
+            structural.purity =
+                (structural.purity + params.tooling.purity_bonus() + 0.05).clamp(0.1, 1.0);
             base_value *= 1.35 + 0.5 * structural.purity;
             out_name = format!("Distilled {}", inputs[0].name);
             if structural.purity >= 0.9 {
@@ -794,11 +812,12 @@ pub fn run_process(
         ProcessKind::ExposeImbue => 28.0,
         _ => 6.0,
     };
-    let smoke_level = if params.kind == ProcessKind::HeatSmelt || quality == ProcessQuality::CharredCarbon {
-        (0.25 * thermal_load).clamp(0.0, 1.0)
-    } else {
-        0.05
-    };
+    let smoke_level =
+        if params.kind == ProcessKind::HeatSmelt || quality == ProcessQuality::CharredCarbon {
+            (0.25 * thermal_load).clamp(0.0, 1.0)
+        } else {
+            0.05
+        };
     let trace_kind = match params.kind {
         ProcessKind::FermentDistill | ProcessKind::ExposeImbue => TraceKind::ChemResidue,
         _ => TraceKind::Toolmarks,
@@ -1094,7 +1113,8 @@ impl PartGraph {
             .fold(ctx.ambient_wetness, f32::max);
 
         if has_power && max_conductive >= 0.5 && !insulation_ok && max_wetness >= 0.2 {
-            let volts = (ctx.load_watts.max(120.0) * 0.25 * max_conductive * (0.5 + max_wetness)).min(600.0);
+            let volts = (ctx.load_watts.max(120.0) * 0.25 * max_conductive * (0.5 + max_wetness))
+                .min(600.0);
             failures.push(FailureEvent::WielderArcShock { volts });
             bus.emit(WorldImpulse::RainConductedArc {
                 district: ctx.district.clone(),
@@ -1105,7 +1125,12 @@ impl PartGraph {
         let head_mass: f32 = self
             .parts
             .iter()
-            .filter(|p| matches!(p.socket, PartSocket::EdgeBarrel | PartSocket::ActuatorPayload))
+            .filter(|p| {
+                matches!(
+                    p.socket,
+                    PartSocket::EdgeBarrel | PartSocket::ActuatorPayload
+                )
+            })
             .map(|p| p.sample.mass_kg)
             .sum();
         if head_mass >= 2.5 && ctx.impact_force >= 60.0 {
@@ -1113,7 +1138,9 @@ impl PartGraph {
                 if matches!(p.socket, PartSocket::Grip | PartSocket::Frame)
                     && p.sample.structural.hardness < 0.45
                 {
-                    let damage = (ctx.impact_force / 80.0) * (head_mass / 2.5) * (1.0 - p.sample.structural.hardness);
+                    let damage = (ctx.impact_force / 80.0)
+                        * (head_mass / 2.5)
+                        * (1.0 - p.sample.structural.hardness);
                     p.integrity = (p.integrity - damage).clamp(0.0, 1.0);
                     if p.integrity <= 0.0 {
                         failures.push(FailureEvent::PartSnapped { socket: p.socket });
@@ -1125,11 +1152,14 @@ impl PartGraph {
         if ctx.load_watts > 0.0 {
             for p in &mut self.parts {
                 if p.socket == PartSocket::Conduit {
-                    let capacity = (p.sample.matter.conductivity * p.sample.structural.purity * 1000.0).max(50.0);
+                    let capacity =
+                        (p.sample.matter.conductivity * p.sample.structural.purity * 1000.0)
+                            .max(50.0);
                     if ctx.load_watts > capacity {
                         let excess_ratio = (ctx.load_watts - capacity) / capacity;
                         p.sample.matter.temperature_c =
-                            ctx.ambient_temp_c.max(p.sample.matter.temperature_c) + 180.0 * excess_ratio;
+                            ctx.ambient_temp_c.max(p.sample.matter.temperature_c)
+                                + 180.0 * excess_ratio;
                         let temp = p.sample.matter.temperature_c;
                         if temp >= p.sample.structural.melting_c * 0.7
                             || (p.sample.matter.flammability >= 0.4 && temp >= 220.0)
@@ -1172,7 +1202,13 @@ impl PartGraph {
     pub fn to_proc_mesh_yaml(&self, model_name: &str) -> String {
         let model_key: String = model_name
             .chars()
-            .map(|c| if c.is_ascii_alphanumeric() || c == '_' { c.to_ascii_lowercase() } else { '_' })
+            .map(|c| {
+                if c.is_ascii_alphanumeric() || c == '_' {
+                    c.to_ascii_lowercase()
+                } else {
+                    '_'
+                }
+            })
             .collect();
         let mut out = String::from("colours:\n");
         for (i, p) in self.parts.iter().enumerate() {
@@ -1206,7 +1242,8 @@ impl PartGraph {
         let mut required_sockets = Vec::with_capacity(self.parts.len());
         for p in &self.parts {
             let mut sample = p.sample.clone();
-            sample.mass_kg = (sample.mass_kg * precision.yield_ratio() * p.integrity.max(0.1)).max(0.02);
+            sample.mass_kg =
+                (sample.mass_kg * precision.yield_ratio() * p.integrity.max(0.1)).max(0.02);
             recovered_parts.push(sample);
             required_sockets.push((p.socket, p.sample.kind));
         }
@@ -1381,8 +1418,13 @@ pub struct CraftBlueprint {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum LicensingOutcome {
     Owned,
-    Licensed { patent_holder: String, royalty_due: f32 },
-    Pirated { patent_holder: String },
+    Licensed {
+        patent_holder: String,
+        royalty_due: f32,
+    },
+    Pirated {
+        patent_holder: String,
+    },
     PublicDomain,
 }
 
@@ -1428,7 +1470,8 @@ impl CraftEngine {
         let Some(bp) = self.blueprints.get_mut(blueprint_id) else {
             return false;
         };
-        if bp.patent_filed || !patents.register_patent(&bp.name, owner_org, royalty_per_day, false) {
+        if bp.patent_filed || !patents.register_patent(&bp.name, owner_org, royalty_per_day, false)
+        {
             return false;
         }
         bp.patent_filed = true;
@@ -1467,7 +1510,10 @@ impl CraftEngine {
                 format!("{} [{}]", line.org_name, tag),
                 vec![TraceKind::Toolmarks],
             );
-            *self.maker_reputation.entry(line.org_name.clone()).or_insert(0.0) += made as f32 * 0.5;
+            *self
+                .maker_reputation
+                .entry(line.org_name.clone())
+                .or_insert(0.0) += made as f32 * 0.5;
         }
         total_made
     }
@@ -1540,7 +1586,8 @@ impl CraftEngine {
                 break;
             }
 
-            let mut consumed_pairs: Vec<(usize, MaterialSample)> = Vec::with_capacity(chosen_indices.len());
+            let mut consumed_pairs: Vec<(usize, MaterialSample)> =
+                Vec::with_capacity(chosen_indices.len());
             let mut sorted_desc = chosen_indices.clone();
             sorted_desc.sort_unstable_by(|a, b| b.cmp(a));
             for idx in sorted_desc {
@@ -1550,7 +1597,10 @@ impl CraftEngine {
             let mut nodes = Vec::with_capacity(bp.required_sockets.len());
             for (slot_i, &(socket, _)) in bp.required_sockets.iter().enumerate() {
                 let target_orig_idx = chosen_indices[slot_i];
-                if let Some(pos) = consumed_pairs.iter().position(|(i, _)| *i == target_orig_idx) {
+                if let Some(pos) = consumed_pairs
+                    .iter()
+                    .position(|(i, _)| *i == target_orig_idx)
+                {
                     let (_, sample) = consumed_pairs.remove(pos);
                     batch_value += sample.base_value;
                     nodes.push(PartNode {
@@ -1589,7 +1639,10 @@ impl CraftEngine {
             LicensingOutcome::Licensed { royalty_due, .. } => *royalty_due,
             _ => 0.0,
         };
-        let rep = self.maker_reputation.entry(producer_org.to_string()).or_insert(0.0);
+        let rep = self
+            .maker_reputation
+            .entry(producer_org.to_string())
+            .or_insert(0.0);
         *rep += produced.len() as f32 * (1.0 - tooling.tolerance());
 
         Ok(OrgBatchReport {
@@ -1600,13 +1653,18 @@ impl CraftEngine {
         })
     }
 
-    pub fn record_crafted_forensics(item: &PartGraph, society: &str, lab: &mut ForensicsLab) -> u64 {
+    pub fn record_crafted_forensics(
+        item: &PartGraph,
+        society: &str,
+        lab: &mut ForensicsLab,
+    ) -> u64 {
         let mut traces = vec![TraceKind::Toolmarks];
-        if item
-            .parts
-            .iter()
-            .any(|p| matches!(p.sample.kind, MaterialKind::Chemical | MaterialKind::Energetic))
-        {
+        if item.parts.iter().any(|p| {
+            matches!(
+                p.sample.kind,
+                MaterialKind::Chemical | MaterialKind::Energetic
+            )
+        }) {
             traces.push(TraceKind::ChemResidue);
         }
         let suspect = format!(
@@ -1623,7 +1681,12 @@ mod tests {
     use super::*;
     use crate::drug_economy::SpeciesReaction;
 
-    fn base_params(kind: ProcessKind, temp_c: f32, dur: f32, tooling: ToolingTier) -> ProcessParams {
+    fn base_params(
+        kind: ProcessKind,
+        temp_c: f32,
+        dur: f32,
+        tooling: ToolingTier,
+    ) -> ProcessParams {
         ProcessParams {
             kind,
             temperature_c: temp_c,
@@ -1639,14 +1702,31 @@ mod tests {
         let high_copper = MaterialSample::copper_ore("south_hill", 0.98, 202);
         let storm_crystal = MaterialSample::fulgurite_crystal("storm_crater_4", 0.95, 303);
 
-        let params = base_params(ProcessKind::MixAlloy, 1250.0, 25.0, ToolingTier::GridLatheKiln);
+        let params = base_params(
+            ProcessKind::MixAlloy,
+            1250.0,
+            25.0,
+            ToolingTier::GridLatheKiln,
+        );
         let low_out = run_process(&[low_copper, storm_crystal.clone()], params, 1, 5).unwrap();
         let high_out = run_process(&[high_copper, storm_crystal], params, 1, 5).unwrap();
 
         assert!(high_out.sample.matter.conductivity > low_out.sample.matter.conductivity);
         assert!(high_out.sample.base_value > low_out.sample.base_value);
-        assert!(high_out.sample.provenance.origin_region.contains("south_hill"));
-        assert!(high_out.sample.provenance.origin_region.contains("storm_crater_4"));
+        assert!(
+            high_out
+                .sample
+                .provenance
+                .origin_region
+                .contains("south_hill")
+        );
+        assert!(
+            high_out
+                .sample
+                .provenance
+                .origin_region
+                .contains("storm_crater_4")
+        );
         assert!(high_out.discovered_signature.contains("BATCH-"));
     }
 
@@ -1677,7 +1757,10 @@ mod tests {
         .unwrap();
 
         assert_eq!(under.quality, ProcessQuality::Undercooked);
-        assert!(matches!(artisan.quality, ProcessQuality::Artisan | ProcessQuality::Masterwork));
+        assert!(matches!(
+            artisan.quality,
+            ProcessQuality::Artisan | ProcessQuality::Masterwork
+        ));
         assert!(artisan.sample.base_value > under.sample.base_value * 3.0);
         assert_eq!(charred.quality, ProcessQuality::CharredCarbon);
         assert_eq!(charred.sample.kind, MaterialKind::Chemical);
@@ -1689,7 +1772,10 @@ mod tests {
         let mut bread = MaterialSample::wheat_dough("plaza_bakery", 0.8, 1);
         let mut spoiled = false;
         for _ in 0..6 {
-            if matches!(step_sample_day(&mut bread, 34.0), Some(SampleEvent::Spoiled)) {
+            if matches!(
+                step_sample_day(&mut bread, 34.0),
+                Some(SampleEvent::Spoiled)
+            ) {
                 spoiled = true;
                 break;
             }
@@ -1700,7 +1786,10 @@ mod tests {
         let initial_val = cheese.base_value;
         let mut hit_peak = false;
         for _ in 0..30 {
-            if matches!(step_sample_day(&mut cheese, 14.0), Some(SampleEvent::AgedPeak { .. })) {
+            if matches!(
+                step_sample_day(&mut cheese, 14.0),
+                Some(SampleEvent::AgedPeak { .. })
+            ) {
                 hit_peak = true;
             }
         }
@@ -1720,7 +1809,12 @@ mod tests {
         let beans = MaterialSample::coffee_beans("plaza_cafe", 77);
         let brewed = run_process(
             &[beans],
-            base_params(ProcessKind::FermentDistill, 94.0, 20.0, ToolingTier::BenchJigs),
+            base_params(
+                ProcessKind::FermentDistill,
+                94.0,
+                20.0,
+                ToolingTier::BenchJigs,
+            ),
             1,
             5,
         )
@@ -1741,25 +1835,45 @@ mod tests {
             sulfur_affinity: 0.4,
         };
 
-        assert_eq!(evaluate_species_reaction(&brewed.sample, &human).reaction, SpeciesReaction::Stimulant);
-        assert_eq!(evaluate_species_reaction(&brewed.sample, &alien_elite).reaction, SpeciesReaction::LethalToxin);
+        assert_eq!(
+            evaluate_species_reaction(&brewed.sample, &human).reaction,
+            SpeciesReaction::Stimulant
+        );
+        assert_eq!(
+            evaluate_species_reaction(&brewed.sample, &alien_elite).reaction,
+            SpeciesReaction::LethalToxin
+        );
     }
 
     #[test]
     fn unventilated_kiln_and_loud_workstation_emit_causal_bus_impulses() {
         let mut bus = CausalBus::default();
         let copper = MaterialSample::copper_ore("mine_1", 0.8, 10);
-        let mut params = base_params(ProcessKind::HeatSmelt, 1150.0, 30.0, ToolingTier::GridLatheKiln);
+        let mut params = base_params(
+            ProcessKind::HeatSmelt,
+            1150.0,
+            30.0,
+            ToolingTier::GridLatheKiln,
+        );
         params.ventilated = false;
 
-        let _ = run_process_with_bus(&[copper], params, 1, 5, "basement_foundry", [4.0, 0.0, -2.0], &mut bus).unwrap();
+        let _ = run_process_with_bus(
+            &[copper],
+            params,
+            1,
+            5,
+            "basement_foundry",
+            [4.0, 0.0, -2.0],
+            &mut bus,
+        )
+        .unwrap();
         let drained = bus.drain_for_day(5);
         assert!(drained
             .iter()
             .any(|i| matches!(i, WorldImpulse::SealedRoomOxygenLow { room, .. } if room == "basement_foundry")));
-        assert!(drained
-            .iter()
-            .any(|i| matches!(i, WorldImpulse::AcousticAlert { radius_m, .. } if *radius_m >= 18.0)));
+        assert!(drained.iter().any(
+            |i| matches!(i, WorldImpulse::AcousticAlert { radius_m, .. } if *radius_m >= 18.0)
+        ));
     }
 
     #[test]
@@ -1800,8 +1914,17 @@ mod tests {
         };
 
         let report_bare = bare.evaluate_stress(&rain_ctx, &mut bus);
-        assert!(report_bare.failures.iter().any(|f| matches!(f, FailureEvent::WielderArcShock { .. })));
-        assert!(bus.drain_for_day(3).iter().any(|i| matches!(i, WorldImpulse::RainConductedArc { .. })));
+        assert!(
+            report_bare
+                .failures
+                .iter()
+                .any(|f| matches!(f, FailureEvent::WielderArcShock { .. }))
+        );
+        assert!(
+            bus.drain_for_day(3)
+                .iter()
+                .any(|i| matches!(i, WorldImpulse::RainConductedArc { .. }))
+        );
 
         let mut safe = PartGraph::assemble(
             "arc_prod_safe",
@@ -1823,7 +1946,12 @@ mod tests {
         )
         .unwrap();
         let report_safe = safe.evaluate_stress(&rain_ctx, &mut bus);
-        assert!(!report_safe.failures.iter().any(|f| matches!(f, FailureEvent::WielderArcShock { .. })));
+        assert!(
+            !report_safe
+                .failures
+                .iter()
+                .any(|f| matches!(f, FailureEvent::WielderArcShock { .. }))
+        );
     }
 
     #[test]
@@ -1864,7 +1992,12 @@ mod tests {
 
         let rep = sledge.evaluate_stress(&hit_ctx, &mut bus);
         assert!(!rep.functional);
-        assert!(rep.failures.iter().any(|f| matches!(f, FailureEvent::PartSnapped { socket: PartSocket::Grip })));
+        assert!(rep.failures.iter().any(|f| matches!(
+            f,
+            FailureEvent::PartSnapped {
+                socket: PartSocket::Grip
+            }
+        )));
 
         let mut reinforced = PartGraph::assemble(
             "reinforced_sledge",
@@ -1919,12 +2052,20 @@ mod tests {
         };
         let rep = device.evaluate_stress(&overload_ctx, &mut bus);
         assert!(!rep.functional);
-        assert!(rep.failures.iter().any(|f| matches!(f, FailureEvent::ThermalOverload { socket: PartSocket::Conduit, .. })));
+        assert!(rep.failures.iter().any(|f| matches!(
+            f,
+            FailureEvent::ThermalOverload {
+                socket: PartSocket::Conduit,
+                ..
+            }
+        )));
     }
 
     #[test]
     fn precision_ladder_governs_jam_rate_and_yield_without_hard_locks() {
-        assert!(ToolingTier::BareHands.jam_probability() > ToolingTier::GridLatheKiln.jam_probability());
+        assert!(
+            ToolingTier::BareHands.jam_probability() > ToolingTier::GridLatheKiln.jam_probability()
+        );
         assert!(ToolingTier::AlienFabricator.yield_ratio() > ToolingTier::BareHands.yield_ratio());
         assert!(ToolingTier::BareHands.tolerance() > 0.30);
         assert!(ToolingTier::AlienFabricator.tolerance() < 0.01);
@@ -1956,8 +2097,14 @@ mod tests {
         let dev = CraftedDevice::vault_cryo_jammer(3, [0.0, 0.0, 0.0], 1);
         let fired = dev.trigger_device(Trigger::OnDoorOpen);
         assert_eq!(fired.len(), 2);
-        assert!(matches!(fired[0].effect, Effect::ApplyStimulus(Stimulus::Jammer(_))));
-        assert!(matches!(fired[1].effect, Effect::ApplyStimulus(Stimulus::Cold(_))));
+        assert!(matches!(
+            fired[0].effect,
+            Effect::ApplyStimulus(Stimulus::Jammer(_))
+        ));
+        assert!(matches!(
+            fired[1].effect,
+            Effect::ApplyStimulus(Stimulus::Cold(_))
+        ));
     }
 
     #[test]
@@ -2001,7 +2148,10 @@ mod tests {
             .unwrap();
         assert_eq!(report.produced.len(), 2);
         assert!(stock.is_empty());
-        assert!(matches!(report.licensing, LicensingOutcome::Licensed { .. }));
+        assert!(matches!(
+            report.licensing,
+            LicensingOutcome::Licensed { .. }
+        ));
         assert!(report.total_royalty_due > 0.0);
 
         let piracy = engine.check_licensing("bp_arc_bike", "black_syndicate", false, 200.0);
@@ -2042,8 +2192,8 @@ mod tests {
         for _ in 0..4 {
             solved.extend(lab.step_day(1.0));
         }
-        assert!(solved
-            .iter()
-            .any(|(soc, suspect)| soc == "town" && suspect.contains("smith_marco") && suspect.contains("BATCH-")));
+        assert!(solved.iter().any(|(soc, suspect)| soc == "town"
+            && suspect.contains("smith_marco")
+            && suspect.contains("BATCH-")));
     }
 }

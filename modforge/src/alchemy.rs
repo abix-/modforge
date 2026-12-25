@@ -67,15 +67,24 @@ impl ChemLab {
         Some(self.apply_formula(actor, self.formulas.get(formula_name)?.clone()))
     }
 
-    pub fn citizen_key(id: u64) -> String { format!("citizen:{id}") }
+    pub fn citizen_key(id: u64) -> String {
+        format!("citizen:{id}")
+    }
 
     pub fn move_history(&mut self, from: &str, citizen: u64) {
         let to = Self::citizen_key(citizen);
-        if from == to { return; }
+        if from == to {
+            return;
+        }
         if let Some(value) = self.toxicity.remove(from) {
             self.toxicity.entry(to.clone()).or_insert(value);
         }
-        let keys: Vec<_> = self.tolerance.keys().filter(|(who, _)| who == from).cloned().collect();
+        let keys: Vec<_> = self
+            .tolerance
+            .keys()
+            .filter(|(who, _)| who == from)
+            .cloned()
+            .collect();
         for key in keys {
             if let Some(value) = self.tolerance.remove(&key) {
                 self.tolerance.entry((to.clone(), key.1)).or_insert(value);
@@ -95,10 +104,16 @@ impl ChemLab {
         let tox = self.toxicity.entry(actor.to_string()).or_insert(0.0);
         if f.kind == FormulaKind::Antidote {
             *tox = (*tox - eff).max(0.0);
-            return DoseResult { effective_potency: eff, overdose_triggered: false };
+            return DoseResult {
+                effective_potency: eff,
+                overdose_triggered: false,
+            };
         }
         *tox += f.toxicity;
-        DoseResult { effective_potency: eff, overdose_triggered: *tox >= 1.0 }
+        DoseResult {
+            effective_potency: eff,
+            overdose_triggered: *tox >= 1.0,
+        }
     }
 
     /// Decay toxicity and tolerance naturally each day.

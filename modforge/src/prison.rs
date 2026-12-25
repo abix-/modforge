@@ -101,7 +101,12 @@ impl PrisonSystem {
 
     /// Attempt to advance or complete a prison escape.
     /// Having contraband tools or high stealth skill improves progress.
-    pub fn attempt_escape(&mut self, actor: &str, stealth_skill: f32, has_inside_help: bool) -> EscapeOutcome {
+    pub fn attempt_escape(
+        &mut self,
+        actor: &str,
+        stealth_skill: f32,
+        has_inside_help: bool,
+    ) -> EscapeOutcome {
         let Some(rec) = self.inmates.get_mut(actor) else {
             return EscapeOutcome::NotDetained;
         };
@@ -149,7 +154,12 @@ impl PrisonSystem {
 
     /// Endgame LOTJ 5: Hold a courtroom trial with a defense lawyer (`lawyer_skill` 0.0..=1.0)
     /// weighed against prosecution `evidence_weight` (0.0..=1.0).
-    pub fn hold_trial(&mut self, actor: &str, lawyer_skill: f32, evidence_weight: f32) -> TrialVerdict {
+    pub fn hold_trial(
+        &mut self,
+        actor: &str,
+        lawyer_skill: f32,
+        evidence_weight: f32,
+    ) -> TrialVerdict {
         let Some(rec) = self.inmates.get_mut(actor) else {
             return TrialVerdict::NotDetained;
         };
@@ -205,9 +215,15 @@ mod tests {
 
         assert!(prison.smuggle_contraband("player", "lockpick"));
         let r1 = prison.attempt_escape("player", 0.8, true);
-        assert!(matches!(r1, EscapeOutcome::Escaped | EscapeOutcome::Progressed));
+        assert!(matches!(
+            r1,
+            EscapeOutcome::Escaped | EscapeOutcome::Progressed
+        ));
         if r1 == EscapeOutcome::Progressed {
-            assert_eq!(prison.attempt_escape("player", 0.8, true), EscapeOutcome::Escaped);
+            assert_eq!(
+                prison.attempt_escape("player", 0.8, true),
+                EscapeOutcome::Escaped
+            );
         }
         assert_eq!(prison.inmates["player"].status, InmateStatus::Escaped);
 

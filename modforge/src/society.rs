@@ -164,7 +164,10 @@ impl UndergroundWorld {
     }
 
     pub fn claim_hit(&mut self, hit_id: u64, assassin: &str) -> Option<u32> {
-        let h = self.hits.iter_mut().find(|h| h.id == hit_id && h.completed_by.is_none())?;
+        let h = self
+            .hits
+            .iter_mut()
+            .find(|h| h.id == hit_id && h.completed_by.is_none())?;
         h.completed_by = Some(assassin.to_string());
         Some(h.reward)
     }
@@ -230,7 +233,13 @@ impl EspionageNetwork {
                 a.active = false;
                 caught.push(a.cover_name.clone());
                 if let Some(g) = govs.get_mut(&a.infiltrated_society) {
-                    g.file_evidence(&a.infiltrated_society, &a.handler_faction, LawKind::NoContraband, 1.5, false);
+                    g.file_evidence(
+                        &a.infiltrated_society,
+                        &a.handler_faction,
+                        LawKind::NoContraband,
+                        1.5,
+                        false,
+                    );
                 }
             }
         }
@@ -296,7 +305,11 @@ impl Pathogen {
     }
 
     pub fn can_infect(&self, target_species: &str) -> bool {
-        !self.cured && self.affects_species.as_deref().is_none_or(|s| s.eq_ignore_ascii_case(target_species))
+        !self.cured
+            && self
+                .affects_species
+                .as_deref()
+                .is_none_or(|s| s.eq_ignore_ascii_case(target_species))
     }
 }
 
@@ -373,7 +386,10 @@ impl WorldChronicle {
     }
 
     pub fn involving(&self, actor: &str) -> Vec<&ChronicleEntry> {
-        self.entries.iter().filter(|e| e.actors.iter().any(|a| a == actor)).collect()
+        self.entries
+            .iter()
+            .filter(|e| e.actors.iter().any(|a| a == actor))
+            .collect()
     }
 }
 
@@ -384,14 +400,35 @@ mod tests {
     #[test]
     fn society_media_syndicates_espionage_plague_ideology_and_chronicle_work_dry() {
         let mut govs = BTreeMap::new();
-        govs.insert("alien_network".into(), Government::alien_default("alien_network", "alien_network"));
+        govs.insert(
+            "alien_network".into(),
+            Government::alien_default("alien_network", "alien_network"),
+        );
 
         // 1. Media smear & leaked evidence
         let mut media = MediaNetwork::default();
         let before_leg = govs["alien_network"].legitimacy;
-        media.publish("Underground Wire", "player", BroadcastKind::SmearCampaign, "alien_network", 0.9, 1, "Board Scandal!", govs.get_mut("alien_network"));
+        media.publish(
+            "Underground Wire",
+            "player",
+            BroadcastKind::SmearCampaign,
+            "alien_network",
+            0.9,
+            1,
+            "Board Scandal!",
+            govs.get_mut("alien_network"),
+        );
         assert!(govs["alien_network"].legitimacy < before_leg);
-        media.publish("Underground Wire", "player", BroadcastKind::LeakedEvidence, "alien_network", 0.8, 2, "Leaked Ledger!", govs.get_mut("alien_network"));
+        media.publish(
+            "Underground Wire",
+            "player",
+            BroadcastKind::LeakedEvidence,
+            "alien_network",
+            0.8,
+            2,
+            "Leaked Ledger!",
+            govs.get_mut("alien_network"),
+        );
         assert!(!govs["alien_network"].docket.is_empty());
 
         // 2. Syndicates & hit contracts
@@ -410,14 +447,27 @@ mod tests {
         assert!(ledger.knows_society("player", "alien_network"));
 
         // 4. Procedural pathogen
-        let bug = Pathogen::synthesize(77, MatterProps { toxicity: 0.7, wetness: 0.8, ..Default::default() }, Some("human"));
+        let bug = Pathogen::synthesize(
+            77,
+            MatterProps {
+                toxicity: 0.7,
+                wetness: 0.8,
+                ..Default::default()
+            },
+            Some("human"),
+        );
         assert!(bug.can_infect("human") && !bug.can_infect("alien"));
 
         // 5. Ideology & WorldChronicle
         let ideo = Ideology::generate(99, "Bunker East");
         assert!(ideo.name.contains("Bunker East"));
         let mut chron = WorldChronicle::default();
-        chron.record(5, "takeover", &["player", "alien_network"], "Player seized the alien broadcast studio");
+        chron.record(
+            5,
+            "takeover",
+            &["player", "alien_network"],
+            "Player seized the alien broadcast studio",
+        );
         assert_eq!(chron.involving("player").len(), 1);
     }
 }

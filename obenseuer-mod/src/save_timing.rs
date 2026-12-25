@@ -18,7 +18,10 @@ pub fn install() {
     ] {
         match hook {
             Ok(h) => HOOK_REGISTRY.register(h),
-            Err(e) => log(LogLevel::Warn, &format!("obenseuer-mod: save timing patch failed: {e}")),
+            Err(e) => log(
+                LogLevel::Warn,
+                &format!("obenseuer-mod: save timing patch failed: {e}"),
+            ),
         }
     }
 }

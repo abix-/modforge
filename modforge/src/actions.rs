@@ -276,7 +276,11 @@ pub struct Stamped {
 
 impl Stamped {
     pub fn move_person(&mut self, from: u64, dest: u64) {
-        if let Action::Talk { to, .. } = &mut self.action && *to == from { *to = dest; }
+        if let Action::Talk { to, .. } = &mut self.action
+            && *to == from
+        {
+            *to = dest;
+        }
     }
 }
 
@@ -293,7 +297,9 @@ impl ActionQueue {
     }
 
     pub fn move_person(&mut self, from: u64, to: u64) {
-        for action in &mut self.pending { action.move_person(from, to); }
+        for action in &mut self.pending {
+            action.move_person(from, to);
+        }
     }
 
     /// Cancel selected actions without changing the order or timing of the rest.

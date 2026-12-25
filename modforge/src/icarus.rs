@@ -82,7 +82,10 @@ impl IcarusSample {
             return Self::at_heat(0.0);
         }
         // Probabilistic union of heat: 1 - prod(1 - h_i) so stacking risks escalates smoothly.
-        let inv: f32 = samples.iter().map(|s| 1.0 - s.heat.clamp(0.0, 1.0)).product();
+        let inv: f32 = samples
+            .iter()
+            .map(|s| 1.0 - s.heat.clamp(0.0, 1.0))
+            .product();
         Self::at_heat(1.0 - inv)
     }
 }

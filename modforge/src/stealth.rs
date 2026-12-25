@@ -90,7 +90,10 @@ mod tests {
             clearance_level: 3,
         };
         assert!(st.pass_checkpoint("alien_network", "player", Some(&d), 2, 0.2, 42));
-        assert!(!st.pass_checkpoint("alien_network", "player", Some(&d), 4, 0.2, 42), "clearance too low");
+        assert!(
+            !st.pass_checkpoint("alien_network", "player", Some(&d), 4, 0.2, 42),
+            "clearance too low"
+        );
         st.add_heat("town", "player", 3.0);
         assert_eq!(st.heat_of("town", "player"), 3.0);
         st.cool_down(1.5);

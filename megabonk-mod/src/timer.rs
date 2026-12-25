@@ -27,8 +27,14 @@ struct Clock {
 }
 
 static CLOCKS: [Clock; 2] = [
-    Clock { name: "stageTimer", frozen: AtomicU32::new(0) },
-    Clock { name: "runTimer", frozen: AtomicU32::new(0) },
+    Clock {
+        name: "stageTimer",
+        frozen: AtomicU32::new(0),
+    },
+    Clock {
+        name: "runTimer",
+        frozen: AtomicU32::new(0),
+    },
 ];
 
 static PAUSED: AtomicBool = AtomicBool::new(false);
@@ -40,7 +46,13 @@ fn set_paused(paused: bool) {
         CAPTURE.store(true, Ordering::Relaxed);
     }
     PAUSED.store(paused, Ordering::Relaxed);
-    log(LogLevel::Info, &format!("megabonk-mod: timer {}", if paused { "paused" } else { "running" }));
+    log(
+        LogLevel::Info,
+        &format!(
+            "megabonk-mod: timer {}",
+            if paused { "paused" } else { "running" }
+        ),
+    );
 }
 
 extern "C" fn on_toggle() {
@@ -49,7 +61,10 @@ extern "C" fn on_toggle() {
 
 pub fn install() {
     if register_key_press(KeyCode::F8, on_toggle).is_none() {
-        log(LogLevel::Error, "megabonk-mod: F8 timer pause binding FAILED");
+        log(
+            LogLevel::Error,
+            "megabonk-mod: F8 timer pause binding FAILED",
+        );
     }
     modforge::ops::OP_REGISTRY.register_many([modforge::ops::OpDef::new(
         "timer_pause",
@@ -61,7 +76,12 @@ pub fn install() {
             }
             let held: serde_json::Map<String, Json> = CLOCKS
                 .iter()
-                .map(|c| (c.name.to_string(), json!(f32::from_bits(c.frozen.load(Ordering::Relaxed)))))
+                .map(|c| {
+                    (
+                        c.name.to_string(),
+                        json!(f32::from_bits(c.frozen.load(Ordering::Relaxed))),
+                    )
+                })
                 .collect();
             Ok(json!({"paused": PAUSED.load(Ordering::Relaxed), "held_at": held}))
         },
@@ -76,7 +96,10 @@ pub fn tick() {
     let capture = CAPTURE.swap(false, Ordering::Relaxed);
     for c in &CLOCKS {
         if let Err(e) = hold(c, capture) {
-            log(LogLevel::Warn, &format!("megabonk-mod: timer {}: {e}", c.name));
+            log(
+                LogLevel::Warn,
+                &format!("megabonk-mod: timer {}: {e}", c.name),
+            );
         }
     }
 }
@@ -89,6 +112,10 @@ fn hold(c: &Clock, capture: bool) -> Result<(), String> {
         c.frozen.store((now as f32).to_bits(), Ordering::Relaxed);
         return Ok(());
     }
-    invoke_static(MY_TIME, &format!("set_{}", c.name), &json!([f32::from_bits(c.frozen.load(Ordering::Relaxed))]))?;
+    invoke_static(
+        MY_TIME,
+        &format!("set_{}", c.name),
+        &json!([f32::from_bits(c.frozen.load(Ordering::Relaxed))]),
+    )?;
     Ok(())
 }

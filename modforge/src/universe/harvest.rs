@@ -2,10 +2,10 @@
 //! saved pools, spent sites and physical crops need no mirrored ledger.
 use std::collections::{BTreeMap, BTreeSet};
 
-use crate::world_lifecycle::ResolutionPath;
 use crate::economy::ConservedTownStock;
 use crate::grow::{self, CropDef, Sown};
 use crate::item::{Inventory, ItemRegistry};
+use crate::world_lifecycle::ResolutionPath;
 
 impl super::UniverseSim {
     /// Both planting kinds use the same weather footprint. Each occupied
@@ -18,7 +18,9 @@ impl super::UniverseSim {
     ) -> BTreeSet<[i32; 3]> {
         let mut losses = BTreeSet::new();
         self.town_stock.damage_plots(|site| {
-            if !exposed(site) { return false; }
+            if !exposed(site) {
+                return false;
+            }
             losses.insert(site);
             true
         });
@@ -33,8 +35,14 @@ impl super::UniverseSim {
     }
 
     /// Optional paid work must preserve the prior site condition on failure.
-    pub(super) fn water_plot(&mut self, site: [i32; 3], source: &str, litres: u32, stages: u32,
-                      payment: Option<(&str, u64, i64)>) -> Result<(), &'static str> {
+    pub(super) fn water_plot(
+        &mut self,
+        site: [i32; 3],
+        source: &str,
+        litres: u32,
+        stages: u32,
+        payment: Option<(&str, u64, i64)>,
+    ) -> Result<(), &'static str> {
         let key = ConservedTownStock::plot_key(site);
         let previous = self.town_stock.node_pools.get(&key).copied();
         if !self.town_stock.irrigate(source, litres, &key, stages) {
@@ -44,8 +52,15 @@ impl super::UniverseSim {
             && !self.pay_from_treasury(treasury, actor, amount)
         {
             let pools = &mut self.town_stock.node_pools;
-            if let Some(old) = previous { pools.insert(key, old); } else { pools.remove(&key); }
-            pools.get_mut(source).expect("irrigation debited this source").0 += litres;
+            if let Some(old) = previous {
+                pools.insert(key, old);
+            } else {
+                pools.remove(&key);
+            }
+            pools
+                .get_mut(source)
+                .expect("irrigation debited this source")
+                .0 += litres;
             return Err("Payment unavailable. The request is still open.");
         }
         Ok(())
@@ -60,31 +75,58 @@ pub enum Pool<'a> {
 
 /// Read the entire old layout first, including empty sites. Never let
 /// a destination overwrite a source that has yet to move.
-pub(super) fn move_sites<K: Ord, V>(rows: &mut BTreeMap<K, V>, moves: &[([i32; 3], [i32; 3])],
-    key: impl Fn([i32; 3]) -> K) {
-    let pending: Vec<_> = moves.iter().map(|&(from, to)| (key(to), rows.remove(&key(from)))).collect();
+pub(super) fn move_sites<K: Ord, V>(
+    rows: &mut BTreeMap<K, V>,
+    moves: &[([i32; 3], [i32; 3])],
+    key: impl Fn([i32; 3]) -> K,
+) {
+    let pending: Vec<_> = moves
+        .iter()
+        .map(|&(from, to)| (key(to), rows.remove(&key(from))))
+        .collect();
     for (to, row) in pending {
-        if let Some(row) = row { rows.insert(to, row); } else { rows.remove(&to); }
+        if let Some(row) = row {
+            rows.insert(to, row);
+        } else {
+            rows.remove(&to);
+        }
     }
 }
 
 impl Pool<'_> {
-    pub fn ready(self, history: &super::trade::SupplyHistory, site: [i32; 3], tick: u64, delay: u64) -> bool {
-        let Self::Stock(key, _) = self else { return true };
-        delay == 0 || history.at(key, site).and_then(|row| row.last_taken)
-            .is_none_or(|last| tick.saturating_sub(last) >= delay)
+    pub fn ready(
+        self,
+        history: &super::trade::SupplyHistory,
+        site: [i32; 3],
+        tick: u64,
+        delay: u64,
+    ) -> bool {
+        let Self::Stock(key, _) = self else {
+            return true;
+        };
+        delay == 0
+            || history
+                .at(key, site)
+                .and_then(|row| row.last_taken)
+                .is_none_or(|last| tick.saturating_sub(last) >= delay)
     }
 
     /// Keep each site's work with its place as the town moves. Remove all
     /// sources before writing destinations so two plots can exchange lots.
     /// The river and scrap balances are town-wide and never move or refill.
-    pub fn relocate(self, stock: &mut ConservedTownStock, history: &mut super::trade::SupplyHistory,
-        moves: &[([i32; 3], [i32; 3])]) {
+    pub fn relocate(
+        self,
+        stock: &mut ConservedTownStock,
+        history: &mut super::trade::SupplyHistory,
+        moves: &[([i32; 3], [i32; 3])],
+    ) {
         match self {
             Self::Stock(key, _) => history.relocate(key, moves),
             Self::Plot => {
                 move_sites(&mut stock.node_pools, moves, ConservedTownStock::plot_key);
-                for product in ["irrigation", "harvest"] { history.relocate(product, moves); }
+                for product in ["irrigation", "harvest"] {
+                    history.relocate(product, moves);
+                }
             }
         }
     }
@@ -95,7 +137,10 @@ impl Pool<'_> {
         Some(match self {
             Self::Stock(key, limit) => {
                 let remaining = stock.pool_of(key);
-                HarvestQuote::Stock { remaining, units: remaining.min(limit) }
+                HarvestQuote::Stock {
+                    remaining,
+                    units: remaining.min(limit),
+                }
             }
             Self::Plot => HarvestQuote::Plot(stock.plot_state(site?)),
         })
@@ -125,12 +170,20 @@ pub struct Harvest<'a> {
 
 impl Harvest<'_> {
     fn seed(&self, belt: &Inventory, crops: &[CropDef]) -> Option<usize> {
-        crops.iter().position(|c| self.bag.count_of(c.seed) > 0 || belt.count_of(c.seed) > 0)
+        crops
+            .iter()
+            .position(|c| self.bag.count_of(c.seed) > 0 || belt.count_of(c.seed) > 0)
     }
 
     /// Workers prefer a ripe crop, then replant using their own remaining seed.
     /// Selection never reserves goods. The final claim still checks the bag.
-    pub fn field_priority(&self, belt: &Inventory, crops: &[CropDef], sown: Option<Sown>, today: f32) -> Option<u8> {
+    pub fn field_priority(
+        &self,
+        belt: &Inventory,
+        crops: &[CropDef],
+        sown: Option<Sown>,
+        today: f32,
+    ) -> Option<u8> {
         match sown {
             Some(s) => grow::ripe(crops.get(s.crop)?, s.day, today).then_some(1),
             None => self.seed(belt, crops).map(|_| 0),
@@ -139,12 +192,22 @@ impl Harvest<'_> {
 
     /// A successful sowing and a successful harvest exclude any other
     /// change to this bed until the host publishes its new crop.
-    pub fn sow<K: Ord>(self, touched: &mut BTreeSet<K>, site: K, belt: &mut Inventory,
-        crops: &[CropDef], today: f32) -> Result<Sown, String> {
-        if touched.contains(&site) { return Err("Bed already tended.".into()); }
+    pub fn sow<K: Ord>(
+        self,
+        touched: &mut BTreeSet<K>,
+        site: K,
+        belt: &mut Inventory,
+        crops: &[CropDef],
+        today: f32,
+    ) -> Result<Sown, String> {
+        if touched.contains(&site) {
+            return Err("Bed already tended.".into());
+        }
         let crop = self.seed(belt, crops).ok_or("No seed carried.")?;
         let seed = crops[crop].seed;
-        if !self.bag.take_one(seed) && !belt.take_one(seed) { return Err("No seed carried.".into()); }
+        if !self.bag.take_one(seed) && !belt.take_one(seed) {
+            return Err("No seed carried.".into());
+        }
         touched.insert(site);
         Ok(Sown { crop, day: today })
     }
@@ -155,12 +218,17 @@ impl Harvest<'_> {
         self.commit_from(goods, ResolutionPath::Scavenge, claim)
     }
 
-    fn commit_from(self, goods: &[(&str, u32)], via: ResolutionPath,
-        claim: impl FnOnce() -> bool) -> Result<(), String> {
+    fn commit_from(
+        self,
+        goods: &[(&str, u32)],
+        via: ResolutionPath,
+        claim: impl FnOnce() -> bool,
+    ) -> Result<(), String> {
         if goods.is_empty() || goods.iter().any(|(_, qty)| *qty == 0) {
             return Err("Nothing to gather.".into());
         }
-        let filled = crate::crafting::fill_from(self.bag.clone(), self.items, goods, self.tick, via)?;
+        let filled =
+            crate::crafting::fill_from(self.bag.clone(), self.items, goods, self.tick, via)?;
         if !claim() {
             return Err("Already gathered.".into());
         }
@@ -168,17 +236,32 @@ impl Harvest<'_> {
         Ok(())
     }
 
-    pub fn mine(self, spent: &mut BTreeSet<(i32, i32, u32)>, cell: (i32, i32, u32),
-        goods: &[(&str, u32)]) -> Result<(), String> {
+    pub fn mine(
+        self,
+        spent: &mut BTreeSet<(i32, i32, u32)>,
+        cell: (i32, i32, u32),
+        goods: &[(&str, u32)],
+    ) -> Result<(), String> {
         self.commit_from(goods, ResolutionPath::Mined, || spent.insert(cell))
     }
 
-    pub fn once<K: Ord>(self, spent: &mut BTreeSet<K>, site: K, goods: &[(&str, u32)]) -> Result<(), String> {
+    pub fn once<K: Ord>(
+        self,
+        spent: &mut BTreeSet<K>,
+        site: K,
+        goods: &[(&str, u32)],
+    ) -> Result<(), String> {
         self.commit(goods, || spent.insert(site))
     }
 
-    pub fn crop<'c, K: Ord>(self, touched: &mut BTreeSet<K>, site: K, crops: &'c [CropDef],
-                           sown: Sown, today: f32) -> Result<&'c CropDef, String> {
+    pub fn crop<'c, K: Ord>(
+        self,
+        touched: &mut BTreeSet<K>,
+        site: K,
+        crops: &'c [CropDef],
+        sown: Sown,
+        today: f32,
+    ) -> Result<&'c CropDef, String> {
         let crop = crops.get(sown.crop).ok_or("Unknown crop.")?;
         if !grow::ripe(crop, sown.day, today) {
             return Err("Not ripe yet.".into());
@@ -189,8 +272,14 @@ impl Harvest<'_> {
         Ok(crop)
     }
 
-    pub fn counted<K: Ord>(self, spent: &mut BTreeMap<K, u8>, site: K, limit: u8,
-                           expected: u8, goods: &[(&str, u32)]) -> Result<(), String> {
+    pub fn counted<K: Ord>(
+        self,
+        spent: &mut BTreeMap<K, u8>,
+        site: K,
+        limit: u8,
+        expected: u8,
+        goods: &[(&str, u32)],
+    ) -> Result<(), String> {
         self.commit(goods, || {
             if expected >= limit || spent.get(&site).copied().unwrap_or(0) != expected {
                 return false;
@@ -200,9 +289,18 @@ impl Harvest<'_> {
         })
     }
 
-    pub fn pool(self, stock: &mut ConservedTownStock, source: Pool<'_>, site: [i32; 3],
-                expected: u32, goods: &[(&str, u32)], history: &mut super::trade::SupplyHistory,
-                citizen: u64, name: &str, delay: u64) -> Result<(), String> {
+    pub fn pool(
+        self,
+        stock: &mut ConservedTownStock,
+        source: Pool<'_>,
+        site: [i32; 3],
+        expected: u32,
+        goods: &[(&str, u32)],
+        history: &mut super::trade::SupplyHistory,
+        citizen: u64,
+        name: &str,
+        delay: u64,
+    ) -> Result<(), String> {
         let tick = self.tick;
         if !source.ready(history, site, tick, delay) {
             return Err("This site was just harvested.".into());
@@ -214,12 +312,16 @@ impl Harvest<'_> {
             match source {
                 Pool::Plot => {
                     stock.harvest_pool(&ConservedTownStock::plot_key(site), u32::MAX);
-                    let units = goods.iter().fold(0u32, |total, (_, n)| total.saturating_add(*n));
+                    let units = goods
+                        .iter()
+                        .fold(0u32, |total, (_, n)| total.saturating_add(*n));
                     history.record("harvest", site, citizen, name, units, 0);
                 }
                 Pool::Stock(key, _) => {
                     let taken = stock.harvest_pool(key, expected);
-                    history.record(key, site, citizen, name, 0, taken).last_taken = Some(tick);
+                    history
+                        .record(key, site, citizen, name, 0, taken)
+                        .last_taken = Some(tick);
                 }
             }
             true
@@ -234,7 +336,9 @@ impl Harvest<'_> {
 pub struct SiteAwards(BTreeMap<String, BTreeMap<String, SiteReceipt>>);
 
 impl SiteAwards {
-    pub fn is_empty(&self) -> bool { self.0.is_empty() }
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
 }
 
 impl super::CitizenHistory for SiteAwards {
@@ -261,35 +365,67 @@ pub enum Funding<'a> {
 
 impl Funding<'_> {
     pub fn available(self, town: &super::UniverseSim, account: u64, amount: i64) -> bool {
-        amount >= 0 && town.npc_finances.accounts.get(&account)
-            .is_some_and(|a| a.cash.checked_add(amount).is_some())
-            && (amount == 0 || match self {
-                Self::Branch(name) => town.banks.branches.get(name)
-                    .is_some_and(|b| !b.insolvent && i64::from(b.vault_cash) >= amount),
-                Self::Treasury(key) => town.can_pay_from_treasury(key, amount),
-            })
+        amount >= 0
+            && town
+                .npc_finances
+                .accounts
+                .get(&account)
+                .is_some_and(|a| a.cash.checked_add(amount).is_some())
+            && (amount == 0
+                || match self {
+                    Self::Branch(name) => town
+                        .banks
+                        .branches
+                        .get(name)
+                        .is_some_and(|b| !b.insolvent && i64::from(b.vault_cash) >= amount),
+                    Self::Treasury(key) => town.can_pay_from_treasury(key, amount),
+                })
     }
 
-    pub fn pay(self, town: &mut super::UniverseSim, account: u64, amount: i64) -> Result<(), &'static str> {
-        if amount == 0 && self.available(town, account, amount) { return Ok(()); }
-        self.settle(&mut town.banks, &mut town.town_stock, amount,
-            || town.npc_finances.credit(account, amount))
-            .then_some(()).ok_or("Payment unavailable. Try again later.")
+    pub fn pay(
+        self,
+        town: &mut super::UniverseSim,
+        account: u64,
+        amount: i64,
+    ) -> Result<(), &'static str> {
+        if amount == 0 && self.available(town, account, amount) {
+            return Ok(());
+        }
+        self.settle(&mut town.banks, &mut town.town_stock, amount, || {
+            town.npc_finances.credit(account, amount)
+        })
+        .then_some(())
+        .ok_or("Payment unavailable. Try again later.")
     }
 
     /// Reserve the full debit before accepting a receipt. A refused receipt costs nothing.
-    pub(super) fn settle(self, banks: &mut crate::banking::BankingSystem,
-        stock: &mut crate::economy::ConservedTownStock, amount: i64, receive: impl FnOnce() -> bool) -> bool {
-        if amount <= 0 { return false; }
+    pub(super) fn settle(
+        self,
+        banks: &mut crate::banking::BankingSystem,
+        stock: &mut crate::economy::ConservedTownStock,
+        amount: i64,
+        receive: impl FnOnce() -> bool,
+    ) -> bool {
+        if amount <= 0 {
+            return false;
+        }
         match self {
             Self::Branch(name) => {
-                let Some(bank) = banks.branches.get_mut(name) else { return false };
-                if bank.insolvent || i64::from(bank.vault_cash) < amount || !receive() { return false; }
+                let Some(bank) = banks.branches.get_mut(name) else {
+                    return false;
+                };
+                if bank.insolvent || i64::from(bank.vault_cash) < amount || !receive() {
+                    return false;
+                }
                 bank.vault_cash -= amount as u32;
             }
             Self::Treasury(key) => {
-                let Some(funds) = stock.shop_treasury.get_mut(key) else { return false };
-                if *funds < amount || !receive() { return false; }
+                let Some(funds) = stock.shop_treasury.get_mut(key) else {
+                    return false;
+                };
+                if *funds < amount || !receive() {
+                    return false;
+                }
                 *funds -= amount;
             }
         }
@@ -319,16 +455,37 @@ impl SiteAward<'_> {
         self.funding.available(town, account, self.amount)
     }
 
-    pub fn claim(self, town: &mut super::UniverseSim,
-        account: u64, citizen: u64, name: &str, tick: u64) -> Result<(), &'static str> {
-        if self.receipt(&town.site_awards).is_some() { return Err("Already claimed here."); }
-        if !town.npc_finances.represents_worker(super::trade::Representative { account, citizen }) {
+    pub fn claim(
+        self,
+        town: &mut super::UniverseSim,
+        account: u64,
+        citizen: u64,
+        name: &str,
+        tick: u64,
+    ) -> Result<(), &'static str> {
+        if self.receipt(&town.site_awards).is_some() {
+            return Err("Already claimed here.");
+        }
+        if !town
+            .npc_finances
+            .represents_worker(super::trade::Representative { account, citizen })
+        {
             return Err("The claimant changed. Nothing collected.");
         }
         self.funding.pay(town, account, self.amount)?;
-        town.site_awards.0.entry(self.source.to_owned()).or_default().insert(self.address(), SiteReceipt {
-            citizen, name: name.to_owned(), tick, amount: self.amount,
-        });
+        town.site_awards
+            .0
+            .entry(self.source.to_owned())
+            .or_default()
+            .insert(
+                self.address(),
+                SiteReceipt {
+                    citizen,
+                    name: name.to_owned(),
+                    tick,
+                    amount: self.amount,
+                },
+            );
         Ok(())
     }
 }

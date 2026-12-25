@@ -18,12 +18,22 @@ pub struct Reach {
 
 impl Reach {
     pub fn new(at: Vec3, radius: f32) -> Self {
-        Self { at, radius, height: radius, body_offset: 0.0, below: None }
+        Self {
+            at,
+            radius,
+            height: radius,
+            body_offset: 0.0,
+            below: None,
+        }
     }
 
     /// Horizontal reach with separate limits for objects below and above the feet.
     pub fn shelf(at: Vec3, radius: f32, below: f32, above: f32) -> Self {
-        Self { below: Some(below), height: above, ..Self::new(at, radius) }
+        Self {
+            below: Some(below),
+            height: above,
+            ..Self::new(at, radius)
+        }
     }
 
     /// A follower tracks the moving leader until the leader can actually
@@ -33,12 +43,23 @@ impl Reach {
     }
 
     pub fn follow(leader: Vec3, destination: Option<Vec3>, scene: &dyn Scene) -> Self {
-        destination.map(Self::meeting).filter(|site| site.serves(leader, scene))
+        destination
+            .map(Self::meeting)
+            .filter(|site| site.serves(leader, scene))
             .unwrap_or_else(|| Self::new(leader, crate::brain::FOLLOW_NEAR))
     }
 
-    pub fn station(at: Vec3, radius: f32, body_offset: f32, used: bool, cooldown: f32) -> Option<Self> {
-        (!used && cooldown <= 0.0).then(|| Self { body_offset, ..Self::new(at, radius) })
+    pub fn station(
+        at: Vec3,
+        radius: f32,
+        body_offset: f32,
+        used: bool,
+        cooldown: f32,
+    ) -> Option<Self> {
+        (!used && cooldown <= 0.0).then(|| Self {
+            body_offset,
+            ..Self::new(at, radius)
+        })
     }
 
     pub fn contains_feet(self, feet: Vec3) -> bool {
@@ -50,7 +71,9 @@ impl Reach {
         self
     }
 
-    pub fn radius(self) -> f32 { self.radius }
+    pub fn radius(self) -> f32 {
+        self.radius
+    }
 
     pub fn on_level(mut self, height: f32) -> Self {
         self.height = height;
@@ -58,11 +81,15 @@ impl Reach {
     }
 
     pub fn contains(self, from: Vec3) -> bool {
-        if !self.radius.is_finite() || self.radius < 0.0 { return false; }
+        if !self.radius.is_finite() || self.radius < 0.0 {
+            return false;
+        }
         let delta = self.at - from;
         let limit = self.radius * self.radius;
         match self.below {
-            Some(below) => delta.y >= -below && delta.y <= self.height && delta.xz().length_squared() <= limit,
+            Some(below) => {
+                delta.y >= -below && delta.y <= self.height && delta.xz().length_squared() <= limit
+            }
             None => delta.y.abs() <= self.height && delta.length_squared() <= limit,
         }
     }
@@ -78,13 +105,21 @@ impl Reach {
 
 /// A stop already in reach wins. Retain a prior stop only while it still
 /// serves this need and every leg remains passable. The host samples its mesh.
-pub fn service_stop(here: Vec3, previous: Option<Vec3>, sites: impl Iterator<Item = Reach>,
-    scene: &impl Scene, margin: f32, keep: impl Fn(Vec3) -> bool,
-    approach: impl Fn(Reach, f32) -> Option<(Vec3, f32)>) -> Option<Vec3> {
+pub fn service_stop(
+    here: Vec3,
+    previous: Option<Vec3>,
+    sites: impl Iterator<Item = Reach>,
+    scene: &impl Scene,
+    margin: f32,
+    keep: impl Fn(Vec3) -> bool,
+    approach: impl Fn(Reach, f32) -> Option<(Vec3, f32)>,
+) -> Option<Vec3> {
     let mut stops = smallvec::SmallVec::<[(f32, Reach); 32]>::new();
     let mut retained = None;
     for site in sites {
-        if site.serves(here, scene) && keep(here) { return Some(here); }
+        if site.serves(here, scene) && keep(here) {
+            return Some(here);
+        }
         let landing = site.inset(margin);
         if retained.is_none() {
             retained = previous.filter(|&p| landing.serves(p, scene));
@@ -92,17 +127,24 @@ pub fn service_stop(here: Vec3, previous: Option<Vec3>, sites: impl Iterator<Ite
         let bound = (here.xz().distance(landing.at.xz()) - landing.radius()).max(0.0);
         stops.push((bound, landing));
     }
-    if let Some(at) = retained.filter(|&at| keep(at)) { return Some(at); }
-    stops.sort_unstable_by(|(a, left), (b, right)| a.total_cmp(b)
-        .then_with(|| left.at.x.total_cmp(&right.at.x))
-        .then_with(|| left.at.z.total_cmp(&right.at.z))
-        .then_with(|| left.at.y.total_cmp(&right.at.y)));
+    if let Some(at) = retained.filter(|&at| keep(at)) {
+        return Some(at);
+    }
+    stops.sort_unstable_by(|(a, left), (b, right)| {
+        a.total_cmp(b)
+            .then_with(|| left.at.x.total_cmp(&right.at.x))
+            .then_with(|| left.at.z.total_cmp(&right.at.z))
+            .then_with(|| left.at.y.total_cmp(&right.at.y))
+    });
     let mut best = None;
     let mut cost = f32::INFINITY;
     for (bound, landing) in stops {
-        if bound >= cost { break; }
+        if bound >= cost {
+            break;
+        }
         if let Some((spot, measured)) = approach(landing, cost)
-            && measured >= 0.0 && measured < cost
+            && measured >= 0.0
+            && measured < cost
         {
             best = Some(spot);
             cost = measured;
@@ -111,21 +153,32 @@ pub fn service_stop(here: Vec3, previous: Option<Vec3>, sites: impl Iterator<Ite
     best
 }
 
-pub fn select_reachable<T>(from: Vec3, candidates: impl Iterator<Item = (T, Reach, u8)>,
-    accessible: impl Fn(Vec3) -> bool) -> Option<T> {
+pub fn select_reachable<T>(
+    from: Vec3,
+    candidates: impl Iterator<Item = (T, Reach, u8)>,
+    accessible: impl Fn(Vec3) -> bool,
+) -> Option<T> {
     select_by(from, candidates, |at| from.distance_squared(at), accessible)
 }
 
 /// Keep the original target and its terms together. Occluded candidates
 /// never mask a usable one, even if the first has higher priority.
-pub fn select_by<T>(from: Vec3, candidates: impl Iterator<Item = (T, Reach, u8)>,
-    distance: impl Fn(Vec3) -> f32, accessible: impl Fn(Vec3) -> bool) -> Option<T> {
+pub fn select_by<T>(
+    from: Vec3,
+    candidates: impl Iterator<Item = (T, Reach, u8)>,
+    distance: impl Fn(Vec3) -> f32,
+    accessible: impl Fn(Vec3) -> bool,
+) -> Option<T> {
     let mut best = None;
     for (target, reach, priority) in candidates {
-        if !reach.contains(from) { continue; }
+        if !reach.contains(from) {
+            continue;
+        }
         let at = reach.at;
         let d = distance(at);
-        if !d.is_finite() { continue; }
+        if !d.is_finite() {
+            continue;
+        }
         let rank = (std::cmp::Reverse(priority), d, at.x, at.z, at.y);
         if best.as_ref().is_none_or(|(old, _)| rank < *old) && accessible(at) {
             best = Some((rank, target));
@@ -349,9 +402,11 @@ pub fn select_focused_strict<T>(
         return select_focused(
             from,
             look_ray,
-            candidates.map(|(target, reach, direct_hit, _requires_look, target_radius, priority)| {
-                (target, reach, direct_hit, true, target_radius, priority)
-            }),
+            candidates.map(
+                |(target, reach, direct_hit, _requires_look, target_radius, priority)| {
+                    (target, reach, direct_hit, true, target_radius, priority)
+                },
+            ),
             accessible,
         );
     }
@@ -509,7 +564,10 @@ fn is_valid_candidate<T>(c: &InteractionCandidate<T>) -> bool {
         && (!c.requires_look || c.look_dot >= 0.0)
 }
 
-fn cmp_candidates<T>(a: &InteractionCandidate<T>, b: &InteractionCandidate<T>) -> std::cmp::Ordering {
+fn cmp_candidates<T>(
+    a: &InteractionCandidate<T>,
+    b: &InteractionCandidate<T>,
+) -> std::cmp::Ordering {
     let a_looked = a.look_dot > 0.0;
     let b_looked = b.look_dot > 0.0;
     b.priority
@@ -605,7 +663,14 @@ mod tests {
 
         let candidates = [
             ("tram", Reach::new(tram_pos, 5.0), false, false, 1.0, 10),
-            ("coffee_cart", Reach::new(coffee_cart_pos, 5.0), false, true, 0.8, 5),
+            (
+                "coffee_cart",
+                Reach::new(coffee_cart_pos, 5.0),
+                false,
+                true,
+                0.8,
+                5,
+            ),
         ];
 
         let chosen = select_focused(player_pos, ray, candidates.into_iter(), |_| true);
@@ -619,13 +684,53 @@ mod tests {
         assert!(pipe.is_empty());
 
         // Fallback behind player, same priority as looked-at target ahead.
-        pipe.offer_with_ray(10, "behind_bench", 5, false, &ray, [0.0, 1.6, 1.5], 5.0, 0.7, "Sit");
+        pipe.offer_with_ray(
+            10,
+            "behind_bench",
+            5,
+            false,
+            &ray,
+            [0.0, 1.6, 1.5],
+            5.0,
+            0.7,
+            "Sit",
+        );
         // Looked-at target ahead.
-        pipe.offer_with_ray(20, "coffee_cart", 5, true, &ray, [0.0, 1.6, -3.0], 5.0, 0.7, "Order Coffee");
+        pipe.offer_with_ray(
+            20,
+            "coffee_cart",
+            5,
+            true,
+            &ray,
+            [0.0, 1.6, -3.0],
+            5.0,
+            0.7,
+            "Order Coffee",
+        );
         // Out of range: rejected.
-        pipe.offer_with_ray(30, "far_door", 9, true, &ray, [0.0, 1.6, -12.0], 5.0, 0.7, "Open");
+        pipe.offer_with_ray(
+            30,
+            "far_door",
+            9,
+            true,
+            &ray,
+            [0.0, 1.6, -12.0],
+            5.0,
+            0.7,
+            "Open",
+        );
         // Requires look but behind camera: rejected.
-        pipe.offer_with_ray(40, "rear_radio", 9, true, &ray, [0.0, 1.6, 2.0], 5.0, 0.7, "Tune");
+        pipe.offer_with_ray(
+            40,
+            "rear_radio",
+            9,
+            true,
+            &ray,
+            [0.0, 1.6, 2.0],
+            5.0,
+            0.7,
+            "Tune",
+        );
         assert_eq!(pipe.len(), 2);
 
         let winner = pipe.resolve().expect("expected coffee_cart winner");
@@ -676,9 +781,14 @@ mod tests {
         let ray = LookRay::new(player_pos, Vec3::NEG_Z, 28.0);
         let behind_station = Vec3::new(0.0, 1.6, 1.5);
 
-        let candidates = [
-            ("behind_station", Reach::new(behind_station, 5.0), true, false, 1.0, 20),
-        ];
+        let candidates = [(
+            "behind_station",
+            Reach::new(behind_station, 5.0),
+            true,
+            false,
+            1.0,
+            20,
+        )];
 
         let chosen = select_focused_strict(player_pos, Some(ray), candidates.into_iter(), |_| true);
         assert_eq!(chosen, None);
@@ -694,16 +804,27 @@ mod tests {
 
         let candidates = [
             ("behind", Reach::new(behind, 5.0), false, false, 1.0, 20),
-            ("blocked_ahead", Reach::new(blocked_ahead, 5.0), false, false, 0.8, 15),
-            ("open_ahead", Reach::new(open_ahead, 5.0), false, true, 0.8, 5),
+            (
+                "blocked_ahead",
+                Reach::new(blocked_ahead, 5.0),
+                false,
+                false,
+                0.8,
+                15,
+            ),
+            (
+                "open_ahead",
+                Reach::new(open_ahead, 5.0),
+                false,
+                true,
+                0.8,
+                5,
+            ),
         ];
 
-        let chosen = select_focused_strict(
-            player_pos,
-            Some(ray),
-            candidates.into_iter(),
-            |at| at.z < -2.5,
-        );
+        let chosen = select_focused_strict(player_pos, Some(ray), candidates.into_iter(), |at| {
+            at.z < -2.5
+        });
         assert_eq!(chosen, Some("open_ahead"));
     }
 
@@ -715,7 +836,14 @@ mod tests {
 
         let candidates = [
             ("far_ahead", Reach::new(far_ahead, 5.0), false, true, 0.8, 5),
-            ("near_behind", Reach::new(near_behind, 5.0), false, true, 0.8, 5),
+            (
+                "near_behind",
+                Reach::new(near_behind, 5.0),
+                false,
+                true,
+                0.8,
+                5,
+            ),
         ];
 
         let chosen = select_focused_strict(player_pos, None, candidates.into_iter(), |_| true);
@@ -759,17 +887,16 @@ mod tests {
         // Non-draining: repeated peeks return the same winner without clearing slots.
         let first = pipe.resolve_peek().expect("expected looked_at winner");
         assert_eq!(first.payload, "looked_at");
-        let second = pipe.resolve_peek().expect("expected same winner on second peek");
+        let second = pipe
+            .resolve_peek()
+            .expect("expected same winner on second peek");
         assert_eq!(second.payload, "looked_at");
         assert_eq!(pipe.len(), 2);
 
         // Removing winning slot falls through to remaining slot.
         pipe.set_slot(1, None);
         assert_eq!(pipe.len(), 1);
-        assert_eq!(
-            pipe.resolve_peek().map(|c| c.payload),
-            Some("fallback")
-        );
+        assert_eq!(pipe.resolve_peek().map(|c| c.payload), Some("fallback"));
 
         pipe.clear_slot(2);
         assert!(pipe.is_empty());
@@ -850,7 +977,9 @@ mod tests {
                 label: "Nine".into(),
             }),
         );
-        let winner = pipe.resolve_peek().expect("expected slot_9_lower_id winner");
+        let winner = pipe
+            .resolve_peek()
+            .expect("expected slot_9_lower_id winner");
         assert_eq!(winner.payload, "slot_9_lower_id");
     }
 
@@ -860,17 +989,38 @@ mod tests {
         let bike_half = Vec3::new(0.9, 0.55, 0.35);
 
         // Direct hit aiming straight at the bicycle center.
-        let direct = LookRay::new(Vec3::new(0.0, 0.7, 0.0), Vec3::NEG_Z, 30.0).with_max_distance(5.0);
-        assert!(ray_hits_oriented_box(direct, bike_center, 0.0, bike_half, 0.25));
+        let direct =
+            LookRay::new(Vec3::new(0.0, 0.7, 0.0), Vec3::NEG_Z, 30.0).with_max_distance(5.0);
+        assert!(ray_hits_oriented_box(
+            direct,
+            bike_center,
+            0.0,
+            bike_half,
+            0.25
+        ));
 
         // Side miss: aiming at an adjacent bike rack 1.8m to the right.
         let rack_dir = (Vec3::new(1.8, 0.7, -3.0) - Vec3::new(0.0, 0.7, 0.0)).normalize();
-        let side_miss = LookRay::new(Vec3::new(0.0, 0.7, 0.0), rack_dir, 30.0).with_max_distance(5.0);
-        assert!(!ray_hits_oriented_box(side_miss, bike_center, 0.0, bike_half, 0.25));
+        let side_miss =
+            LookRay::new(Vec3::new(0.0, 0.7, 0.0), rack_dir, 30.0).with_max_distance(5.0);
+        assert!(!ray_hits_oriented_box(
+            side_miss,
+            bike_center,
+            0.0,
+            bike_half,
+            0.25
+        ));
 
         // Distance cap: beyond max_distance should miss.
-        let short_ray = LookRay::new(Vec3::new(0.0, 0.7, 0.0), Vec3::NEG_Z, 30.0).with_max_distance(1.5);
-        assert!(!ray_hits_oriented_box(short_ray, bike_center, 0.0, bike_half, 0.25));
+        let short_ray =
+            LookRay::new(Vec3::new(0.0, 0.7, 0.0), Vec3::NEG_Z, 30.0).with_max_distance(1.5);
+        assert!(!ray_hits_oriented_box(
+            short_ray,
+            bike_center,
+            0.0,
+            bike_half,
+            0.25
+        ));
 
         // Rotated yaw: long car (half_x = 2.2, half_z = 0.9) rotated 90 deg so length runs along +Z.
         let car_center = Vec3::new(4.0, 0.8, 0.0);
@@ -879,8 +1029,13 @@ mod tests {
         // Aiming at (4.0, 0.8, 1.8) hits the rotated car's extended +Z hood,
         // but would have missed an unrotated car (whose Z extent is only 0.9 + 0.1 = 1.0).
         let aim_hood = (Vec3::new(4.0, 0.8, 1.8) - Vec3::new(0.0, 0.8, 1.8)).normalize();
-        let ray_hood = LookRay::new(Vec3::new(0.0, 0.8, 1.8), aim_hood, 30.0).with_max_distance(6.0);
-        assert!(ray_hits_oriented_box(ray_hood, car_center, yaw, car_half, 0.1));
-        assert!(!ray_hits_oriented_box(ray_hood, car_center, 0.0, car_half, 0.1));
+        let ray_hood =
+            LookRay::new(Vec3::new(0.0, 0.8, 1.8), aim_hood, 30.0).with_max_distance(6.0);
+        assert!(ray_hits_oriented_box(
+            ray_hood, car_center, yaw, car_half, 0.1
+        ));
+        assert!(!ray_hits_oriented_box(
+            ray_hood, car_center, 0.0, car_half, 0.1
+        ));
     }
 }

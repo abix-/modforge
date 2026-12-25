@@ -39,11 +39,23 @@ pub struct TrapTrigger {
 }
 
 impl FieldTrap {
-    pub fn place(id: impl Into<String>, kind: FieldTrapKind, at: [f32; 2], trapper_tier: u32) -> Self {
+    pub fn place(
+        id: impl Into<String>,
+        kind: FieldTrapKind,
+        at: [f32; 2],
+        trapper_tier: u32,
+    ) -> Self {
         let tier = trapper_tier.max(1);
         let inputs = [
-            crate::craft_engine::MaterialSample::copper_ore("Trap Parts", 0.8, (tier as u64) * 29 + 1),
-            crate::craft_engine::MaterialSample::polymer_grip("Trigger Housing", (tier as u64) * 29 + 2),
+            crate::craft_engine::MaterialSample::copper_ore(
+                "Trap Parts",
+                0.8,
+                (tier as u64) * 29 + 1,
+            ),
+            crate::craft_engine::MaterialSample::polymer_grip(
+                "Trigger Housing",
+                (tier as u64) * 29 + 2,
+            ),
         ];
         let params = crate::craft_engine::ProcessParams {
             kind: crate::craft_engine::ProcessKind::ShapeMachine,
@@ -74,7 +86,11 @@ impl FieldTrap {
     }
 
     /// Check if a target at `pos` springs this trap, optionally chaining with `existing_element`.
-    pub fn check_trigger(&mut self, pos: [f32; 2], existing_element: Option<ElementTag>) -> Option<TrapTrigger> {
+    pub fn check_trigger(
+        &mut self,
+        pos: [f32; 2],
+        existing_element: Option<ElementTag>,
+    ) -> Option<TrapTrigger> {
         if !self.armed || self.sprung {
             return None;
         }
@@ -118,7 +134,9 @@ mod tests {
         assert!(trap.check_trigger([20.0, 20.0], None).is_none());
 
         // Triggering a GasCanister on a burning target detonates GAS DETONATION!
-        let hit = trap.check_trigger([11.0, 10.0], Some(ElementTag::Fire)).unwrap();
+        let hit = trap
+            .check_trigger([11.0, 10.0], Some(ElementTag::Fire))
+            .unwrap();
         assert!(hit.combo.is_some());
         assert_eq!(hit.combo.unwrap().name, "GAS DETONATION!");
         assert!(hit.damage > 150.0);

@@ -37,7 +37,11 @@ pub fn install() {
         HookCtx::Arg0,
         on_apply_effect,
     );
-    let postfix = patch_postfix("TIMissionEffect_DefendInterests", "ApplyEffect", after_apply_effect);
+    let postfix = patch_postfix(
+        "TIMissionEffect_DefendInterests",
+        "ApplyEffect",
+        after_apply_effect,
+    );
     match (prefix, postfix) {
         (Ok(pre), Ok(post)) => {
             HOOK_REGISTRY.register(pre);
@@ -105,7 +109,10 @@ extern "C" fn on_apply_effect(ctx: *const c_void) -> i32 {
     }
     let mission = owned_object(h);
     if let Err(e) = before(&mission) {
-        log(LogLevel::Warn, &format!("terrainvicta-mod: defend interests: {e}"));
+        log(
+            LogLevel::Warn,
+            &format!("terrainvicta-mod: defend interests: {e}"),
+        );
     }
     0
 }
@@ -128,7 +135,9 @@ fn before(mission: &MonoObject) -> Result<(), String> {
         )?;
         log(
             LogLevel::Info,
-            &format!("terrainvicta-mod: defend interests on a hab: +{extra} months before the game's {HAB_GAME_MONTHS}"),
+            &format!(
+                "terrainvicta-mod: defend interests on a hab: +{extra} months before the game's {HAB_GAME_MONTHS}"
+            ),
         );
     } else {
         log(

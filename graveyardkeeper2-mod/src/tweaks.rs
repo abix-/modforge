@@ -91,10 +91,16 @@ fn auto_apply() -> Result<(), String> {
 }
 
 fn tweaks(args: &Json) -> Result<Json, String> {
-    let set_inv = args.get("inventory_size").and_then(Json::as_i64).map(|v| v as i32);
+    let set_inv = args
+        .get("inventory_size")
+        .and_then(Json::as_i64)
+        .map(|v| v as i32);
     let set_speed = args.get("speed").and_then(Json::as_f64).map(|v| v as f32);
     let set_energy = args.get("energy").and_then(Json::as_f64).map(|v| v as f32);
-    let set_insanity = args.get("insanity").and_then(Json::as_f64).map(|v| v as f32);
+    let set_insanity = args
+        .get("insanity")
+        .and_then(Json::as_f64)
+        .map(|v| v as f32);
 
     MAIN_QUEUE.run(
         "tweaks",
@@ -110,9 +116,7 @@ fn tweaks(args: &Json) -> Result<Json, String> {
                 .get("handle")
                 .and_then(Json::as_i64)
                 .ok_or("PhysicalBody has no handle")? as i32;
-            let phys = unsafe {
-                MonoObject::from_handle(unityforge::bridge::MonoHandle(phys_h))
-            };
+            let phys = unsafe { MonoObject::from_handle(unityforge::bridge::MonoHandle(phys_h)) };
             std::mem::forget(pc);
 
             // inventory size

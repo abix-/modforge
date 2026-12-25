@@ -85,7 +85,11 @@ impl ResourceNode {
         self.remaining_units -= yielded;
         let node_depleted = self.remaining_units == 0;
         // Rust-style juicy finish burst when you break the node completely!
-        let finish_bonus = if node_depleted { (self.tier * 3).max(3) } else { 0 };
+        let finish_bonus = if node_depleted {
+            (self.tier * 3).max(3)
+        } else {
+            0
+        };
         Some(MineHit {
             mineral: self.mineral,
             yielded: yielded + finish_bonus,

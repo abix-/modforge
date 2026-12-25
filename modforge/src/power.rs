@@ -185,7 +185,10 @@ impl MunicipalGrid {
     }
 
     pub fn total_draw_kw(&self) -> f32 {
-        self.loads.iter().map(|(key, kw)| kw * self.units(key) as f32).sum()
+        self.loads
+            .iter()
+            .map(|(key, kw)| kw * self.units(key) as f32)
+            .sum()
     }
 
     pub fn tracks_switch(&self, key: &str) -> bool {
@@ -210,10 +213,16 @@ impl MunicipalGrid {
 
     /// A tripped feeder stays repairable while individual loads run on reserve.
     pub fn available_kw(&self) -> f32 {
-        if self.grid_powered() { self.substation_output_kw } else { self.standby_kw }
+        if self.grid_powered() {
+            self.substation_output_kw
+        } else {
+            self.standby_kw
+        }
     }
 
-    pub fn standby_kw(&self) -> f32 { self.standby_kw }
+    pub fn standby_kw(&self) -> f32 {
+        self.standby_kw
+    }
 
     pub(crate) fn set_standby(&mut self, kw: f32, loading: bool) {
         self.standby_kw = kw;
@@ -225,7 +234,9 @@ impl MunicipalGrid {
     }
 
     pub(crate) fn take_backup_start(&mut self) -> bool {
-        if self.grid_powered() || self.standby_kw == 0.0 || self.backup_announced { return false; }
+        if self.grid_powered() || self.standby_kw == 0.0 || self.backup_announced {
+            return false;
+        }
         self.backup_announced = true;
         true
     }
@@ -264,22 +275,34 @@ impl MunicipalGrid {
 
     /// Compare a prospective installation with the same loads and priority.
     pub fn can_supply_from(&self, device: &str, units: u32, mut left: f32) -> bool {
-        if units == 0 || !left.is_finite() || left <= 0.0 { return false; }
+        if units == 0 || !left.is_finite() || left <= 0.0 {
+            return false;
+        }
         for (key, &rating) in &self.loads {
             let target = key == device;
             let count = if target { units } else { self.units(key) };
             let draw = rating * count as f32;
             let ok = draw.is_finite() && draw > 0.0 && draw <= left;
-            if target { return ok; }
-            if ok { left -= draw; }
+            if target {
+                return ok;
+            }
+            if ok {
+                left -= draw;
+            }
         }
         false
     }
 
     /// True if adding `added_kw` of standby supply enables at least one real
     /// installed or queued load that would otherwise go dark during an outage.
-    pub fn needs_standby<'a>(&self, added_kw: f32, targets: impl IntoIterator<Item = &'a str>) -> bool {
-        if !added_kw.is_finite() || added_kw <= 0.0 { return false; }
+    pub fn needs_standby<'a>(
+        &self,
+        added_kw: f32,
+        targets: impl IntoIterator<Item = &'a str>,
+    ) -> bool {
+        if !added_kw.is_finite() || added_kw <= 0.0 {
+            return false;
+        }
         let before = self.standby_kw;
         let after = (before + added_kw).min(f32::MAX);
         targets.into_iter().any(|device| {
@@ -293,14 +316,23 @@ impl MunicipalGrid {
     /// Project this municipal grid onto the unified `kernels::FlowNetwork` graph primitive (`Cohesion-1`).
     pub fn to_flow_network(&self) -> crate::kernels::FlowNetwork {
         let mut net = crate::kernels::FlowNetwork::default();
-        net.set_supply("substation", if self.grid_powered() { self.substation_output_kw } else { 0.0 });
+        net.set_supply(
+            "substation",
+            if self.grid_powered() {
+                self.substation_output_kw
+            } else {
+                0.0
+            },
+        );
         if !self.grid_powered() && self.standby_kw > 0.0 {
             net.set_supply("standby", self.standby_kw);
         }
         net.connect("substation", "main_breaker");
         net.set_switch("main_breaker", !self.breaker_closed);
         for (device, &kw) in &self.loads {
-            if self.units(device) == 0 { continue; }
+            if self.units(device) == 0 {
+                continue;
+            }
             net.set_demand(device.clone(), kw * self.units(device) as f32);
             net.connect("main_breaker", device.clone());
             if !self.grid_powered() && self.standby_kw > 0.0 {
@@ -317,7 +349,10 @@ mod tests {
 
     #[test]
     fn fuel_burns_and_no_fuel_is_no_power() {
-        let def = GeneratorDef { output: 10.0, burn_secs: 60.0 };
+        let def = GeneratorDef {
+            output: 10.0,
+            burn_secs: 60.0,
+        };
         let mut burning = Burning::default();
         assert_eq!(burning.run(&def, 2, 30.0), (0, true));
         assert_eq!(burning.run(&def, 2, 30.0), (1, true));

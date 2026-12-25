@@ -73,7 +73,13 @@ impl ElectionBoard {
         });
     }
 
-    pub fn campaign_rally(&mut self, faction: &str, office: OfficeKind, candidate: &str, budget: i64) -> bool {
+    pub fn campaign_rally(
+        &mut self,
+        faction: &str,
+        office: OfficeKind,
+        candidate: &str,
+        budget: i64,
+    ) -> bool {
         let Some(c) = self
             .campaigns
             .iter_mut()
@@ -87,7 +93,13 @@ impl ElectionBoard {
         true
     }
 
-    pub fn smear_candidate(&mut self, faction: &str, office: OfficeKind, target: &str, impact: f32) -> bool {
+    pub fn smear_candidate(
+        &mut self,
+        faction: &str,
+        office: OfficeKind,
+        target: &str,
+        impact: f32,
+    ) -> bool {
         let Some(c) = self
             .campaigns
             .iter_mut()
@@ -213,7 +225,12 @@ mod tests {
         govs.insert("town".into(), gov);
 
         let mut board = ElectionBoard::default();
-        board.start_election("town", OfficeKind::Mayor, 1, &[("incumbent", 40.0), ("player", 35.0)]);
+        board.start_election(
+            "town",
+            OfficeKind::Mayor,
+            1,
+            &[("incumbent", 40.0), ("player", 35.0)],
+        );
         assert!(board.campaign_rally("town", OfficeKind::Mayor, "player", 250));
         assert!(board.smear_candidate("town", OfficeKind::Mayor, "incumbent", 15.0));
 
@@ -227,10 +244,15 @@ mod tests {
 
         let outcomes = board.step_day(&mut govs);
         assert_eq!(outcomes.len(), 2);
-        assert_eq!(govs["town"].offices[&OfficeKind::Mayor].holder_name, "player");
-        assert!(govs["town"]
-            .laws
-            .iter()
-            .all(|l| l.protects == ProtectedClass::AllSapients));
+        assert_eq!(
+            govs["town"].offices[&OfficeKind::Mayor].holder_name,
+            "player"
+        );
+        assert!(
+            govs["town"]
+                .laws
+                .iter()
+                .all(|l| l.protects == ProtectedClass::AllSapients)
+        );
     }
 }

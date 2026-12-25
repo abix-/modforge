@@ -481,7 +481,11 @@ unsafe fn read_set(at: *const u8, property: &NativeProperty, budget: &mut usize)
         return json!([]);
     }
     // SAFETY: within the set's own header.
-    let words: *const u32 = if max_bits > 128 { secondary } else { unsafe { at.add(0x10).cast() } };
+    let words: *const u32 = if max_bits > 128 {
+        secondary
+    } else {
+        unsafe { at.add(0x10).cast() }
+    };
     let used = num.min(num_bits).min(256);
     if data.is_null()
         || words.is_null()
@@ -495,7 +499,9 @@ unsafe fn read_set(at: *const u8, property: &NativeProperty, budget: &mut usize)
         // SAFETY: within the bit words and slots checked readable above.
         let set = unsafe { words.add(i / 32).read_unaligned() } & (1 << (i % 32)) != 0;
         if set {
-            out.push(unsafe { read_within(data.add(i * stride as usize), &inner, &inner_kind, budget) });
+            out.push(unsafe {
+                read_within(data.add(i * stride as usize), &inner, &inner_kind, budget)
+            });
         }
     }
     json!(out)
@@ -513,7 +519,10 @@ const SET_ELEMENT: usize = 0x70;
 /// FScriptSetLayout Size, the set's slot stride.
 const SET_SLOT_SIZE: usize = 0x80;
 
-fn element_at(property: &NativeProperty, offset: usize) -> Result<(NativeProperty, String), String> {
+fn element_at(
+    property: &NativeProperty,
+    offset: usize,
+) -> Result<(NativeProperty, String), String> {
     let at = property.address + offset;
     if property.address == 0 || !crate::winproc::is_addr_readable(at + 8) {
         return Err(format!("{}: array record unreadable", property.name));

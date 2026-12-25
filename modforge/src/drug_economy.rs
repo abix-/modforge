@@ -194,7 +194,9 @@ impl DrugEconomy {
         let additive_boost = (additives.len() as f32 * 0.08).min(0.4);
         let eff_potency = (potency.clamp(0.1, 1.0) + additive_boost).min(1.0);
         let eff_addict = (addictiveness.clamp(0.0, 1.0) + additive_boost * 0.6).min(1.0);
-        let eff_price = ((base_price.max(5) as f32) * (0.6 + eff_potency * 0.8 + purity.clamp(0.1, 1.0) * 0.4)).round() as u32;
+        let eff_price = ((base_price.max(5) as f32)
+            * (0.6 + eff_potency * 0.8 + purity.clamp(0.1, 1.0) * 0.4))
+            .round() as u32;
         self.substances.insert(
             name_s.clone(),
             SubstanceDef {
@@ -267,7 +269,11 @@ impl DrugEconomy {
         }
         if horm >= 0.5 {
             return SpeciesEffect {
-                reaction: if horm >= 0.75 { SpeciesReaction::Berserk } else { SpeciesReaction::Euphoric },
+                reaction: if horm >= 0.75 {
+                    SpeciesReaction::Berserk
+                } else {
+                    SpeciesReaction::Euphoric
+                },
                 potency_mult: (0.8 + horm).min(2.0),
                 toxicity_mult: 0.6,
                 addiction_mult: 1.4,
@@ -300,7 +306,11 @@ impl DrugEconomy {
     /// Generate emergent alien/faction poacher or biotech demand contracts from
     /// real biological needs (e.g. arid aliens paying poachers for human earwax
     /// because its high lipid vector logically heals their dry silicon skin!).
-    pub fn generate_poacher_contracts(&self, buyer_faction: &str, buyer_species: &str) -> Vec<PoacherContract> {
+    pub fn generate_poacher_contracts(
+        &self,
+        buyer_faction: &str,
+        buyer_species: &str,
+    ) -> Vec<PoacherContract> {
         let Some(bio) = self.species_biology.get(buyer_species) else {
             return Vec::new();
         };
@@ -342,8 +352,14 @@ impl DrugEconomy {
         Some(1.0 + r)
     }
 
-    pub fn set_legality(&mut self, district: impl Into<String>, substance: impl Into<String>, status: LegalStatus) {
-        self.legality.insert((district.into(), substance.into()), status);
+    pub fn set_legality(
+        &mut self,
+        district: impl Into<String>,
+        substance: impl Into<String>,
+        status: LegalStatus,
+    ) {
+        self.legality
+            .insert((district.into(), substance.into()), status);
     }
 
     pub fn legal_status(&self, district: &str, substance: &str) -> LegalStatus {
@@ -365,7 +381,9 @@ impl DrugEconomy {
             LegalStatus::LegalTaxed => 0.85,
         };
         let purity_mult = 0.65 + def.purity * 0.55;
-        ((def.base_price as f32) * legal_mult * purity_mult).round().max(1.0) as u32
+        ((def.base_price as f32) * legal_mult * purity_mult)
+            .round()
+            .max(1.0) as u32
     }
 
     pub fn open_lab(
@@ -419,7 +437,12 @@ impl DrugEconomy {
         id
     }
 
-    pub fn set_district_demand(&mut self, district: impl Into<String>, substance: impl Into<String>, daily_units: u32) {
+    pub fn set_district_demand(
+        &mut self,
+        district: impl Into<String>,
+        substance: impl Into<String>,
+        daily_units: u32,
+    ) {
         self.district_demand
             .insert((district.into(), substance.into()), daily_units);
     }
@@ -455,7 +478,11 @@ impl DrugEconomy {
             return Self::derive_logical_effect(bio, &def.chem);
         }
         let mut h: u64 = 0xcbf29ce484222325;
-        for b in substance.bytes().chain(std::iter::once(b':')).chain(species.bytes()) {
+        for b in substance
+            .bytes()
+            .chain(std::iter::once(b':'))
+            .chain(species.bytes())
+        {
             h ^= b as u64;
             h = h.wrapping_mul(0x100000001b3);
         }
@@ -475,7 +502,10 @@ impl DrugEconomy {
         } else {
             0.5 + ((h >> 16) % 100) as f32 / 100.0
         };
-        let addiction_mult = if matches!(reaction, SpeciesReaction::Inert | SpeciesReaction::LethalToxin) {
+        let addiction_mult = if matches!(
+            reaction,
+            SpeciesReaction::Inert | SpeciesReaction::LethalToxin
+        ) {
             0.0
         } else {
             0.5 + ((h >> 24) % 100) as f32 / 100.0
@@ -530,8 +560,11 @@ impl DrugEconomy {
         self.step_day_with_sales(enforcement_pressure, |_, _, _, _| true)
     }
 
-    pub fn step_day_with_sales(&mut self, enforcement_pressure: f32,
-        mut settle: impl FnMut(&DealerNode, u32, u32, u32) -> bool) -> DrugDayReport {
+    pub fn step_day_with_sales(
+        &mut self,
+        enforcement_pressure: f32,
+        mut settle: impl FnMut(&DealerNode, u32, u32, u32) -> bool,
+    ) -> DrugDayReport {
         let mut report = DrugDayReport::default();
         let pressure = enforcement_pressure.clamp(0.0, 1.0);
 
@@ -572,7 +605,10 @@ impl DrugEconomy {
 
         for (owner, district, substance, qty) in produced_batches {
             if let Some(dealer) = self.dealers.values_mut().find(|d| {
-                !d.arrested && d.employer == owner && d.district == district && d.substance == substance
+                !d.arrested
+                    && d.employer == owner
+                    && d.district == district
+                    && d.substance == substance
             }) {
                 dealer.inventory = dealer.inventory.saturating_add(qty);
             }
@@ -606,7 +642,9 @@ impl DrugEconomy {
                 continue;
             }
             let price = self.street_price(&district, &substance);
-            let Some(gross) = sold.checked_mul(price) else { continue };
+            let Some(gross) = sold.checked_mul(price) else {
+                continue;
+            };
             let status = self.legal_status(&district, &substance);
             let tax = if status == LegalStatus::LegalTaxed {
                 (gross as f32 * 0.2).round() as u32
@@ -615,12 +653,30 @@ impl DrugEconomy {
             };
             let after_tax = gross.saturating_sub(tax);
             let owner_net = (after_tax as f32 * (1.0 - cut_rate)).round() as u32;
-            if gross == 0 || owner_net > after_tax { continue; }
-            let Some(net_total) = report.dirty_revenue_by_owner.get(&employer).copied()
-                .unwrap_or(0).checked_add(owner_net) else { continue };
-            let Some(tax_total) = report.legal_tax_by_district.get(&district).copied()
-                .unwrap_or(0).checked_add(tax) else { continue };
-            if !settle(&self.dealers[&id], gross, owner_net, tax) { continue; }
+            if gross == 0 || owner_net > after_tax {
+                continue;
+            }
+            let Some(net_total) = report
+                .dirty_revenue_by_owner
+                .get(&employer)
+                .copied()
+                .unwrap_or(0)
+                .checked_add(owner_net)
+            else {
+                continue;
+            };
+            let Some(tax_total) = report
+                .legal_tax_by_district
+                .get(&district)
+                .copied()
+                .unwrap_or(0)
+                .checked_add(tax)
+            else {
+                continue;
+            };
+            if !settle(&self.dealers[&id], gross, owner_net, tax) {
+                continue;
+            }
 
             if let Some(d) = self.dealers.get_mut(&id) {
                 d.inventory -= sold;
@@ -720,8 +776,12 @@ mod tests {
                 addiction_mult: 0.0,
             },
         );
-        let (_, alien_rx, alien_lethal) = econ.consume_dose_as_species("alien_1", "alien", "StarDust").unwrap();
-        let (_, wolf_rx, wolf_lethal) = econ.consume_dose_as_species("wolf_1", "wolf", "StarDust").unwrap();
+        let (_, alien_rx, alien_lethal) = econ
+            .consume_dose_as_species("alien_1", "alien", "StarDust")
+            .unwrap();
+        let (_, wolf_rx, wolf_lethal) = econ
+            .consume_dose_as_species("wolf_1", "wolf", "StarDust")
+            .unwrap();
         assert_eq!(alien_rx, SpeciesReaction::MedicalHeal);
         assert!(!alien_lethal);
         assert_eq!(wolf_rx, SpeciesReaction::LethalToxin);
@@ -743,7 +803,17 @@ mod tests {
             hormone_affinity: 0.6,
             sulfur_affinity: -0.9,
         });
-        econ.synthesize_compound("human_earwax", "human_cerumen", &[], 0.9, 0.2, 0.0, 0.0, 10, false);
+        econ.synthesize_compound(
+            "human_earwax",
+            "human_cerumen",
+            &[],
+            0.9,
+            0.2,
+            0.0,
+            0.0,
+            10,
+            false,
+        );
         econ.set_chem_vector(
             "human_earwax",
             ChemVector {
@@ -751,7 +821,17 @@ mod tests {
                 ..Default::default()
             },
         );
-        econ.synthesize_compound("coffee", "roasted_bean", &[], 0.9, 0.5, 0.3, 0.05, 12, false);
+        econ.synthesize_compound(
+            "coffee",
+            "roasted_bean",
+            &[],
+            0.9,
+            0.5,
+            0.3,
+            0.05,
+            12,
+            false,
+        );
         econ.set_chem_vector(
             "coffee",
             ChemVector {
@@ -765,7 +845,8 @@ mod tests {
             SpeciesReaction::Inert
         );
         assert_eq!(
-            econ.effect_for_species("human_earwax", "silicon_alien").reaction,
+            econ.effect_for_species("human_earwax", "silicon_alien")
+                .reaction,
             SpeciesReaction::MedicalHeal
         );
         assert_eq!(
@@ -778,8 +859,11 @@ mod tests {
         );
 
         let contracts = econ.generate_poacher_contracts("alien_cartel", "silicon_alien");
-        assert!(contracts
-            .iter()
-            .any(|c| c.target_substance == "human_earwax" && c.intended_use == SpeciesReaction::MedicalHeal));
+        assert!(
+            contracts
+                .iter()
+                .any(|c| c.target_substance == "human_earwax"
+                    && c.intended_use == SpeciesReaction::MedicalHeal)
+        );
     }
 }

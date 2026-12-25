@@ -28,8 +28,14 @@ const TENTH_SIG: &str = "CD CC CC 3D";
 
 pub fn install() {
     match patch() {
-        Ok(msg) => log(LogLevel::Info, &format!("thewalkingtrade-mod: spiked wall: {msg}")),
-        Err(e) => log(LogLevel::Error, &format!("thewalkingtrade-mod: spiked wall FAILED: {e}")),
+        Ok(msg) => log(
+            LogLevel::Info,
+            &format!("thewalkingtrade-mod: spiked wall: {msg}"),
+        ),
+        Err(e) => log(
+            LogLevel::Error,
+            &format!("thewalkingtrade-mod: spiked wall FAILED: {e}"),
+        ),
     }
 }
 
@@ -48,7 +54,9 @@ fn patch() -> Result<String, String> {
     // SAFETY: old_target is the module constant the instruction loads.
     let old_value = unsafe { std::ptr::read_unaligned(old_target as *const f32) };
     if old_value != 1.0 {
-        return Err(format!("wall multiplier at 0x{old_target:x} is {old_value}, expected 1.0"));
+        return Err(format!(
+            "wall multiplier at 0x{old_target:x} is {old_value}, expected 1.0"
+        ));
     }
     let tenths = scan_module_section(MODULE, TENTH_SIG, Some(object::SectionKind::ReadOnlyData))
         .map_err(|e| format!("scan 0.1f: {e}"))?;
@@ -56,5 +64,7 @@ fn patch() -> Result<String, String> {
     let new_disp = i32::try_from(tenth as i64 - next_ip as i64).map_err(|e| e.to_string())?;
     modforge::code_patch::patch_bytes("spiked_wall_own_damage", disp_addr, &new_disp.to_le_bytes())
         .map_err(|e| e.to_string())?;
-    Ok(format!("own damage x1.0 -> x0.1 at 0x{instr:x} (0.1f at 0x{tenth:x})"))
+    Ok(format!(
+        "own damage x1.0 -> x0.1 at 0x{instr:x} (0.1f at 0x{tenth:x})"
+    ))
 }

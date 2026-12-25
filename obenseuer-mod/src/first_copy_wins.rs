@@ -42,7 +42,10 @@ pub(crate) fn switched_off_ids() -> Vec<i64> {
 /// Assemblies whose one-copy classes are guarded, each named by one of its
 /// types: the game's, and the NPC pathfinding's (AstarPath.active,
 /// research_first_copy_wins.rs: "No AstarPath object found").
-const ONE_COPY_ASSEMBLIES: &[&str] = &["Inventory, Assembly-CSharp", "AstarPath, AstarPathfindingProject"];
+const ONE_COPY_ASSEMBLIES: &[&str] = &[
+    "Inventory, Assembly-CSharp",
+    "AstarPath, AstarPathfindingProject",
+];
 
 /// Classes whose new copy marks an area's own setup: the new copy's top
 /// object is switched off (research_area_player_setup.rs:
@@ -53,7 +56,12 @@ const ONE_COPY_ASSEMBLIES: &[&str] = &["Inventory, Assembly-CSharp", "AstarPath,
 /// OpenSewerCharacterController: the player character, a top object of its
 /// own in the player's building (research_cameras.rs), kept on by the area
 /// swap.
-pub(crate) const PLAYER_SETUP: &[&str] = &["ThirdPersonCameraController", "PauseMenu", "TimeOfDayAzure", "OpenSewerCharacterController"];
+pub(crate) const PLAYER_SETUP: &[&str] = &[
+    "ThirdPersonCameraController",
+    "PauseMenu",
+    "TimeOfDayAzure",
+    "OpenSewerCharacterController",
+];
 
 /// Patched once when the mod starts, and left on: Harmony patches cost
 /// what they cost (pardeike/Harmony#609, "It is as fast as you can get
@@ -79,15 +87,28 @@ const AREA_OWNED: &[&str] = &[
 
 pub fn install() {
     let start = std::time::Instant::now();
-    if let Err(e) = invoke_static("Unityforge.Shim.FirstCopyGuard", "SetAreaOwned", &json!([ONE_COPY_ASSEMBLIES[0], AREA_OWNED.join(",")])) {
-        unityforge::mono::log(unityforge::mono::LogLevel::Error, &format!("obenseuer-mod: area-owned managers not set: {e}"));
+    if let Err(e) = invoke_static(
+        "Unityforge.Shim.FirstCopyGuard",
+        "SetAreaOwned",
+        &json!([ONE_COPY_ASSEMBLIES[0], AREA_OWNED.join(",")]),
+    ) {
+        unityforge::mono::log(
+            unityforge::mono::LogLevel::Error,
+            &format!("obenseuer-mod: area-owned managers not set: {e}"),
+        );
     }
     match turn_on() {
         Ok(n) => unityforge::mono::log(
             unityforge::mono::LogLevel::Info,
-            &format!("obenseuer-mod: first_copy_wins on: {n} patches in {:.3}s", start.elapsed().as_secs_f64()),
+            &format!(
+                "obenseuer-mod: first_copy_wins on: {n} patches in {:.3}s",
+                start.elapsed().as_secs_f64()
+            ),
         ),
-        Err(e) => unityforge::mono::log(unityforge::mono::LogLevel::Error, &format!("obenseuer-mod: first_copy_wins failed: {e}")),
+        Err(e) => unityforge::mono::log(
+            unityforge::mono::LogLevel::Error,
+            &format!("obenseuer-mod: first_copy_wins failed: {e}"),
+        ),
     }
     OP_REGISTRY.register(OpDef::new(
         "first_copy_wins",
@@ -106,8 +127,12 @@ fn turn_on() -> Result<usize, String> {
     // OnDestroy also on every class whose OnDestroy can only undo what its
     // Start did (no Awake): objects in areas never entered never started
     // (docs, "The lifecycle rules kept areas break", rule 2).
-    let mut on_destroy_classes: std::collections::BTreeSet<String> = one_copy.iter().cloned().collect();
-    on_destroy_classes.extend(class_list("StartWithoutAwakeClasses", ONE_COPY_ASSEMBLIES[0])?);
+    let mut on_destroy_classes: std::collections::BTreeSet<String> =
+        one_copy.iter().cloned().collect();
+    on_destroy_classes.extend(class_list(
+        "StartWithoutAwakeClasses",
+        ONE_COPY_ASSEMBLIES[0],
+    )?);
     let mut hooks = Vec::new();
     // Classes without that method: nothing to patch.
     for class in &one_copy {
@@ -124,9 +149,13 @@ fn turn_on() -> Result<usize, String> {
     *HOOKS.lock().unwrap() = hooks;
     // OnDisable of objects that never started: run, with only its exception
     // swallowed (FirstCopyGuard.FinishOnDisableOfNeverStarted; docs rule 2).
-    let on_disable = invoke_static("Unityforge.Shim.FirstCopyGuard", "FinishOnDisableOfNeverStarted", &json!([ONE_COPY_ASSEMBLIES[0]]))?
-        .as_i64()
-        .unwrap_or(0) as usize;
+    let on_disable = invoke_static(
+        "Unityforge.Shim.FirstCopyGuard",
+        "FinishOnDisableOfNeverStarted",
+        &json!([ONE_COPY_ASSEMBLIES[0]]),
+    )?
+    .as_i64()
+    .unwrap_or(0) as usize;
     Ok(n + on_disable)
 }
 
@@ -148,8 +177,12 @@ fn state() -> Result<Json, String> {
 /// NPCs entering a kept area found no simulator (RemoveAgent threw).
 /// `list`: FirstCopyGuard.OneCopyClasses or StartWithoutAwakeClasses.
 fn class_list(list: &str, assembly_of_type: &str) -> Result<Vec<String>, String> {
-    let arr = obj(invoke_static("Unityforge.Shim.FirstCopyGuard", list, &json!([assembly_of_type]))?)
-        .ok_or("no class list")?;
+    let arr = obj(invoke_static(
+        "Unityforge.Shim.FirstCopyGuard",
+        list,
+        &json!([assembly_of_type]),
+    )?)
+    .ok_or("no class list")?;
     let n = arr.read_field("Length")?.as_i64().unwrap_or(0);
     let mut out = Vec::new();
     for i in 0..n {
@@ -173,7 +206,10 @@ extern "C" fn on_destroy(ctx: *const c_void) -> i32 {
 fn skip_if_newcomer(ctx: *const c_void, method: &str, disable: bool) -> i32 {
     let start = std::time::Instant::now();
     let r = skip_if_newcomer_inner(ctx, method, disable);
-    PREFIX_NANOS.fetch_add(start.elapsed().as_nanos() as u64, std::sync::atomic::Ordering::Relaxed);
+    PREFIX_NANOS.fetch_add(
+        start.elapsed().as_nanos() as u64,
+        std::sync::atomic::Ordering::Relaxed,
+    );
     r
 }
 
@@ -194,7 +230,11 @@ fn skip_if_newcomer_inner(ctx: *const c_void, method: &str, disable: bool) -> i3
     let me = owned_object(h);
     // Awake: only a new copy is held back. OnDestroy: a new copy, or an
     // object that never started (FirstCopyGuard.SkipOnDestroy).
-    let check = if method == "OnDestroy" { "SkipOnDestroy" } else { "Newcomer" };
+    let check = if method == "OnDestroy" {
+        "SkipOnDestroy"
+    } else {
+        "Newcomer"
+    };
     match newcomer(&me, check) {
         Ok(Some(class)) => {
             if disable {
@@ -203,7 +243,11 @@ fn skip_if_newcomer_inner(ctx: *const c_void, method: &str, disable: bool) -> i3
                     switch_off_top_next_frame(&me);
                 }
             }
-            *SKIPPED.lock().unwrap().entry(format!("{class}.{method}")).or_default() += 1;
+            *SKIPPED
+                .lock()
+                .unwrap()
+                .entry(format!("{class}.{method}"))
+                .or_default() += 1;
             1
         }
         _ => 0,
@@ -216,7 +260,11 @@ fn skip_if_newcomer_inner(ctx: *const c_void, method: &str, disable: bool) -> i3
 /// the game keeps through scene changes destroy their own new copies,
 /// LoadingScreen.cs:83). Done from here it took about eight bridge calls.
 fn newcomer(me: &MonoObject, check: &str) -> Result<Option<String>, String> {
-    let class = invoke_static("Unityforge.Shim.FirstCopyGuard", check, &json!([{"handle": me.handle().0}]))?;
+    let class = invoke_static(
+        "Unityforge.Shim.FirstCopyGuard",
+        check,
+        &json!([{"handle": me.handle().0}]),
+    )?;
     Ok(class.as_str().filter(|c| !c.is_empty()).map(String::from))
 }
 
@@ -238,13 +286,21 @@ fn switch_off_top_next_frame(me: &MonoObject) {
     std::mem::forget(top); // the job below takes the handle over
     MAIN_QUEUE.push(move || {
         let top = owned_object(handle);
-        let name = top.invoke("get_name", &json!([])).ok().and_then(|v| v.as_str().map(String::from)).unwrap_or("?".into());
+        let name = top
+            .invoke("get_name", &json!([]))
+            .ok()
+            .and_then(|v| v.as_str().map(String::from))
+            .unwrap_or("?".into());
         let done = match top.invoke("SetActive", &json!([false])) {
             Ok(_) => name,
             Err(e) => format!("{name} (failed: {e})"),
         };
         SWITCHED_OFF.lock().unwrap().push(done);
-        if let Some(id) = top.invoke("GetInstanceID", &json!([])).ok().and_then(|v| v.as_i64()) {
+        if let Some(id) = top
+            .invoke("GetInstanceID", &json!([]))
+            .ok()
+            .and_then(|v| v.as_i64())
+        {
             SWITCHED_OFF_IDS.lock().unwrap().push(id);
         }
     });

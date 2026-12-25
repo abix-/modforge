@@ -44,11 +44,19 @@ pub struct InfrastructureWorld {
 }
 
 impl InfrastructureWorld {
-    pub fn add_node(&mut self, name: impl Into<String>, society: &str, kind: UtilityKind, feeds: Vec<u64>) -> u64 {
+    pub fn add_node(
+        &mut self,
+        name: impl Into<String>,
+        society: &str,
+        kind: UtilityKind,
+        feeds: Vec<u64>,
+    ) -> u64 {
         self.next_id += 1;
         let id = self.next_id;
         let matter = match kind {
-            UtilityKind::PowerPlant | UtilityKind::Substation | UtilityKind::RadioTower => MatterProps::electronics(),
+            UtilityKind::PowerPlant | UtilityKind::Substation | UtilityKind::RadioTower => {
+                MatterProps::electronics()
+            }
             UtilityKind::WaterPump => MatterProps::metal(),
             _ => MatterProps::default(),
         };
@@ -109,7 +117,12 @@ impl InfrastructureWorld {
         while let Some(cur) = frontier.pop() {
             if let Some(n) = self.nodes.get(&cur) {
                 for &next in &n.feeds {
-                    if self.nodes.get(&next).is_some_and(|dn| dn.health > 0.0 && dn.powered) && reached.insert(next) {
+                    if self
+                        .nodes
+                        .get(&next)
+                        .is_some_and(|dn| dn.health > 0.0 && dn.powered)
+                        && reached.insert(next)
+                    {
                         frontier.push(next);
                     }
                 }
@@ -153,13 +166,26 @@ mod tests {
         let mut infra = InfrastructureWorld::default();
         let radio = infra.add_node("Town Radio", "town", UtilityKind::RadioTower, vec![]);
         let prison = infra.add_node("County Jail", "town", UtilityKind::Prison, vec![]);
-        let sub = infra.add_node("Main Substation", "town", UtilityKind::Substation, vec![radio, prison]);
-        let _plant = infra.add_node("Valley Generator", "town", UtilityKind::PowerPlant, vec![sub]);
+        let sub = infra.add_node(
+            "Main Substation",
+            "town",
+            UtilityKind::Substation,
+            vec![radio, prison],
+        );
+        let _plant = infra.add_node(
+            "Valley Generator",
+            "town",
+            UtilityKind::PowerPlant,
+            vec![sub],
+        );
 
         assert!(!infra.prison_blacked_out("town"));
         let down = infra.strike_node(sub, Stimulus::Electricity(60.0));
         assert!(down.contains(&sub) && down.contains(&radio) && down.contains(&prison));
-        assert!(infra.prison_blacked_out("town"), "blacking out the substation opens the jail");
+        assert!(
+            infra.prison_blacked_out("town"),
+            "blacking out the substation opens the jail"
+        );
         assert!(infra.repair_node(sub));
     }
 }

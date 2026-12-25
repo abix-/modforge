@@ -21,7 +21,12 @@ pub struct TransferPipe {
 }
 
 impl TransferPipe {
-    pub fn new(id: impl Into<String>, from_id: impl Into<String>, to_id: impl Into<String>, filter_item: Option<String>) -> Self {
+    pub fn new(
+        id: impl Into<String>,
+        from_id: impl Into<String>,
+        to_id: impl Into<String>,
+        filter_item: Option<String>,
+    ) -> Self {
         Self {
             id: id.into(),
             from_id: from_id.into(),

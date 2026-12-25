@@ -64,7 +64,12 @@ impl StormForge {
     }
 
     /// Spend 100 kJ of captured storm charge to infuse `base_item` with a procedural Storm Affix.
-    pub fn infuse(&mut self, base_item: &str, seed: u64, storm_shift: u32) -> Option<StormInfusion> {
+    pub fn infuse(
+        &mut self,
+        base_item: &str,
+        seed: u64,
+        storm_shift: u32,
+    ) -> Option<StormInfusion> {
         if self.stored_charge_kj < 100.0 {
             return None;
         }
@@ -78,10 +83,15 @@ impl StormForge {
             0 => (StormAspect::Voltaic, "Voltaic", ElementTag::Electricity),
             1 => (StormAspect::CryoGale, "Cryo-Gale", ElementTag::Cryo),
             2 => (StormAspect::PyroSquall, "Pyro-Squall", ElementTag::Fire),
-            3 => (StormAspect::StaticEmp, "Static-EMP", ElementTag::Electricity),
+            3 => (
+                StormAspect::StaticEmp,
+                "Static-EMP",
+                ElementTag::Electricity,
+            ),
             _ => (StormAspect::RiftPhase, "Rift-Phased", ElementTag::ToxicGas),
         };
-        let input = crate::craft_engine::MaterialSample::fulgurite_crystal("Storm Conduit", 0.85, seed);
+        let input =
+            crate::craft_engine::MaterialSample::fulgurite_crystal("Storm Conduit", 0.85, seed);
         let params = crate::craft_engine::ProcessParams {
             kind: crate::craft_engine::ProcessKind::ExposeImbue,
             temperature_c: 420.0,
@@ -90,13 +100,18 @@ impl StormForge {
             ventilated: true,
         };
         let purity_mult = crate::craft_engine::run_process(&[input], params, 0, storm_shift.max(1))
-            .map_or(1.0, |out| (0.96 + out.sample.structural.purity * 0.08).clamp(0.95, 1.05));
+            .map_or(1.0, |out| {
+                (0.96 + out.sample.structural.purity * 0.08).clamp(0.95, 1.05)
+            });
         let bonus_damage_pct = (0.20
             + (storm_shift as f32) * 0.08
             + (self.conduit_tier.saturating_sub(1) as f32) * 0.12)
             * purity_mult;
         Some(StormInfusion {
-            title: format!("{prefix} {base_item} (S{storm_shift}/C{})", self.conduit_tier),
+            title: format!(
+                "{prefix} {base_item} (S{storm_shift}/C{})",
+                self.conduit_tier
+            ),
             aspect,
             element,
             bonus_damage_pct,

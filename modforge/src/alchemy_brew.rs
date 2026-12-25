@@ -97,7 +97,10 @@ pub fn synthesize_brew(
         .enumerate()
         .map(|(i, (name, chem))| {
             let mut s = crate::craft_engine::MaterialSample::sample_from_origin(
-                mastery.brews_completed.wrapping_mul(31).wrapping_add(i as u64 + 1),
+                mastery
+                    .brews_completed
+                    .wrapping_mul(31)
+                    .wrapping_add(i as u64 + 1),
                 name,
                 "Lab Stock",
                 catalyst_tier.max(1),
@@ -118,8 +121,9 @@ pub fn synthesize_brew(
         },
         ventilated: true,
     };
-    let engine_purity = crate::craft_engine::run_process(&samples, proc_params, 0, catalyst_tier.max(1))
-        .map_or(mastery.purity(), |out| out.sample.structural.purity);
+    let engine_purity =
+        crate::craft_engine::run_process(&samples, proc_params, 0, catalyst_tier.max(1))
+            .map_or(mastery.purity(), |out| out.sample.structural.purity);
     let purity = ((mastery.purity() * 0.85) + (engine_purity * 0.15)).clamp(0.1, 0.999);
     let tier_mult = 1.0 + (catalyst_tier.saturating_sub(1) as f32) * 0.12;
     let potency_mult = mastery.potency_mult() * tier_mult;
@@ -154,7 +158,8 @@ pub fn synthesize_brew(
     };
     let name = format!("{prefix} {lead} {suffix} Mk.{}", catalyst_tier.max(1));
 
-    let duration_secs = (30.0 + (ingredients.len() as f32) * 15.0) * (1.0 + (mastery.mastery_level as f32) * 0.03);
+    let duration_secs =
+        (30.0 + (ingredients.len() as f32) * 15.0) * (1.0 + (mastery.mastery_level as f32) * 0.03);
     let raw_power = chem.lipids + chem.alkaloids + chem.hormones + chem.sulfur + chem.salts;
     let market_value = ((raw_power * 28.0 * purity * tier_mult) as u32).max(5);
 

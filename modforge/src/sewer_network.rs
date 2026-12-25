@@ -27,13 +27,15 @@ pub struct TunnelNetwork {
 impl TunnelNetwork {
     pub fn add_node(&mut self, id: impl Into<String>, district: impl Into<String>) {
         let id_s = id.into();
-        self.nodes.entry(id_s.clone()).or_insert_with(|| TunnelNode {
-            id: id_s,
-            district: district.into(),
-            flooded: false,
-            sealed: false,
-            neighbors: BTreeSet::new(),
-        });
+        self.nodes
+            .entry(id_s.clone())
+            .or_insert_with(|| TunnelNode {
+                id: id_s,
+                district: district.into(),
+                flooded: false,
+                sealed: false,
+                neighbors: BTreeSet::new(),
+            });
     }
 
     pub fn connect(&mut self, a: &str, b: &str) -> bool {
@@ -261,19 +263,29 @@ impl UndergroundFrontier {
             ChamberKind::AncientReactor => ChamberHazard::Radiation,
             ChamberKind::MutantDen => ChamberHazard::ToxicGas,
             ChamberKind::ChaosRift | ChamberKind::VoidSanctum => ChamberHazard::VoidStatic,
-            ChamberKind::AlienVault | ChamberKind::SubterraneanLab if (h >> 5).is_multiple_of(2) => ChamberHazard::TurretGrid,
+            ChamberKind::AlienVault | ChamberKind::SubterraneanLab
+                if (h >> 5).is_multiple_of(2) =>
+            {
+                ChamberHazard::TurretGrid
+            }
             _ => ChamberHazard::None,
         };
         let has_shaft_down = (h >> 8).is_multiple_of(3) || (gx == 0 && gz == 0);
         let loot_remaining = match kind {
             ChamberKind::VoidSanctum | ChamberKind::AlienVault => 4,
-            ChamberKind::SmugglerCache | ChamberKind::CrystalVein | ChamberKind::SubterraneanLab | ChamberKind::AncientReactor => 3,
+            ChamberKind::SmugglerCache
+            | ChamberKind::CrystalVein
+            | ChamberKind::SubterraneanLab
+            | ChamberKind::AncientReactor => 3,
             ChamberKind::BunkerRuin | ChamberKind::ChaosRift => 2,
             _ => 1,
         };
         let alien_threat = matches!(
             kind,
-            ChamberKind::AlienVault | ChamberKind::ChaosRift | ChamberKind::MutantDen | ChamberKind::VoidSanctum
+            ChamberKind::AlienVault
+                | ChamberKind::ChaosRift
+                | ChamberKind::MutantDen
+                | ChamberKind::VoidSanctum
         );
         self.deepest_reached = self.deepest_reached.max(d);
         self.chambers.insert(
@@ -307,7 +319,10 @@ impl UndergroundFrontier {
 
     /// Count how many discovered chambers have been mutated by Chaos/Storms.
     pub fn mutated_count(&self) -> usize {
-        self.chambers.values().filter(|c| c.mutated_from.is_some()).count()
+        self.chambers
+            .values()
+            .filter(|c| c.mutated_from.is_some())
+            .count()
     }
 
     /// Render a compact Factorio-style fog-of-war ASCII map around `(cx, cz)` at `depth`.
@@ -335,10 +350,19 @@ impl UndergroundFrontier {
     /// Chaos / Storm mutation pass: most discovered chambers remain unchanged,
     /// while a subset of unstable/deep chambers transform into AlienVault / ChaosRift / FloodedDrain
     /// so the player visibly sees how Chaos reshaped places they already explored!
-    pub fn mutate_on_chaos(&mut self, seed: u64, storm_tier: u32) -> Vec<(i32, i32, u32, ChamberKind, ChamberKind)> {
+    pub fn mutate_on_chaos(
+        &mut self,
+        seed: u64,
+        storm_tier: u32,
+    ) -> Vec<(i32, i32, u32, ChamberKind, ChamberKind)> {
         let mut changed = Vec::new();
         for (&(gx, gz, depth), ch) in &mut self.chambers {
-            let h = Self::roll_hash(seed ^ (storm_tier as u64).wrapping_mul(0x517C_C1B7), gx, gz, depth);
+            let h = Self::roll_hash(
+                seed ^ (storm_tier as u64).wrapping_mul(0x517C_C1B7),
+                gx,
+                gz,
+                depth,
+            );
             // ~20% chance on depth 1, higher on deeper strata
             let threshold = (20 + depth * 12 + storm_tier * 8).min(65) as u64;
             if (h % 100) < threshold {
@@ -351,7 +375,8 @@ impl UndergroundFrontier {
                 if next != old {
                     ch.mutated_from = Some(old);
                     ch.kind = next;
-                    ch.alien_threat = matches!(next, ChamberKind::AlienVault | ChamberKind::ChaosRift);
+                    ch.alien_threat =
+                        matches!(next, ChamberKind::AlienVault | ChamberKind::ChaosRift);
                     ch.loot_remaining = ch.loot_remaining.saturating_add(2);
                     changed.push((gx, gz, depth, old, next));
                 }

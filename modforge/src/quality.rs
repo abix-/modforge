@@ -50,7 +50,16 @@ pub struct Tier {
 /// The odds of a table at a spot of `danger`, best tier first, as
 /// `roll_tier` takes them: a tier the danger does not reach has none.
 pub fn odds(tiers: &[Tier], danger: u32) -> Vec<u64> {
-    tiers.iter().map(|t| if t.min_danger <= danger { t.per_mille } else { 0 }).collect()
+    tiers
+        .iter()
+        .map(|t| {
+            if t.min_danger <= danger {
+                t.per_mille
+            } else {
+                0
+            }
+        })
+        .collect()
 }
 
 /// How much a stack of `tier` (None the base tier) multiplies its hits:
@@ -70,8 +79,18 @@ mod tests {
 
     fn table() -> Vec<Tier> {
         vec![
-            Tier { name: "best".into(), per_mille: 100, power: 1.5, min_danger: 3 },
-            Tier { name: "good".into(), per_mille: 300, power: 1.2, min_danger: 0 },
+            Tier {
+                name: "best".into(),
+                per_mille: 100,
+                power: 1.5,
+                min_danger: 3,
+            },
+            Tier {
+                name: "good".into(),
+                per_mille: 300,
+                power: 1.2,
+                min_danger: 0,
+            },
         ]
     }
 

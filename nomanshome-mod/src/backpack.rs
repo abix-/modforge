@@ -109,8 +109,16 @@ fn apply_limits(multiplier: i32, inv: Option<&MonoObject>) -> Result<(i32, i32),
         target_base
     };
 
-    invoke_static("Il2Cpp.Backpack", "set_backpackLimitMax", &json!([target_max]))?;
-    invoke_static("Il2Cpp.Backpack", "set_backpackLimit", &json!([target_limit]))?;
+    invoke_static(
+        "Il2Cpp.Backpack",
+        "set_backpackLimitMax",
+        &json!([target_max]),
+    )?;
+    invoke_static(
+        "Il2Cpp.Backpack",
+        "set_backpackLimit",
+        &json!([target_limit]),
+    )?;
     Ok((target_limit, target_max))
 }
 
@@ -120,8 +128,9 @@ fn get_il2cpp_type(assembly_qualified_name: &str) -> Result<MonoObject, String> 
         "GetType",
         &json!([assembly_qualified_name]),
     )?;
-    let h = json_handle(&val)
-        .ok_or_else(|| format!("Il2CppSystem.Type.GetType('{assembly_qualified_name}') returned {val}"))?;
+    let h = json_handle(&val).ok_or_else(|| {
+        format!("Il2CppSystem.Type.GetType('{assembly_qualified_name}') returned {val}")
+    })?;
     Ok(owned_object(h))
 }
 
@@ -163,9 +172,10 @@ fn cache_scroll_handles(vp_go: &MonoObject, scroll: &MonoObject) {
     let Some(tr2_h) = json_handle(&tr2_val) else {
         return;
     };
-    let Ok(sr_val) =
-        vp_go_owned.invoke("GetComponent", &json!([{"$handle": scroll_type.handle().0}]))
-    else {
+    let Ok(sr_val) = vp_go_owned.invoke(
+        "GetComponent",
+        &json!([{"$handle": scroll_type.handle().0}]),
+    ) else {
         return;
     };
     let Some(sr_h) = json_handle(&sr_val) else {
@@ -196,7 +206,10 @@ fn ensure_scrollbar_and_sensitivity(viewport_tr: &MonoObject) -> Result<(), Stri
     let vp_go = owned_object(vp_go_h);
 
     let scroll_type = get_il2cpp_type("UnityEngine.UI.ScrollRect, UnityEngine.UI")?;
-    let scroll_val = vp_go.invoke("GetComponent", &json!([{"$handle": scroll_type.handle().0}]))?;
+    let scroll_val = vp_go.invoke(
+        "GetComponent",
+        &json!([{"$handle": scroll_type.handle().0}]),
+    )?;
     let scroll_h = json_handle(&scroll_val).ok_or("viewport has no ScrollRect")?;
     let scroll = owned_object(scroll_h);
 
@@ -223,10 +236,7 @@ fn ensure_scrollbar_and_sensitivity(viewport_tr: &MonoObject) -> Result<(), Stri
     let sb_go_val = invoke_static(
         "Unityforge.Shim.Il2CppBridge",
         "NewObject",
-        &json!([
-            "UnityEngine.GameObject",
-            format!("[\"{SCROLLBAR_NAME}\"]")
-        ]),
+        &json!(["UnityEngine.GameObject", format!("[\"{SCROLLBAR_NAME}\"]")]),
     )?;
     let sb_go_h = json_handle(&sb_go_val)
         .ok_or_else(|| format!("NewObject({SCROLLBAR_NAME}) returned {sb_go_val}"))?;
@@ -250,7 +260,10 @@ fn ensure_scrollbar_and_sensitivity(viewport_tr: &MonoObject) -> Result<(), Stri
     let sb_h = json_handle(&sb_val).ok_or("AddComponent(Scrollbar) failed")?;
     let sb = owned_object(sb_h);
 
-    sb_rt.invoke("SetParent", &json!([{"$handle": inv_panel_tr.handle().0}, false]))?;
+    sb_rt.invoke(
+        "SetParent",
+        &json!([{"$handle": inv_panel_tr.handle().0}, false]),
+    )?;
     let top_right = json!({"x": 1.0, "y": 1.0});
     let _ = sb_rt.invoke("set_anchorMin", &json!([top_right]));
     let _ = sb_rt.invoke("set_anchorMax", &json!([top_right]));
@@ -269,8 +282,7 @@ fn ensure_scrollbar_and_sensitivity(viewport_tr: &MonoObject) -> Result<(), Stri
     )?;
     let area_go_h = json_handle(&area_go_val).ok_or("NewObject(SlidingArea) failed")?;
     let area_go = owned_object(area_go_h);
-    let area_rt_val =
-        area_go.invoke("AddComponent", &json!([{"$handle": rt_type.handle().0}]))?;
+    let area_rt_val = area_go.invoke("AddComponent", &json!([{"$handle": rt_type.handle().0}]))?;
     let area_rt_h = json_handle(&area_rt_val).ok_or("SlidingArea RectTransform failed")?;
     let area_rt = owned_object(area_rt_h);
     area_rt.invoke("SetParent", &json!([{"$handle": sb_rt.handle().0}, false]))?;
@@ -301,15 +313,27 @@ fn ensure_scrollbar_and_sensitivity(viewport_tr: &MonoObject) -> Result<(), Stri
         &json!([{"r": 0.80, "g": 0.80, "b": 0.80, "a": 0.95}]),
     );
     let _ = handle_img.invoke("set_raycastTarget", &json!([true]));
-    handle_rt.invoke("SetParent", &json!([{"$handle": area_rt.handle().0}, false]))?;
+    handle_rt.invoke(
+        "SetParent",
+        &json!([{"$handle": area_rt.handle().0}, false]),
+    )?;
     let _ = handle_rt.invoke("set_sizeDelta", &json!([{"x": 0.0, "y": 0.0}]));
     let _ = handle_rt.invoke("set_anchoredPosition", &json!([{"x": 0.0, "y": 0.0}]));
 
-    sb.invoke("set_handleRect", &json!([{"$handle": handle_rt.handle().0}]))?;
-    sb.invoke("set_targetGraphic", &json!([{"$handle": handle_img.handle().0}]))?;
+    sb.invoke(
+        "set_handleRect",
+        &json!([{"$handle": handle_rt.handle().0}]),
+    )?;
+    sb.invoke(
+        "set_targetGraphic",
+        &json!([{"$handle": handle_img.handle().0}]),
+    )?;
     let _ = sb.invoke("set_direction", &json!([2])); // BottomToTop (1.0 = top, 0.0 = bottom)
 
-    scroll.invoke("set_verticalScrollbar", &json!([{"$handle": sb.handle().0}]))?;
+    scroll.invoke(
+        "set_verticalScrollbar",
+        &json!([{"$handle": sb.handle().0}]),
+    )?;
     let _ = scroll.invoke("set_verticalScrollbarVisibility", &json!([0])); // Permanent
     let _ = scroll.invoke("set_verticalNormalizedPosition", &json!([1.0]));
 
@@ -317,7 +341,9 @@ fn ensure_scrollbar_and_sensitivity(viewport_tr: &MonoObject) -> Result<(), Stri
 
     log(
         LogLevel::Info,
-        &format!("nomanshome-mod: installed vertical Scrollbar (sensitivity={SCROLL_SENSITIVITY:.1})"),
+        &format!(
+            "nomanshome-mod: installed vertical Scrollbar (sensitivity={SCROLL_SENSITIVITY:.1})"
+        ),
     );
     Ok(())
 }
@@ -366,7 +392,8 @@ fn ensure_scroll_viewport(all_items_tr: &MonoObject) -> Result<bool, String> {
         .ok_or_else(|| format!("NewObject(GameObject) returned {viewport_go_val}"))?;
     let viewport_go = owned_object(viewport_go_h);
 
-    let vp_rt_val = viewport_go.invoke("AddComponent", &json!([{"$handle": rt_type.handle().0}]))?;
+    let vp_rt_val =
+        viewport_go.invoke("AddComponent", &json!([{"$handle": rt_type.handle().0}]))?;
     let vp_rt_h = json_handle(&vp_rt_val)
         .ok_or_else(|| format!("AddComponent(RectTransform) returned {vp_rt_val}"))?;
     let vp_rt = owned_object(vp_rt_h);
@@ -374,20 +401,28 @@ fn ensure_scroll_viewport(all_items_tr: &MonoObject) -> Result<bool, String> {
     let img_val = viewport_go.invoke("AddComponent", &json!([{"$handle": img_type.handle().0}]))?;
     if let Some(img_h) = json_handle(&img_val) {
         let img = owned_object(img_h);
-        let _ = img.invoke("set_color", &json!([{"r": 0.0, "g": 0.0, "b": 0.0, "a": 0.0}]));
+        let _ = img.invoke(
+            "set_color",
+            &json!([{"r": 0.0, "g": 0.0, "b": 0.0, "a": 0.0}]),
+        );
         let _ = img.invoke("set_raycastTarget", &json!([true]));
     }
 
     let _mask = viewport_go.invoke("AddComponent", &json!([{"$handle": mask_type.handle().0}]))?;
 
-    let scroll_val =
-        viewport_go.invoke("AddComponent", &json!([{"$handle": scroll_type.handle().0}]))?;
+    let scroll_val = viewport_go.invoke(
+        "AddComponent",
+        &json!([{"$handle": scroll_type.handle().0}]),
+    )?;
     let scroll_h = json_handle(&scroll_val)
         .ok_or_else(|| format!("AddComponent(ScrollRect) returned {scroll_val}"))?;
     let scroll = owned_object(scroll_h);
 
     // Insert viewport in itemsContainer's old slot under playerinv/inventory.
-    vp_rt.invoke("SetParent", &json!([{"$handle": parent_tr.handle().0}, false]))?;
+    vp_rt.invoke(
+        "SetParent",
+        &json!([{"$handle": parent_tr.handle().0}, false]),
+    )?;
     let _ = vp_rt.invoke("SetSiblingIndex", &json!([sib_idx]));
     let _ = vp_rt.invoke("set_anchorMin", &json!([anchor_min]));
     let _ = vp_rt.invoke("set_anchorMax", &json!([anchor_max]));
@@ -407,7 +442,10 @@ fn ensure_scroll_viewport(all_items_tr: &MonoObject) -> Result<bool, String> {
     let _ = all_items_tr.invoke("set_anchoredPosition", &json!([{"x": 0.0, "y": 0.0}]));
 
     // Wire ScrollRect.
-    scroll.invoke("set_content", &json!([{"$handle": all_items_tr.handle().0}]))?;
+    scroll.invoke(
+        "set_content",
+        &json!([{"$handle": all_items_tr.handle().0}]),
+    )?;
     scroll.invoke("set_viewport", &json!([{"$handle": vp_rt.handle().0}]))?;
     let _ = scroll.invoke("set_vertical", &json!([true]));
     let _ = scroll.invoke("set_horizontal", &json!([false]));
@@ -515,8 +553,11 @@ fn read_slot_index(tr: &MonoObject, idx: i32, item_slot_type: &MonoObject) -> Op
     let go_h = json_handle(&ch.invoke("get_gameObject", &json!([])).ok()?)?;
     let go = owned_object(go_h);
     let comp_h = json_handle(
-        &go.invoke("GetComponent", &json!([{"$handle": item_slot_type.handle().0}]))
-            .ok()?,
+        &go.invoke(
+            "GetComponent",
+            &json!([{"$handle": item_slot_type.handle().0}]),
+        )
+        .ok()?,
     )?;
     let slot = owned_object(comp_h);
     slot.read_field("_index").ok()?.as_i64().map(|v| v as i32)
@@ -531,10 +572,10 @@ fn repair_slot_indices(all_items_tr: &MonoObject, child_count: i32) {
     let Ok(item_slot_type) = get_il2cpp_type("ItemSlot, Assembly-CSharp") else {
         return;
     };
-    let last_ok = read_slot_index(all_items_tr, child_count - 1, &item_slot_type)
-        == Some(child_count - 1);
-    let mid_ok = child_count <= 25
-        || read_slot_index(all_items_tr, 25, &item_slot_type) == Some(25);
+    let last_ok =
+        read_slot_index(all_items_tr, child_count - 1, &item_slot_type) == Some(child_count - 1);
+    let mid_ok =
+        child_count <= 25 || read_slot_index(all_items_tr, 25, &item_slot_type) == Some(25);
     if last_ok && mid_ok {
         return;
     }
@@ -553,9 +594,10 @@ fn repair_slot_indices(all_items_tr: &MonoObject, child_count: i32) {
             continue;
         };
         let go = owned_object(go_h);
-        if let Ok(comp_val) =
-            go.invoke("GetComponent", &json!([{"$handle": item_slot_type.handle().0}]))
-            && let Some(comp_h) = json_handle(&comp_val)
+        if let Ok(comp_val) = go.invoke(
+            "GetComponent",
+            &json!([{"$handle": item_slot_type.handle().0}]),
+        ) && let Some(comp_h) = json_handle(&comp_val)
         {
             let slot = owned_object(comp_h);
             let _ = slot.write_field("_index", &json!(i));
@@ -589,8 +631,7 @@ fn ensure_slots_present(
     if effective_count < target_max {
         let template = if child_count > 0 {
             let last_tr_val = all_items_tr.invoke("GetChild", &json!([child_count - 1]))?;
-            let last_tr_h =
-                json_handle(&last_tr_val).ok_or("allItems last child has no handle")?;
+            let last_tr_h = json_handle(&last_tr_val).ok_or("allItems last child has no handle")?;
             let last_tr = owned_object(last_tr_h);
             let last_go_val = last_tr.invoke("get_gameObject", &json!([]))?;
             let last_go_h =
@@ -858,11 +899,7 @@ pub fn install() {
         ),
     }
 
-    match patch_postfix(
-        "Il2Cpp.Inventory",
-        "UpdateInventory",
-        on_inv_enable_postfix,
-    ) {
+    match patch_postfix("Il2Cpp.Inventory", "UpdateInventory", on_inv_enable_postfix) {
         Ok(hook) => HOOK_REGISTRY.register(hook),
         Err(e) => log(
             LogLevel::Warn,
@@ -960,7 +997,7 @@ fn poll_mouse_wheel() {
     )
     .ok()
     .and_then(|v| v.as_bool())
-    == Some(true);
+        == Some(true);
     if !hovered {
         return;
     }

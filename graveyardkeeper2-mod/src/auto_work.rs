@@ -53,7 +53,10 @@ extern "C" fn on_toggle() {
         Err(e) => {
             release(&LAZY_INPUT_OBJ);
             release(&ACTION_KEY);
-            log(LogLevel::Warn, &format!("auto_work: could not turn on: {e}"));
+            log(
+                LogLevel::Warn,
+                &format!("auto_work: could not turn on: {e}"),
+            );
         }
     }
 }
@@ -111,7 +114,8 @@ extern "C" fn on_input_update(_: *const c_void) {
         return;
     }
     let li = std::mem::ManuallyDrop::new(unsafe { MonoObject::from_handle(MonoHandle(li)) });
-    let action = std::mem::ManuallyDrop::new(unsafe { MonoObject::from_handle(MonoHandle(action)) });
+    let action =
+        std::mem::ManuallyDrop::new(unsafe { MonoObject::from_handle(MonoHandle(action)) });
     if let Err(e) = li.invoke("AddHolded", &json!([arg(&action)])) {
         log(LogLevel::Warn, &format!("auto_work: {e}"));
     }

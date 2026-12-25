@@ -34,7 +34,10 @@ pub fn install() {
             }
         }
     }
-    log(LogLevel::Info, "terrainvicta-mod: councilor death on Earth off (armed)");
+    log(
+        LogLevel::Info,
+        "terrainvicta-mod: councilor death on Earth off (armed)",
+    );
 }
 
 /// A field, or failing that a property getter.
@@ -70,7 +73,10 @@ extern "C" fn on_kill(ctx: *const c_void) -> i32 {
         }
         Ok(false) => 0,
         Err(e) => {
-            log(LogLevel::Warn, &format!("terrainvicta-mod: no death check: {e}"));
+            log(
+                LogLevel::Warn,
+                &format!("terrainvicta-mod: no death check: {e}"),
+            );
             0
         }
     }

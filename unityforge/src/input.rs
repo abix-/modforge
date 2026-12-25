@@ -206,7 +206,9 @@ pub fn register_key_press(key: KeyCode, callback: extern "C" fn()) -> Option<i32
         return None;
     }
     modforge::shutdown::SHUTDOWN_REGISTRY
-        .record("key binding", format!("{key:?}"), 100, move || unregister(handle))
+        .record("key binding", format!("{key:?}"), 100, move || {
+            unregister(handle)
+        })
         .keep();
     Some(handle)
 }

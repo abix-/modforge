@@ -18,21 +18,67 @@ use serde::{Deserialize, Serialize};
 /// consumed by downstream layers on the same tick/day.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum WorldImpulse {
-    CropWiped { district: String, crop: String, severity: f32 },
-    PriceSpike { commodity: String, ratio: f32 },
-    WithdrawalCrime { actor: String, district: String, substance: String },
-    LabRaided { owner: String, district: String, substance: String },
-    ForensicsSolved { society: String, suspect: String },
-    ExposePublished { target_faction: String, topic: String },
-    RefugeeInflux { origin: String, headcount: u32 },
-    PoacherDemand { buyer_faction: String, substance: String, bounty: u32 },
-    BankInsolvent { branch: String, district: String },
-    MutinyTriggered { company: String, former_employer: String },
+    CropWiped {
+        district: String,
+        crop: String,
+        severity: f32,
+    },
+    PriceSpike {
+        commodity: String,
+        ratio: f32,
+    },
+    WithdrawalCrime {
+        actor: String,
+        district: String,
+        substance: String,
+    },
+    LabRaided {
+        owner: String,
+        district: String,
+        substance: String,
+    },
+    ForensicsSolved {
+        society: String,
+        suspect: String,
+    },
+    ExposePublished {
+        target_faction: String,
+        topic: String,
+    },
+    RefugeeInflux {
+        origin: String,
+        headcount: u32,
+    },
+    PoacherDemand {
+        buyer_faction: String,
+        substance: String,
+        bounty: u32,
+    },
+    BankInsolvent {
+        branch: String,
+        district: String,
+    },
+    MutinyTriggered {
+        company: String,
+        former_employer: String,
+    },
     /// Deep Sim 7: 3D cross-system causality impulses (Weather x MatterProps x Power x Sound/Sight x Economy).
-    RainConductedArc { district: String, location: String },
-    PowerOutage { district: String },
-    AcousticAlert { source_pos: [f32; 3], radius_m: f32, kind: String },
-    SealedRoomOxygenLow { room: String, oxygen: f32 },
+    RainConductedArc {
+        district: String,
+        location: String,
+    },
+    PowerOutage {
+        district: String,
+    },
+    AcousticAlert {
+        source_pos: [f32; 3],
+        radius_m: f32,
+        kind: String,
+    },
+    SealedRoomOxygenLow {
+        room: String,
+        oxygen: f32,
+    },
 }
 
 /// Bounded deterministic causal queue processed inside `UniverseSim::step_day`.
@@ -71,20 +117,41 @@ impl CausalBus {
 /// Concise 1-line human-readable causal explanation for any `WorldImpulse` (`OP-Polish 3`).
 pub fn explain_impulse(imp: &WorldImpulse) -> String {
     match imp {
-        WorldImpulse::CropWiped { district, crop, .. } => format!("{crop} crop wiped in {district}"),
-        WorldImpulse::PriceSpike { commodity, ratio } => format!("{commodity} prices jumped {ratio:.1}x"),
-        WorldImpulse::WithdrawalCrime { actor, district, substance } => {
+        WorldImpulse::CropWiped { district, crop, .. } => {
+            format!("{crop} crop wiped in {district}")
+        }
+        WorldImpulse::PriceSpike { commodity, ratio } => {
+            format!("{commodity} prices jumped {ratio:.1}x")
+        }
+        WorldImpulse::WithdrawalCrime {
+            actor,
+            district,
+            substance,
+        } => {
             format!("{actor} acted desperately over {substance} in {district}")
         }
-        WorldImpulse::LabRaided { owner, district, .. } => format!("{owner} site raided in {district}"),
-        WorldImpulse::ForensicsSolved { society, suspect } => format!("{society} forensics traced {suspect}"),
-        WorldImpulse::ExposePublished { target_faction, topic } => format!("Press exposed {target_faction} on {topic}"),
-        WorldImpulse::RefugeeInflux { origin, headcount } => format!("{headcount} newcomers arrived from {origin}"),
+        WorldImpulse::LabRaided {
+            owner, district, ..
+        } => format!("{owner} site raided in {district}"),
+        WorldImpulse::ForensicsSolved { society, suspect } => {
+            format!("{society} forensics traced {suspect}")
+        }
+        WorldImpulse::ExposePublished {
+            target_faction,
+            topic,
+        } => format!("Press exposed {target_faction} on {topic}"),
+        WorldImpulse::RefugeeInflux { origin, headcount } => {
+            format!("{headcount} newcomers arrived from {origin}")
+        }
         WorldImpulse::PoacherDemand { substance, .. } => format!("Surging demand for {substance}"),
-        WorldImpulse::BankInsolvent { branch, district } => format!("{branch} insolvent in {district}"),
+        WorldImpulse::BankInsolvent { branch, district } => {
+            format!("{branch} insolvent in {district}")
+        }
         WorldImpulse::MutinyTriggered { company, .. } => format!("Workers walked out at {company}"),
         WorldImpulse::RainConductedArc { location, .. } => format!("Rain shorted {location}"),
-        WorldImpulse::PowerOutage { district } => format!("Substation breaker tripped in {district}"),
+        WorldImpulse::PowerOutage { district } => {
+            format!("Substation breaker tripped in {district}")
+        }
         WorldImpulse::AcousticAlert { kind, .. } => format!("Loud {kind} startled nearby citizens"),
         WorldImpulse::SealedRoomOxygenLow { room, .. } => format!("Low oxygen in sealed {room}"),
     }
@@ -99,7 +166,12 @@ pub fn explain_station_state(
 ) -> Option<String> {
     if !grid_powered {
         let extra = latest_impulse
-            .filter(|i| matches!(i, WorldImpulse::PowerOutage { .. } | WorldImpulse::RainConductedArc { .. }))
+            .filter(|i| {
+                matches!(
+                    i,
+                    WorldImpulse::PowerOutage { .. } | WorldImpulse::RainConductedArc { .. }
+                )
+            })
             .map(explain_impulse);
         return Some(match extra {
             Some(why) => format!("{station} Offline: {why}"),
@@ -107,7 +179,9 @@ pub fn explain_station_state(
         });
     }
     if stock_qty == Some(0) {
-        return Some(format!("{station} Empty: Waiting on Conserved Supply Delivery"));
+        return Some(format!(
+            "{station} Empty: Waiting on Conserved Supply Delivery"
+        ));
     }
     None
 }
@@ -202,7 +276,8 @@ mod tests {
         assert!(why.contains("Bakery Oven Offline"));
         assert!(why.contains("Plaza Transformer"));
 
-        let empty = explain_station_state("Market", true, Some(0), None).expect("empty explanation");
+        let empty =
+            explain_station_state("Market", true, Some(0), None).expect("empty explanation");
         assert!(empty.contains("Waiting on Conserved Supply"));
         assert!(explain_station_state("Market", true, Some(5), None).is_none());
 
@@ -219,7 +294,10 @@ mod tests {
             radius_m: 25.0,
             kind: "Shattered window glass".into(),
         };
-        assert!(explain_npc_state("Mara", 1.0, false, Some(&alert)).is_some_and(|s| s.contains("Alarmed")));
+        assert!(
+            explain_npc_state("Mara", 1.0, false, Some(&alert))
+                .is_some_and(|s| s.contains("Alarmed"))
+        );
         assert!(explain_npc_state("Mara", 0.3, false, None).is_some_and(|s| s.contains("Injured")));
         assert!(explain_npc_state("Mara", 1.0, true, None).is_some_and(|s| s.contains("Spooked")));
         assert!(explain_npc_state("Mara", 1.0, false, None).is_none());

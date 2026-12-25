@@ -56,14 +56,24 @@ impl AmmoPress {
 
     /// Press a batch of custom ammo from `sulfur_used` and `brass_used`,
     /// routed through `craft_engine::run_process` (`Craft-N 1b`).
-    pub fn press(&mut self, caliber: &str, payload: AmmoPayload, sulfur_used: u32, brass_used: u32) -> Option<AmmoBatch> {
+    pub fn press(
+        &mut self,
+        caliber: &str,
+        payload: AmmoPayload,
+        sulfur_used: u32,
+        brass_used: u32,
+    ) -> Option<AmmoBatch> {
         let base_sets = sulfur_used.min(brass_used);
         if base_sets == 0 {
             return None;
         }
         self.batches_pressed = self.batches_pressed.saturating_add(1);
         let inputs = [
-            crate::craft_engine::MaterialSample::copper_ore("Brass Casings", 0.85, self.batches_pressed * 19 + 1),
+            crate::craft_engine::MaterialSample::copper_ore(
+                "Brass Casings",
+                0.85,
+                self.batches_pressed * 19 + 1,
+            ),
             crate::craft_engine::MaterialSample::sample_from_origin(
                 self.batches_pressed * 19 + 2,
                 "Sulfur Powder",
@@ -83,8 +93,11 @@ impl AmmoPress {
             },
             ventilated: true,
         };
-        let proc_purity = crate::craft_engine::run_process(&inputs, params, 0, self.press_tier.max(1))
-            .map_or(1.0, |out| (0.95 + out.sample.structural.purity * 0.1).clamp(0.95, 1.05));
+        let proc_purity =
+            crate::craft_engine::run_process(&inputs, params, 0, self.press_tier.max(1))
+                .map_or(1.0, |out| {
+                    (0.95 + out.sample.structural.purity * 0.1).clamp(0.95, 1.05)
+                });
         let tier_bonus = 1.0 + (self.press_tier.saturating_sub(1) as f32) * 0.15;
         let rounds = ((base_sets as f32 * 6.0 * tier_bonus).round() as u32).max(6);
 
@@ -103,7 +116,9 @@ impl AmmoPress {
             caliber: caliber.to_string(),
             payload,
             rounds,
-            damage_mult: base_dmg * (1.0 + (self.press_tier.saturating_sub(1) as f32) * 0.04) * proc_purity,
+            damage_mult: base_dmg
+                * (1.0 + (self.press_tier.saturating_sub(1) as f32) * 0.04)
+                * proc_purity,
             armor_pen: pen,
             element,
             press_tier: self.press_tier,

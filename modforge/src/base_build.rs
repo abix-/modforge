@@ -86,7 +86,12 @@ impl BaseCompound {
     }
 
     /// Place a new piece supported by `supports`. Returns `None` if stability < 0.15 (collapses!).
-    pub fn place_piece(&mut self, kind: PieceKind, tier: BuildTier, supports: Vec<u64>) -> Option<u64> {
+    pub fn place_piece(
+        &mut self,
+        kind: PieceKind,
+        tier: BuildTier,
+        supports: Vec<u64>,
+    ) -> Option<u64> {
         let stability = match kind {
             PieceKind::Foundation | PieceKind::Pillar => 1.0,
             _ => {
@@ -182,12 +187,23 @@ mod tests {
     #[test]
     fn structural_stability_upgrades_and_cascade_collapse_work_dry() {
         let mut base = BaseCompound::default();
-        let f = base.place_piece(PieceKind::Foundation, BuildTier::Wood, vec![]).unwrap();
-        let w = base.place_piece(PieceKind::Wall, BuildTier::Wood, vec![f]).unwrap();
-        let c1 = base.place_piece(PieceKind::Ceiling, BuildTier::Wood, vec![w]).unwrap();
-        let c2 = base.place_piece(PieceKind::Ceiling, BuildTier::Wood, vec![c1]).unwrap();
+        let f = base
+            .place_piece(PieceKind::Foundation, BuildTier::Wood, vec![])
+            .unwrap();
+        let w = base
+            .place_piece(PieceKind::Wall, BuildTier::Wood, vec![f])
+            .unwrap();
+        let c1 = base
+            .place_piece(PieceKind::Ceiling, BuildTier::Wood, vec![w])
+            .unwrap();
+        let c2 = base
+            .place_piece(PieceKind::Ceiling, BuildTier::Wood, vec![c1])
+            .unwrap();
         // 4th overhang drops below 0.15 stability -> refused!
-        assert!(base.place_piece(PieceKind::Ceiling, BuildTier::Wood, vec![c2]).is_none());
+        assert!(
+            base.place_piece(PieceKind::Ceiling, BuildTier::Wood, vec![c2])
+                .is_none()
+        );
 
         assert_eq!(base.upgrade_piece(f), Some(BuildTier::Stone));
         let (lvl, hp) = base.reinforce_incremental(f).unwrap();

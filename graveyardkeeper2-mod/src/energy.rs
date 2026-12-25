@@ -52,10 +52,7 @@ fn read_handle(obj: &MonoObject, field: &str) -> Result<MonoObject, String> {
 }
 
 fn add_energy(args: &Json) -> Result<Json, String> {
-    let amount = args
-        .get("amount")
-        .and_then(Json::as_f64)
-        .unwrap_or(100.0) as f32;
+    let amount = args.get("amount").and_then(Json::as_f64).unwrap_or(100.0) as f32;
 
     MAIN_QUEUE.run(
         "add_energy",

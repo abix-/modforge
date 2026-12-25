@@ -26,7 +26,10 @@ fn mod_sees_game_code() {
         json!({"class": "Il2CppSystem.AppDomain", "method": "get_CurrentDomain", "args": []}),
     );
     let domain_h = handle_of(&domain.result).unwrap_or_else(|| {
-        panic!("AppDomain.get_CurrentDomain carried no handle: {:?}", domain.error)
+        panic!(
+            "AppDomain.get_CurrentDomain carried no handle: {:?}",
+            domain.error
+        )
     });
     let asms = api.op(
         "invoke_method",

@@ -56,12 +56,19 @@ pub fn install() {
     let hooks: [(&str, &str, Prefix); 3] = [
         ("UIDialogWindow", "Open(UIDialogWindowData)", on_dialog_open),
         ("UIAutopsyWindow", "Redraw", on_autopsy_redraw),
-        ("UICraftSelectionWindow", "Open(UICraftSelectionWindowData)", on_selection_open),
+        (
+            "UICraftSelectionWindow",
+            "Open(UICraftSelectionWindowData)",
+            on_selection_open,
+        ),
     ];
     for (class, method, prefix) in hooks {
         match patch_prefix_instance_args(class, method, prefix) {
             Ok(hook) => HOOK_REGISTRY.register(hook),
-            Err(e) => log(LogLevel::Error, &format!("autopsy: hook {class}.{method} failed: {e}")),
+            Err(e) => log(
+                LogLevel::Error,
+                &format!("autopsy: hook {class}.{method} failed: {e}"),
+            ),
         }
     }
 }
@@ -75,7 +82,11 @@ fn arg0(args: *const c_char) -> Option<MonoObject> {
         .to_str()
         .ok()
         .and_then(|s| serde_json::from_str::<Json>(s).ok())
-        .and_then(|j| j.get(0).and_then(|a| a.get("handle")).and_then(Json::as_i64))
+        .and_then(|j| {
+            j.get(0)
+                .and_then(|a| a.get("handle"))
+                .and_then(Json::as_i64)
+        })
         .map(|h| own(h as i32))
 }
 
@@ -167,7 +178,10 @@ pub fn on_tick() {
         if let Err(e) = auto_autopsy(&own(w)) {
             PRESSING.store(false, Ordering::Release);
             let left = std::mem::take(&mut *SELECTIONS.lock());
-            for h in left.into_iter().chain(std::mem::take(&mut *POCKET_YES.lock())) {
+            for h in left
+                .into_iter()
+                .chain(std::mem::take(&mut *POCKET_YES.lock()))
+            {
                 drop(own(h));
             }
             log(LogLevel::Warn, &format!("autopsy: {e}"));
@@ -179,7 +193,9 @@ pub fn on_tick() {
 /// work.rs work the table.
 fn auto_autopsy(window: &MonoObject) -> Result<(), String> {
     let data = read_handle(window, "data")?;
-    if data.invoke("get_IsEmpty", &json!([]))? == json!(true) || data.read_field("isZombie")? == json!(true) {
+    if data.invoke("get_IsEmpty", &json!([]))? == json!(true)
+        || data.read_field("isZombie")? == json!(true)
+    {
         return Ok(());
     }
     let body = read_handle(&data, "bodyItem")?;

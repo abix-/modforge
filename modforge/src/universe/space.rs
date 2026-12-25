@@ -130,7 +130,8 @@ impl<H: Copy + Eq + std::hash::Hash> ActorSpatialIndex<H> {
     pub fn query_radius_entities(&self, center: Vec3, radius: f32, out: &mut Vec<H>) {
         out.clear();
         let mut raw = Vec::new();
-        self.grid.query_radius([center.x, center.z], radius, &mut raw);
+        self.grid
+            .query_radius([center.x, center.z], radius, &mut raw);
         for idx in raw {
             if let Some(&e) = self.entities.get(idx as usize) {
                 out.push(e);
@@ -224,18 +225,34 @@ impl<H: Copy + Eq + std::hash::Hash> ActorSpatialIndex<H> {
 
     /// Two moving bodies vacate both old positions together.
     pub fn clear_except(&self, actor: H, companion: H, at: Vec3, width: f32, height: f32) -> bool {
-        if !at.is_finite() { return false; }
-        let others = self.grid.within_radius(at.xz().to_array(), width).map(|id| id as usize)
+        if !at.is_finite() {
+            return false;
+        }
+        let others = self
+            .grid
+            .within_radius(at.xz().to_array(), width)
+            .map(|id| id as usize)
             .filter(|&i| self.entities[i] != actor && self.entities[i] != companion)
             .map(|i| self.positions[i]);
         super::movement::clear(at, others, width, height)
     }
 
     /// Validate both destinations before publishing either.
-    pub fn claim_pair(&mut self, a: (H, u64, Vec3), b: (H, u64, Vec3), width: f32, height: f32) -> bool {
-        if a.0 == b.0 || a.1 == b.1 || !super::movement::clear(a.2, [b.2], width, height)
+    pub fn claim_pair(
+        &mut self,
+        a: (H, u64, Vec3),
+        b: (H, u64, Vec3),
+        width: f32,
+        height: f32,
+    ) -> bool {
+        if a.0 == b.0
+            || a.1 == b.1
+            || !super::movement::clear(a.2, [b.2], width, height)
             || !self.clear_except(a.0, b.0, a.2, width, height)
-            || !self.clear_except(b.0, a.0, b.2, width, height) { return false; }
+            || !self.clear_except(b.0, a.0, b.2, width, height)
+        {
+            return false;
+        }
         self.upsert(a.0, a.1, a.2);
         self.upsert(b.0, b.1, b.2);
         true
@@ -243,9 +260,18 @@ impl<H: Copy + Eq + std::hash::Hash> ActorSpatialIndex<H> {
 
     /// Reject before starting the activity. Publish a position only when
     /// the activity accepts it, under the same exclusive borrow.
-    pub fn claim_with<T, E: From<&'static str>>(&mut self, actor: H, id: u64, at: Vec3,
-        width: f32, height: f32, accept: impl FnOnce() -> Result<T, E>) -> Result<T, E> {
-        if !self.clear(actor, at, width, height) { return Err("No room here.".into()); }
+    pub fn claim_with<T, E: From<&'static str>>(
+        &mut self,
+        actor: H,
+        id: u64,
+        at: Vec3,
+        width: f32,
+        height: f32,
+        accept: impl FnOnce() -> Result<T, E>,
+    ) -> Result<T, E> {
+        if !self.clear(actor, at, width, height) {
+            return Err("No room here.".into());
+        }
         let result = accept()?;
         self.upsert(actor, id, at);
         Ok(result)
@@ -268,19 +294,48 @@ impl StandingRoom {
 
     /// Bodies already in place need physical clearance. New reservations
     /// leave the extra planning gap used by vacant().
-    pub fn fits<H: Copy + Eq + std::hash::Hash>(self, live: &ActorSpatialIndex<H>, actor: H, feet: Vec3) -> bool {
-        live.clear(actor, feet + Vec3::Y * (self.height * 0.5), self.radius * 2.0, self.height)
+    pub fn fits<H: Copy + Eq + std::hash::Hash>(
+        self,
+        live: &ActorSpatialIndex<H>,
+        actor: H,
+        feet: Vec3,
+    ) -> bool {
+        live.clear(
+            actor,
+            feet + Vec3::Y * (self.height * 0.5),
+            self.radius * 2.0,
+            self.height,
+        )
     }
 
-    pub fn vacant<H: Copy + Eq + std::hash::Hash>(self, live: &ActorSpatialIndex<H>, actor: H, feet: Vec3) -> bool {
-        live.clear(actor, feet + Vec3::Y * (self.height * 0.5), self.spacing, self.height)
+    pub fn vacant<H: Copy + Eq + std::hash::Hash>(
+        self,
+        live: &ActorSpatialIndex<H>,
+        actor: H,
+        feet: Vec3,
+    ) -> bool {
+        live.clear(
+            actor,
+            feet + Vec3::Y * (self.height * 0.5),
+            self.spacing,
+            self.height,
+        )
     }
 
-    pub fn available<H: Copy + Eq + std::hash::Hash>(self, live: &ActorSpatialIndex<H>,
-        plans: &ActorSpatialIndex<H>, failures: &super::movement::RouteMemory<H>,
-        actor: H, now: u64, here: Vec3, goal: Vec3) -> bool {
-        !self.reached(here, goal) && !failures.avoids(actor, goal, now)
-            && self.vacant(live, actor, goal) && plans.clear(actor, goal, self.spacing, self.height)
+    pub fn available<H: Copy + Eq + std::hash::Hash>(
+        self,
+        live: &ActorSpatialIndex<H>,
+        plans: &ActorSpatialIndex<H>,
+        failures: &super::movement::RouteMemory<H>,
+        actor: H,
+        now: u64,
+        here: Vec3,
+        goal: Vec3,
+    ) -> bool {
+        !self.reached(here, goal)
+            && !failures.avoids(actor, goal, now)
+            && self.vacant(live, actor, goal)
+            && plans.clear(actor, goal, self.spacing, self.height)
     }
 }
 
@@ -293,7 +348,10 @@ pub struct StandingPlans<H> {
 
 impl<H: Copy + Eq + std::hash::Hash> Default for StandingPlans<H> {
     fn default() -> Self {
-        Self { goals: Default::default(), steps: Default::default() }
+        Self {
+            goals: Default::default(),
+            steps: Default::default(),
+        }
     }
 }
 
@@ -312,11 +370,21 @@ impl<H: Copy + Eq + std::hash::Hash> StandingPlans<H> {
     }
 
     pub fn begin_steering(&mut self) {
-        if !self.steps.is_empty() { self.steps.rebuild_from_iter(std::iter::empty()); }
+        if !self.steps.is_empty() {
+            self.steps.rebuild_from_iter(std::iter::empty());
+        }
     }
 
-    pub fn free(&self, room: StandingRoom, live: &ActorSpatialIndex<H>, failures: &super::movement::RouteMemory<H>,
-        actor: H, now: u64, feet: Vec3, at: Vec3) -> bool {
+    pub fn free(
+        &self,
+        room: StandingRoom,
+        live: &ActorSpatialIndex<H>,
+        failures: &super::movement::RouteMemory<H>,
+        actor: H,
+        now: u64,
+        feet: Vec3,
+        at: Vec3,
+    ) -> bool {
         // Steering is rebuilt in actor order. Never let last tick's temporary
         // gap influence a new trip, including the first decision after load.
         room.available(live, &self.goals, failures, actor, now, feet, at)
@@ -324,16 +392,39 @@ impl<H: Copy + Eq + std::hash::Hash> StandingPlans<H> {
 
     /// A person already in service range need not walk away and come back.
     /// Other positions still require a free approach and a planning gap.
-    pub fn can_wait(&self, room: StandingRoom, live: &ActorSpatialIndex<H>, failures: &super::movement::RouteMemory<H>,
-        actor: H, now: u64, feet: Vec3, at: Vec3) -> bool {
-        if feet == at { room.fits(live, actor, feet) }
-        else { self.free(room, live, failures, actor, now, feet, at) }
+    pub fn can_wait(
+        &self,
+        room: StandingRoom,
+        live: &ActorSpatialIndex<H>,
+        failures: &super::movement::RouteMemory<H>,
+        actor: H,
+        now: u64,
+        feet: Vec3,
+        at: Vec3,
+    ) -> bool {
+        if feet == at {
+            room.fits(live, actor, feet)
+        } else {
+            self.free(room, live, failures, actor, now, feet, at)
+        }
     }
 
-    pub fn step(&mut self, room: StandingRoom, live: &ActorSpatialIndex<H>, failures: &super::movement::RouteMemory<H>,
-        actor: H, id: u64, now: u64, feet: Vec3, at: Vec3) -> bool {
+    pub fn step(
+        &mut self,
+        room: StandingRoom,
+        live: &ActorSpatialIndex<H>,
+        failures: &super::movement::RouteMemory<H>,
+        actor: H,
+        id: u64,
+        now: u64,
+        feet: Vec3,
+        at: Vec3,
+    ) -> bool {
         if !self.free(room, live, failures, actor, now, feet, at)
-            || !self.steps.clear(actor, at, room.spacing, room.height) { return false; }
+            || !self.steps.clear(actor, at, room.spacing, room.height)
+        {
+            return false;
+        }
         self.steps.upsert(actor, id, at);
         true
     }
@@ -356,9 +447,21 @@ impl FootprintKind {
 
 /// Axis-aligned XZ half-extents enclosing a box of `(half_x, half_z)` rotated by `yaw`.
 pub fn oriented_half_extents(half_x: f32, half_z: f32, yaw: f32) -> Vec2 {
-    let hx = if half_x.is_finite() { half_x.abs() } else { 0.0 };
-    let hz = if half_z.is_finite() { half_z.abs() } else { 0.0 };
-    let (s, c) = if yaw.is_finite() { yaw.sin_cos() } else { (0.0, 1.0) };
+    let hx = if half_x.is_finite() {
+        half_x.abs()
+    } else {
+        0.0
+    };
+    let hz = if half_z.is_finite() {
+        half_z.abs()
+    } else {
+        0.0
+    };
+    let (s, c) = if yaw.is_finite() {
+        yaw.sin_cos()
+    } else {
+        (0.0, 1.0)
+    };
     let ca = c.abs();
     let sa = s.abs();
     Vec2::new(hx * ca + hz * sa, hx * sa + hz * ca)
@@ -436,7 +539,13 @@ impl WorldFootprints {
         });
     }
 
-    pub fn is_clear(&self, center: Vec2, half_extents: Vec2, margin: f32, blocked_mask: u8) -> bool {
+    pub fn is_clear(
+        &self,
+        center: Vec2,
+        half_extents: Vec2,
+        margin: f32,
+        blocked_mask: u8,
+    ) -> bool {
         if !center.is_finite() || !half_extents.is_finite() || !margin.is_finite() {
             return false;
         }
@@ -523,7 +632,14 @@ impl WorldFootprints {
         max_radius: f32,
         blocked_mask: u8,
     ) -> Option<Vec2> {
-        let spot = self.find_clear_spot(preferred, forward, half_extents, margin, max_radius, blocked_mask)?;
+        let spot = self.find_clear_spot(
+            preferred,
+            forward,
+            half_extents,
+            margin,
+            max_radius,
+            blocked_mask,
+        )?;
         self.reserve_center(own_kind, spot, half_extents);
         Some(spot)
     }
@@ -644,7 +760,13 @@ impl PhysicalSpec {
     }
 
     /// True when placing this spec at `(cx, cz)` does not overlap any footprint matching `kind` (`FootprintKind` mask).
-    pub fn validate_placement(&self, footprints: &WorldFootprints, cx: f32, cz: f32, kind: u8) -> bool {
+    pub fn validate_placement(
+        &self,
+        footprints: &WorldFootprints,
+        cx: f32,
+        cz: f32,
+        kind: u8,
+    ) -> bool {
         if !cx.is_finite()
             || !cz.is_finite()
             || !self.half_extents[0].is_finite()
@@ -780,15 +902,34 @@ mod tests {
         let mut footprints = WorldFootprints::default();
         let half = Vec2::new(1.0, 1.0);
         let first = footprints
-            .place_and_reserve(FootprintKind::FURNITURE, Vec2::ZERO, Vec2::X, half, 0.2, 8.0, FootprintKind::FURNITURE)
+            .place_and_reserve(
+                FootprintKind::FURNITURE,
+                Vec2::ZERO,
+                Vec2::X,
+                half,
+                0.2,
+                8.0,
+                FootprintKind::FURNITURE,
+            )
             .expect("first placement");
         assert_eq!(first, Vec2::ZERO);
 
         let second = footprints
-            .place_and_reserve(FootprintKind::FURNITURE, Vec2::ZERO, Vec2::X, half, 0.2, 8.0, FootprintKind::FURNITURE)
+            .place_and_reserve(
+                FootprintKind::FURNITURE,
+                Vec2::ZERO,
+                Vec2::X,
+                half,
+                0.2,
+                8.0,
+                FootprintKind::FURNITURE,
+            )
             .expect("second placement");
         assert!(second.distance(first) >= 2.2 - 1e-4);
-        assert_eq!(footprints.overlap_count(FootprintKind::FURNITURE, FootprintKind::FURNITURE), 0);
+        assert_eq!(
+            footprints.overlap_count(FootprintKind::FURNITURE, FootprintKind::FURNITURE),
+            0
+        );
     }
 
     #[test]
@@ -799,10 +940,18 @@ mod tests {
         let actor_half = Vec2::new(0.40, 0.40);
         footprints.reserve_center(FootprintKind::FURNITURE, anchor, bed_half);
         // Block the default +X side so place_beside chooses another cardinal side.
-        footprints.reserve_center(FootprintKind::FURNITURE, anchor + Vec2::new(1.2, 0.0), Vec2::new(0.5, 0.5));
+        footprints.reserve_center(
+            FootprintKind::FURNITURE,
+            anchor + Vec2::new(1.2, 0.0),
+            Vec2::new(0.5, 0.5),
+        );
 
-        let spot = footprints.place_beside(anchor, bed_half, actor_half, 0.25, FootprintKind::FURNITURE);
+        let spot =
+            footprints.place_beside(anchor, bed_half, actor_half, 0.25, FootprintKind::FURNITURE);
         assert!(footprints.is_clear(spot, actor_half, 0.0, FootprintKind::FURNITURE));
-        assert!(spot.x < anchor.x, "expected -X side when +X is blocked, got {spot:?}");
+        assert!(
+            spot.x < anchor.x,
+            "expected -X side when +X is blocked, got {spot:?}"
+        );
     }
 }

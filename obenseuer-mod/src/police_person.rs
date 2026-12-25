@@ -70,7 +70,10 @@ pub(crate) fn tick() {
         return;
     };
     if let Err(error) = think(person) {
-        log(LogLevel::Warn, &format!("obenseuer-mod: police person {}: {error}", person.id));
+        log(
+            LogLevel::Warn,
+            &format!("obenseuer-mod: police person {}: {error}", person.id),
+        );
     }
 }
 
@@ -85,7 +88,10 @@ fn command(args: &Json) -> Result<Json, String> {
     }
     let police = police_activities()?;
     let job = match args["id"].as_i64() {
-        Some(id) => police.into_iter().find(|p| npc_id(p).ok() == Some(id)).ok_or(format!("no police NPC {id}"))?,
+        Some(id) => police
+            .into_iter()
+            .find(|p| npc_id(p).ok() == Some(id))
+            .ok_or(format!("no police NPC {id}"))?,
         None => police.into_iter().next().ok_or("no police NPC on duty")?,
     };
     let id = npc_id(&job)?;
@@ -132,7 +138,9 @@ fn police_activities() -> Result<Vec<MonoObject>, String> {
 /// The NPC id of a police job's NPC (`Activity._NPC`, `NPCController.ID`).
 fn npc_id(job: &MonoObject) -> Result<i64, String> {
     let npc = obj(&job.read_field("_NPC")?).ok_or("police job has no NPC")?;
-    npc.invoke("get_ID", &json!([]))?.as_i64().ok_or_else(|| "NPC ID is not a number".into())
+    npc.invoke("get_ID", &json!([]))?
+        .as_i64()
+        .ok_or_else(|| "NPC ID is not a number".into())
 }
 
 fn think(person: &mut Hosted) -> Result<(), String> {
@@ -141,17 +149,26 @@ fn think(person: &mut Hosted) -> Result<(), String> {
         .find(|p| npc_id(p).ok() == Some(person.id))
         .ok_or("off duty or not in this area")?;
     let npc = obj(&job.read_field("_NPC")?).ok_or("police job has no NPC")?;
-    let here = vec3(&obj(&npc.invoke("get_transform", &json!([]))?).ok_or("no transform")?.invoke("get_position", &json!([]))?)?;
+    let here = vec3(
+        &obj(&npc.invoke("get_transform", &json!([]))?)
+            .ok_or("no transform")?
+            .invoke("get_position", &json!([]))?,
+    )?;
     let fov = obj(&job.read_field("fov")?);
     let seen = match &fov {
         Some(fov) => fov.invoke("CheckIfPlayerIsDetected", &json!([true]))? == true,
         None => false,
     };
-    let now = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs());
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs());
     let player = if seen {
         let locator = first_instance("PlayerLocator")?;
         let at = vec3(&locator.invoke("get_playerHeadPosition", &json!([]))?)?;
-        person.persona.memory.see(key_of("player"), "player", at, now);
+        person
+            .persona
+            .memory
+            .see(key_of("player"), "player", at, now);
         Some(at)
     } else {
         None
@@ -161,10 +178,17 @@ fn think(person: &mut Hosted) -> Result<(), String> {
         now,
         position: here,
         health_fraction: health_fraction(&npc)?,
-        hostile: player.filter(|_| chasing).map(|at| (ActorId(key_of("player")), at)),
+        hostile: player
+            .filter(|_| chasing)
+            .map(|at| (ActorId(key_of("player")), at)),
         decided: Vec::new(),
     };
-    modforge::persona::think(&mut binder, &mut person.persona, &person.brain, &mut person.roll);
+    modforge::persona::think(
+        &mut binder,
+        &mut person.persona,
+        &person.brain,
+        &mut person.roll,
+    );
     // Its job moves it; the brain's walk is carried out only when it is
     // not the job's own chase.
     let go = binder.decided.iter().rev().find_map(|a| match *a {
@@ -172,7 +196,10 @@ fn think(person: &mut Hosted) -> Result<(), String> {
         _ => None,
     });
     if let Some(go) = go.filter(|_| !chasing) {
-        npc.invoke("SetTargetPosition", &json!([{"x": go.x, "y": go.y, "z": go.z}, 0.5, null]))?;
+        npc.invoke(
+            "SetTargetPosition",
+            &json!([{"x": go.x, "y": go.y, "z": go.z}, 0.5, null]),
+        )?;
     }
     person.thinks += 1;
     if person.thinks % SAVE_EVERY == 0 {
@@ -189,13 +216,24 @@ fn health_fraction(npc: &MonoObject) -> Result<f32, String> {
     let Some(stats) = obj(&npc.invoke("GetComponent", &json!(["NPCStats"]))?) else {
         return Ok(1.0);
     };
-    let health = stats.read_field("Health")?.as_f64().ok_or("NPCStats Health is not a number")?;
-    let most = stats.read_field("MaxHealth")?.as_f64().ok_or("NPCStats MaxHealth is not a number")?;
-    Ok(if most > 0.0 { (health / most) as f32 } else { 1.0 })
+    let health = stats
+        .read_field("Health")?
+        .as_f64()
+        .ok_or("NPCStats Health is not a number")?;
+    let most = stats
+        .read_field("MaxHealth")?
+        .as_f64()
+        .ok_or("NPCStats MaxHealth is not a number")?;
+    Ok(if most > 0.0 {
+        (health / most) as f32
+    } else {
+        1.0
+    })
 }
 
 fn save(person: &Hosted) -> Result<(), String> {
-    let directory = modforge::persona::directory(&format!("police {}", person.id)).map_err(|e| e.to_string())?;
+    let directory = modforge::persona::directory(&format!("police {}", person.id))
+        .map_err(|e| e.to_string())?;
     person.persona.save(&directory).map_err(|e| e.to_string())
 }
 
@@ -209,7 +247,11 @@ struct PoliceBinder {
 }
 
 impl PersonaBinder for PoliceBinder {
-    fn perceive<'a>(&'a self, persona: &'a Persona, worth: &'a dyn Fn(&Known, Need) -> f32) -> Perception<'a> {
+    fn perceive<'a>(
+        &'a self,
+        persona: &'a Persona,
+        worth: &'a dyn Fn(&Known, Need) -> f32,
+    ) -> Perception<'a> {
         Perception {
             now: self.now,
             position: self.position,
@@ -252,7 +294,12 @@ impl PersonaBinder for PoliceBinder {
 /// A Unity Vector3 as the game returns it ({"x", "y", "z"}); Unity is y
 /// up in metres, as the brain is.
 fn vec3(v: &Json) -> Result<Vec3, String> {
-    let c = |k: &str| v.get(k).and_then(Json::as_f64).map(|f| f as f32).ok_or_else(|| format!("vector has no {k}: {v}"));
+    let c = |k: &str| {
+        v.get(k)
+            .and_then(Json::as_f64)
+            .map(|f| f as f32)
+            .ok_or_else(|| format!("vector has no {k}: {v}"))
+    };
     Ok(Vec3::new(c("x")?, c("y")?, c("z")?))
 }
 

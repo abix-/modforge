@@ -13,11 +13,14 @@ use std::collections::BTreeSet;
 use glam::Vec2;
 
 use crate::ground::tile_hash;
-use crate::house::{HouseDef, bunker_offset, clothing, fixtures, heating, home_spots, house, kitchen, quarters_for, storage, wiring};
+use crate::house::{
+    HouseDef, bunker_offset, clothing, fixtures, heating, home_spots, house, kitchen, quarters_for,
+    storage, wiring,
+};
 use crate::layout::{Brief, RoomPiece};
+use crate::path::Cell;
 use crate::plan::PlanDef;
 use crate::structure::StructureDef;
-use crate::path::Cell;
 use crate::walk::{cell_of, centre};
 
 const TOWN_SALT: u64 = 0x70_3E_00;
@@ -124,7 +127,8 @@ impl Lot {
     /// Whether `p` is on the lot.
     pub fn covers(&self, p: Vec2) -> bool {
         let d = p - self.at;
-        d.dot(self.front.perp()).abs() <= self.size.x / 2.0 && d.dot(self.front).abs() <= self.size.y / 2.0
+        d.dot(self.front.perp()).abs() <= self.size.x / 2.0
+            && d.dot(self.front).abs() <= self.size.y / 2.0
     }
 }
 
@@ -181,7 +185,11 @@ pub struct TownLayout {
 
 impl TownLayout {
     pub fn shuffled_from(self, old: Self) -> bool {
-        self.shuffles > old.shuffles && Self { shuffles: old.shuffles, ..self } == old
+        self.shuffles > old.shuffles
+            && Self {
+                shuffles: old.shuffles,
+                ..self
+            } == old
     }
 }
 
@@ -223,13 +231,17 @@ pub struct Town {
 impl Street {
     fn nearest(&self, p: Vec2) -> Vec2 {
         let d = self.to - self.from;
-        self.from + d * ((p - self.from).dot(d) / d.length_squared().max(f32::EPSILON)).clamp(0.0, 1.0)
+        self.from
+            + d * ((p - self.from).dot(d) / d.length_squared().max(f32::EPSILON)).clamp(0.0, 1.0)
     }
 }
 
 impl Town {
     pub fn layout(&self, terrain: u64) -> TownLayout {
-        TownLayout { terrain, ..self.layout }
+        TownLayout {
+            terrain,
+            ..self.layout
+        }
     }
 
     pub const CYCLE_RADIUS: f32 = 16.0;
@@ -242,10 +254,14 @@ impl Town {
         let mut result = input;
         for lane in &self.bike_lanes {
             let offset = lane.nearest(p) - p;
-            if offset.length_squared() > 1.5 * 1.5 { continue; }
+            if offset.length_squared() > 1.5 * 1.5 {
+                continue;
+            }
             let axis = (lane.to - lane.from).normalize_or_zero();
             let dot = axis.dot(forward);
-            if dot.abs() <= best { continue; }
+            if dot.abs() <= best {
+                continue;
+            }
             best = dot.abs();
             let lateral = offset - axis * offset.dot(axis);
             result = (axis * dot.signum() + lateral * 0.55).normalize_or_zero() * input.length();
@@ -256,7 +272,11 @@ impl Town {
     /// A car already inside after a load can leave, but cannot drive deeper.
     pub fn car_destination(&self, from: Vec2, to: Vec2) -> Vec2 {
         let d = from - self.plaza_center;
-        let axis = if d.x.abs() > d.y.abs() { Vec2::X * d.x.signum() } else { Vec2::Y * d.y.signum() };
+        let axis = if d.x.abs() > d.y.abs() {
+            Vec2::X * d.x.signum()
+        } else {
+            Vec2::Y * d.y.signum()
+        };
         let limit = (self.plaza_half + 1.5).min(d.dot(axis));
         to + axis * (limit - (to - self.plaza_center).dot(axis)).max(0.0)
     }
@@ -264,15 +284,27 @@ impl Town {
     /// Connect a park or public apron to the nearest unobstructed lane.
     pub fn connect_cycle_stop(&mut self, stop: Vec2) {
         let mut options: Vec<_> = self.bike_lanes.iter().map(|s| s.nearest(stop)).collect();
-        options.sort_by(|a, b| a.distance_squared(stop).total_cmp(&b.distance_squared(stop)));
+        options.sort_by(|a, b| {
+            a.distance_squared(stop)
+                .total_cmp(&b.distance_squared(stop))
+        });
         for from in options {
             let steps = (from.distance(stop) * 2.0).ceil().max(1.0) as usize;
             if (0..=steps).any(|i| {
                 let p = from.lerp(stop, i as f32 / steps as f32);
-                self.lots.iter().any(|lot| lot.covers(p) && !lot.covers(stop))
+                self.lots
+                    .iter()
+                    .any(|lot| lot.covers(p) && !lot.covers(stop))
                     || self.inside_any_building(p, 0.6)
-            }) { continue; }
-            self.bike_lanes.push(Street { part: Part::Residential, from, to: stop, width: 2.0 });
+            }) {
+                continue;
+            }
+            self.bike_lanes.push(Street {
+                part: Part::Residential,
+                from,
+                to: stop,
+                width: 2.0,
+            });
             self.bike_lane_tiles = self.lay_bike_lanes();
             break;
         }
@@ -299,12 +331,19 @@ impl Town {
         let plaza_half = 20.0_f32;
         let plaza_lot = Vec2::new(24.0, 22.0);
         let lot_step = w.max(25.0);
-        let ring_r = if lot_step > 20.5 { 186.0_f32 } else { 168.0_f32 };
+        let ring_r = if lot_step > 20.5 {
+            186.0_f32
+        } else {
+            168.0_f32
+        };
         let portal_end = 44.0_f32;
 
         for q in 0..4u32 {
             // Pinwheel corner portal (car-free cobblestone corridor from 20..44m)
-            plaza_portals.push((rot_q(q, Vec2::new(-Self::CYCLE_RADIUS, plaza_half)), rot_q(q, Vec2::new(0.0, -1.0))));
+            plaza_portals.push((
+                rot_q(q, Vec2::new(-Self::CYCLE_RADIUS, plaza_half)),
+                rot_q(q, Vec2::new(0.0, -1.0)),
+            ));
 
             // 2 shoulder-to-shoulder inward-facing Plaza storefronts per edge (8 total)
             for cx in [0.0_f32, 24.0_f32] {
@@ -416,7 +455,10 @@ impl Town {
             .collect();
         spare.sort();
         let built = lots.iter().filter(|l| l.house).count();
-        for (_, i) in spare.into_iter().take(built.saturating_sub(def.houses as usize)) {
+        for (_, i) in spare
+            .into_iter()
+            .take(built.saturating_sub(def.houses as usize))
+        {
             lots[i].house = false;
         }
 
@@ -444,11 +486,20 @@ impl Town {
         // The bunkers: `bunkers` of the houses stand over one, the first the house
         // nearest the town's middle facing +Y (unturned plan).
         let facing: Vec<usize> = {
-            let up: Vec<usize> = (0..lots.len()).filter(|&i| lots[i].house && lots[i].front == Vec2::Y).collect();
-            if up.is_empty() { (0..lots.len()).filter(|&i| lots[i].house).collect() } else { up }
+            let up: Vec<usize> = (0..lots.len())
+                .filter(|&i| lots[i].house && lots[i].front == Vec2::Y)
+                .collect();
+            if up.is_empty() {
+                (0..lots.len()).filter(|&i| lots[i].house).collect()
+            } else {
+                up
+            }
         };
         let mut over: Vec<usize> = Vec::new();
-        if let Some(&first) = facing.iter().min_by(|&&a, &&b| lots[a].at.length().total_cmp(&lots[b].at.length())) {
+        if let Some(&first) = facing
+            .iter()
+            .min_by(|&&a, &&b| lots[a].at.length().total_cmp(&lots[b].at.length()))
+        {
             over.push(first);
             let mut rest: Vec<(u64, usize)> = facing
                 .iter()
@@ -456,11 +507,15 @@ impl Town {
                 .map(|&i| (roll(200 + i as u64), i))
                 .collect();
             rest.sort();
-            over.extend(rest.into_iter().take(bunkers.saturating_sub(1) as usize).map(|(_, i)| i));
+            over.extend(
+                rest.into_iter()
+                    .take(bunkers.saturating_sub(1) as usize)
+                    .map(|(_, i)| i),
+            );
         }
         let middle = over.first().map_or(Vec2::ZERO, |&i| {
-            let off = (0..quarters_for(lots[i].front))
-                .fold(bunker_offset(), |p, _| Vec2::new(-p.y, p.x));
+            let off =
+                (0..quarters_for(lots[i].front)).fold(bunker_offset(), |p, _| Vec2::new(-p.y, p.x));
             lots[i].at + off
         });
         let shift = (home - middle).round();
@@ -495,7 +550,13 @@ impl Town {
             plaza_portals,
             house: def.house.clone(),
             seed,
-            layout: TownLayout { terrain: seed, run: seed, bunkers, shuffles: 0, wipes: 0 },
+            layout: TownLayout {
+                terrain: seed,
+                run: seed,
+                bunkers,
+                shuffles: 0,
+                wipes: 0,
+            },
             over,
             residents: def.residents.clone(),
             places: Vec::new(),
@@ -515,7 +576,9 @@ impl Town {
         // remaining central places sit on the 4 inner avenue MainStreet lots, and
         // edge/auto-service venues (gas station, mechanic's garage, farms, utilities)
         // sit cleanly on Ring 3 Outer Ring Road Edge lots.
-        let mut free: Vec<usize> = (0..town.lots.len()).filter(|&i| !town.lots[i].house).collect();
+        let mut free: Vec<usize> = (0..town.lots.len())
+            .filter(|&i| !town.lots[i].house)
+            .collect();
         let plaza_priority = [
             "cafe",
             "diner",
@@ -534,15 +597,17 @@ impl Town {
                 .unwrap_or(100)
         });
         for plan in ordered_places {
-            let is_ring3 = plan.edge
-                || plan.name == "gas station"
-                || plan.name == "mechanic's garage";
+            let is_ring3 =
+                plan.edge || plan.name == "gas station" || plan.name == "mechanic's garage";
             let picked = if is_ring3 {
                 free.iter().position(|&i| town.lots[i].part == Part::Edge)
             } else {
                 free.iter()
                     .position(|&i| town.lots[i].part == Part::Plaza)
-                    .or_else(|| free.iter().position(|&i| town.lots[i].part == Part::MainStreet))
+                    .or_else(|| {
+                        free.iter()
+                            .position(|&i| town.lots[i].part == Part::MainStreet)
+                    })
             };
             if let Some(k) = picked {
                 town.places.push((free.remove(k), plan.clone()));
@@ -577,14 +642,24 @@ impl Town {
         self.layout.shuffles = self.layout.shuffles.saturating_add(times);
         for time in 0..times {
             for part in [Part::Plaza, Part::MainStreet, Part::Edge] {
-                let mut lots: Vec<usize> = self.places.iter().map(|(lot, _)| *lot).filter(|&i| self.lots[i].part == part).collect();
+                let mut lots: Vec<usize> = self
+                    .places
+                    .iter()
+                    .map(|(lot, _)| *lot)
+                    .filter(|&i| self.lots[i].part == part)
+                    .collect();
                 // Fisher-Yates, each pick rolled from the seed and the time.
                 for k in (1..lots.len()).rev() {
-                    let j = (tile_hash(self.seed, (k as i32, time as i32), TOWN_SALT + 0x5A) % (k as u64 + 1)) as usize;
+                    let j = (tile_hash(self.seed, (k as i32, time as i32), TOWN_SALT + 0x5A)
+                        % (k as u64 + 1)) as usize;
                     lots.swap(k, j);
                 }
                 let mut next = lots.into_iter();
-                for (lot, _) in self.places.iter_mut().filter(|(lot, _)| self.lots[*lot].part == part) {
+                for (lot, _) in self
+                    .places
+                    .iter_mut()
+                    .filter(|(lot, _)| self.lots[*lot].part == part)
+                {
                     if let Some(to) = next.next() {
                         *lot = to;
                     }
@@ -617,7 +692,10 @@ impl Town {
     /// across town crosses visibly different neighborhoods and income levels.
     pub fn neighborhood_bias(&self, i: usize) -> u32 {
         let lot = &self.lots[i];
-        let sector = ((lot.at.x / 75.0).floor() as i32, (lot.at.y / 75.0).floor() as i32);
+        let sector = (
+            (lot.at.x / 75.0).floor() as i32,
+            (lot.at.y / 75.0).floor() as i32,
+        );
         let h = tile_hash(self.seed, sector, TOWN_SALT + 0x91);
         let district_tier = (h % 4) as u32; // 0 = modest, 1 = working, 2 = middle, 3 = affluent
         let part_bonus = match lot.part {
@@ -630,7 +708,15 @@ impl Town {
     /// Every lot in town as a deeded parcel with exact world property-line
     /// bounds, neighborhood district name, income tier (`1..infinity`), and
     /// house vs commercial storefront kind (`modforge::property`).
-    pub fn parcels(&self) -> Vec<(String, String, crate::property::PropertyKind, crate::property::ParcelBounds, u32)> {
+    pub fn parcels(
+        &self,
+    ) -> Vec<(
+        String,
+        String,
+        crate::property::PropertyKind,
+        crate::property::ParcelBounds,
+        u32,
+    )> {
         let half_w = self.lot.x * 0.5;
         let half_d = self.lot.y * 0.5;
         self.lots
@@ -639,7 +725,11 @@ impl Town {
             .map(|(i, lot)| {
                 let tier = self.tier_of(i);
                 let front_x_dominant = lot.front.x.abs() >= lot.front.y.abs();
-                let (hx, hz) = if front_x_dominant { (half_d, half_w) } else { (half_w, half_d) };
+                let (hx, hz) = if front_x_dominant {
+                    (half_d, half_w)
+                } else {
+                    (half_w, half_d)
+                };
                 let bounds = crate::property::ParcelBounds {
                     min_x: lot.at.x - hx,
                     min_z: lot.at.y - hz,
@@ -654,14 +744,20 @@ impl Town {
                     Part::Residential => format!("neighborhood_t{}", self.neighborhood_bias(i) + 1),
                 };
                 let (name, kind) = if lot.house {
-                    (format!("Lot #{} Residence", i + 1), crate::property::PropertyKind::House)
+                    (
+                        format!("Lot #{} Residence", i + 1),
+                        crate::property::PropertyKind::House,
+                    )
                 } else {
                     let place_name = self
                         .places
                         .iter()
                         .find(|(idx, _)| *idx == i)
                         .map_or("Commercial Lot", |(_, p)| p.name.as_str());
-                    (format!("Lot #{} ({})", i + 1, place_name), crate::property::PropertyKind::Storefront)
+                    (
+                        format!("Lot #{} ({})", i + 1, place_name),
+                        crate::property::PropertyKind::Storefront,
+                    )
                 };
                 (name, district, kind, bounds, tier)
             })
@@ -672,18 +768,42 @@ impl Town {
     /// once from its kind's usual tier + its neighborhood's wealth bias +
     /// radial distance: the same every time for a seed, and another in another world.
     pub fn tier_of(&self, i: usize) -> u32 {
-        let name = if self.lots[i].house { "house" } else { self.places.iter().find(|(lot, _)| *lot == i).map_or("", |(_, p)| p.name.as_str()) };
-        let usual = self.usual_tiers.iter().find(|(n, _)| n == name).map_or(1, |(_, t)| *t);
-        let out = if self.tier_every > 0.0 { (self.lots[i].at.length() / self.tier_every) as u32 } else { 0 };
-        let neighborhood = if self.lots[i].house { self.neighborhood_bias(i) } else { 0 };
-        crate::tier::roll(usual + out + neighborhood, self.tiers.max(6), tile_hash(self.seed, (i as i32, 2), TOWN_SALT + 0x71))
+        let name = if self.lots[i].house {
+            "house"
+        } else {
+            self.places
+                .iter()
+                .find(|(lot, _)| *lot == i)
+                .map_or("", |(_, p)| p.name.as_str())
+        };
+        let usual = self
+            .usual_tiers
+            .iter()
+            .find(|(n, _)| n == name)
+            .map_or(1, |(_, t)| *t);
+        let out = if self.tier_every > 0.0 {
+            (self.lots[i].at.length() / self.tier_every) as u32
+        } else {
+            0
+        };
+        let neighborhood = if self.lots[i].house {
+            self.neighborhood_bias(i)
+        } else {
+            0
+        };
+        crate::tier::roll(
+            usual + out + neighborhood,
+            self.tiers.max(6),
+            tile_hash(self.seed, (i as i32, 2), TOWN_SALT + 0x71),
+        )
     }
 
     /// Who holds the house on lot `i` when it is boarded up (`boarded`):
     /// a house at or above the boarded tier, not over a bunker.
     pub fn boarded_by(&self, i: usize) -> Option<&str> {
         let b = self.boarded.as_ref()?;
-        (self.lots[i].house && !self.over.contains(&i) && self.tier_of(i) >= b.tier).then_some(b.who.as_str())
+        (self.lots[i].house && !self.over.contains(&i) && self.tier_of(i) >= b.tier)
+            .then_some(b.who.as_str())
     }
 
     /// The modifiers on what stands on lot `i` (topside-town "Tiers":
@@ -707,15 +827,29 @@ impl Town {
             let lot = &self.lots[*i];
             crate::plan::things_of(plan, lot.front)
                 .into_iter()
-                .map(move |(thing, at)| (plan.name.as_str(), thing.to_string(), glam::Vec3::new(lot.at.x + at.x, at.y, lot.at.y + at.z)))
+                .map(move |(thing, at)| {
+                    (
+                        plan.name.as_str(),
+                        thing.to_string(),
+                        glam::Vec3::new(lot.at.x + at.x, at.y, lot.at.y + at.z),
+                    )
+                })
         });
-        let houses = (0..self.lots.len()).filter_map(|i| self.rolled(i).map(|plan| (i, plan))).flat_map(|(i, plan)| {
-            let lot = &self.lots[i];
-            crate::plan::things_of(&plan, lot.front)
-                .into_iter()
-                .map(|(thing, at)| ("house", thing.to_string(), glam::Vec3::new(lot.at.x + at.x, at.y, lot.at.y + at.z)))
-                .collect::<Vec<_>>()
-        });
+        let houses = (0..self.lots.len())
+            .filter_map(|i| self.rolled(i).map(|plan| (i, plan)))
+            .flat_map(|(i, plan)| {
+                let lot = &self.lots[i];
+                crate::plan::things_of(&plan, lot.front)
+                    .into_iter()
+                    .map(|(thing, at)| {
+                        (
+                            "house",
+                            thing.to_string(),
+                            glam::Vec3::new(lot.at.x + at.x, at.y, lot.at.y + at.z),
+                        )
+                    })
+                    .collect::<Vec<_>>()
+            });
         places.chain(houses).collect()
     }
 
@@ -724,12 +858,16 @@ impl Town {
         let mut out = BTreeSet::new();
         for st in &self.streets {
             let half = st.width / 2.0;
-            let (lo, hi) = (cell_of(st.from.min(st.to) - half), cell_of(st.from.max(st.to) + half));
+            let (lo, hi) = (
+                cell_of(st.from.min(st.to) - half),
+                cell_of(st.from.max(st.to) + half),
+            );
             for y in lo.1..=hi.1 {
                 for x in lo.0..=hi.0 {
                     let p = centre((x, y));
                     let along = st.to - st.from;
-                    let t = ((p - st.from).dot(along) / along.length_squared().max(f32::EPSILON)).clamp(0.0, 1.0);
+                    let t = ((p - st.from).dot(along) / along.length_squared().max(f32::EPSILON))
+                        .clamp(0.0, 1.0);
                     if (st.from + along * t).distance(p) <= half {
                         out.insert((x, y));
                     }
@@ -754,7 +892,10 @@ impl Town {
     fn lay_plaza(&self) -> BTreeSet<Cell> {
         let mut out = BTreeSet::new();
         let half = self.plaza_half;
-        let (lo, hi) = (cell_of(self.plaza_center - half), cell_of(self.plaza_center + half));
+        let (lo, hi) = (
+            cell_of(self.plaza_center - half),
+            cell_of(self.plaza_center + half),
+        );
         for y in lo.1..=hi.1 {
             for x in lo.0..=hi.0 {
                 let p = centre((x, y)) - self.plaza_center;
@@ -769,12 +910,16 @@ impl Town {
             let from = portal_pos;
             let to = portal_pos + outward * 24.0;
             let half_w = 4.0;
-            let (plo, phi) = (cell_of(from.min(to) - half_w), cell_of(from.max(to) + half_w));
+            let (plo, phi) = (
+                cell_of(from.min(to) - half_w),
+                cell_of(from.max(to) + half_w),
+            );
             for y in plo.1..=phi.1 {
                 for x in plo.0..=phi.0 {
                     let p = centre((x, y));
                     let along = to - from;
-                    let t = ((p - from).dot(along) / along.length_squared().max(f32::EPSILON)).clamp(0.0, 1.0);
+                    let t = ((p - from).dot(along) / along.length_squared().max(f32::EPSILON))
+                        .clamp(0.0, 1.0);
                     if (from + along * t).distance(p) <= half_w {
                         out.insert((x, y));
                     }
@@ -789,7 +934,10 @@ impl Town {
         let mut out = BTreeSet::new();
         for bl in &self.bike_lanes {
             let half = bl.width * 0.5;
-            let (lo, hi) = (cell_of(bl.from.min(bl.to) - half), cell_of(bl.from.max(bl.to) + half));
+            let (lo, hi) = (
+                cell_of(bl.from.min(bl.to) - half),
+                cell_of(bl.from.max(bl.to) + half),
+            );
             for y in lo.1..=hi.1 {
                 for x in lo.0..=hi.0 {
                     let p = centre((x, y));
@@ -869,7 +1017,11 @@ impl Town {
             if dist <= s.width * 0.5 + 3.5 {
                 let along = ab.normalize_or_zero();
                 let side_dir = along.perp();
-                let sign = if (p - nearest).dot(side_dir) >= 0.0 { 1.0 } else { -1.0 };
+                let sign = if (p - nearest).dot(side_dir) >= 0.0 {
+                    1.0
+                } else {
+                    -1.0
+                };
                 let curb = nearest + side_dir * sign * (s.width * 0.5 + 1.1);
                 if !self.on_any_street(curb, 0.15) {
                     if best.is_none_or(|(bd, _)| dist < bd) {
@@ -936,7 +1088,10 @@ impl Town {
                         continue;
                     }
                     let pos = lot.at + door_local;
-                    if out.iter().any(|e| e.lot_idx == i && e.pos.distance_squared(pos) < 0.25) {
+                    if out
+                        .iter()
+                        .any(|e| e.lot_idx == i && e.pos.distance_squared(pos) < 0.25)
+                    {
                         continue;
                     }
                     out.push(ExteriorDoorway {
@@ -966,8 +1121,9 @@ impl Town {
             }
             let side = front.perp();
             let def = self.house_on(i);
-            let (min_s, _max_s, _min_f, max_f) =
-                def.local_footprint(lot.front).unwrap_or((-9.0, 9.0, -9.5, 9.5));
+            let (min_s, _max_s, _min_f, max_f) = def
+                .local_footprint(lot.front)
+                .unwrap_or((-9.0, 9.0, -9.5, 9.5));
 
             // Inspect real ground-floor exterior openings for a wide garage door.
             let ground_rooms: Vec<&crate::structure::RoomDef> = def
@@ -1042,7 +1198,9 @@ impl Town {
             let center = lot.at + side * lat + front * (start_f + length * 0.5);
 
             let min_park_f = max_f + 2.4;
-            let curb_f = sidewalk_dist.map(|d| start_f + d).unwrap_or(start_f + length);
+            let curb_f = sidewalk_dist
+                .map(|d| start_f + d)
+                .unwrap_or(start_f + length);
             let max_park_f = curb_f - 2.8;
             let desired_park_f = max_f + 4.8;
             let park_f = if min_park_f <= max_park_f {
@@ -1199,7 +1357,11 @@ impl Town {
             let d = p - lot.at;
             let ps = d.dot(s);
             let pf = d.dot(f);
-            if ps >= min_s - margin && ps <= max_s + margin && pf >= min_f - margin && pf <= max_f + margin {
+            if ps >= min_s - margin
+                && ps <= max_s + margin
+                && pf >= min_f - margin
+                && pf <= max_f + margin
+            {
                 return true;
             }
         }
@@ -1290,7 +1452,10 @@ impl Town {
             .filter_map(|i| self.rolled(i).map(|plan| (i, plan)))
             .flat_map(|(i, plan)| {
                 let lot = &self.lots[i];
-                crate::plan::hidden_doors(&plan, lot.front).into_iter().map(move |at| (i, lot.at + at)).collect::<Vec<_>>()
+                crate::plan::hidden_doors(&plan, lot.front)
+                    .into_iter()
+                    .map(move |at| (i, lot.at + at))
+                    .collect::<Vec<_>>()
             })
             .collect()
     }
@@ -1301,7 +1466,12 @@ impl Town {
     pub fn house_nearest(&self, at: Vec2) -> Option<usize> {
         (0..self.lots.len())
             .filter(|i| self.lots[*i].house && !self.over.contains(i))
-            .min_by(|&a, &b| self.lots[a].at.distance(at).total_cmp(&self.lots[b].at.distance(at)))
+            .min_by(|&a, &b| {
+                self.lots[a]
+                    .at
+                    .distance(at)
+                    .total_cmp(&self.lots[b].at.distance(at))
+            })
     }
 
     /// The brief the house on lot `i` is laid out from: the house brief of
@@ -1312,7 +1482,10 @@ impl Town {
             return None;
         }
         let tier = self.tier_of(i);
-        self.briefs.iter().filter(|b| b.place == "house" && b.tier <= tier).max_by_key(|b| b.tier)
+        self.briefs
+            .iter()
+            .filter(|b| b.place == "house" && b.tier <= tier)
+            .max_by_key(|b| b.tier)
     }
 
     /// The house on lot `i` laid out from the pieces, if it is (`layout`):
@@ -1322,9 +1495,22 @@ impl Town {
         let tier = self.tier_of(i);
         let mut brief = self.brief_for(i)?.scale_for_tier(tier);
         // Affluent higher-tier estates use more of their lot; modest cottages stay compact.
-        let lot_scale = if tier <= 1 { 0.78 } else if tier == 2 { 0.90 } else { 1.0 };
-        brief.lot = brief.lot.or(Some([(self.lot.x - 2.0) * lot_scale, (self.lot.y - 4.0) * lot_scale]));
-        Some(crate::layout::roll(&brief, &self.pieces, tile_hash(self.seed, (i as i32, 5), TOWN_SALT + 0x42)))
+        let lot_scale = if tier <= 1 {
+            0.78
+        } else if tier == 2 {
+            0.90
+        } else {
+            1.0
+        };
+        brief.lot = brief.lot.or(Some([
+            (self.lot.x - 2.0) * lot_scale,
+            (self.lot.y - 4.0) * lot_scale,
+        ]));
+        Some(crate::layout::roll(
+            &brief,
+            &self.pieces,
+            tile_hash(self.seed, (i as i32, 5), TOWN_SALT + 0x42),
+        ))
     }
 
     /// Whether lot `i` holds the fixed house (`house`), whose furniture,
@@ -1347,15 +1533,24 @@ impl Town {
             .map(|(i, plan)| {
                 let lot = &self.lots[i];
                 let (breaker, rooms, safe, couch) = crate::plan::house_extras(&plan, lot.front);
-                let front_door = lot.at + crate::plan::front_door(&plan, lot.front).unwrap_or(Vec2::ZERO);
+                let front_door =
+                    lot.at + crate::plan::front_door(&plan, lot.front).unwrap_or(Vec2::ZERO);
                 let driveway = lot.at + crate::house::driveway(lot.front);
-                let mailbox = lot.at + crate::house::den(lot.front).into_iter().find(|(k, _)| *k == "mailbox").map(|(_, p)| p).unwrap_or(Vec2::ZERO);
+                let mailbox = lot.at
+                    + crate::house::den(lot.front)
+                        .into_iter()
+                        .find(|(k, _)| *k == "mailbox")
+                        .map(|(_, p)| p)
+                        .unwrap_or(Vec2::ZERO);
                 RolledHouse {
                     lot: i,
                     front_door,
                     driveway,
                     breaker: shift(lot, breaker),
-                    rooms: rooms.into_iter().map(|(s, l)| (shift(lot, s), shift(lot, l))).collect(),
+                    rooms: rooms
+                        .into_iter()
+                        .map(|(s, l)| (shift(lot, s), shift(lot, l)))
+                        .collect(),
                     safe: shift(lot, safe),
                     mailbox,
                     couch: couch.map(|c| shift(lot, c)),
@@ -1373,8 +1568,16 @@ impl Town {
             return home_spots(front);
         };
         let rooms = crate::plan::room_spots(&plan, front);
-        let homely: Vec<Vec2> = rooms.iter().filter(|(name, _)| name.starts_with("bedroom") || name.starts_with("living room")).map(|(_, p)| *p).collect();
-        if homely.is_empty() { rooms.into_iter().map(|(_, p)| p).collect() } else { homely }
+        let homely: Vec<Vec2> = rooms
+            .iter()
+            .filter(|(name, _)| name.starts_with("bedroom") || name.starts_with("living room"))
+            .map(|(_, p)| *p)
+            .collect();
+        if homely.is_empty() {
+            rooms.into_iter().map(|(_, p)| p).collect()
+        } else {
+            homely
+        }
     }
 
     /// Deterministic NPC-authored architectural & interior style for lot `i` (`Living-Arch 1`).
@@ -1408,7 +1611,12 @@ impl Town {
         let seed = tile_hash(self.seed, (i as i32, 0), TOWN_SALT + 0x40);
         let mut def = match self.rolled(i) {
             Some(plan) => crate::plan::build(&plan, self.lots[i].front, seed),
-            None => house(&self.house, self.lots[i].front, seed, self.over.contains(&i)),
+            None => house(
+                &self.house,
+                self.lots[i].front,
+                seed,
+                self.over.contains(&i),
+            ),
         };
         // Living-Arch 1: Tint every house's walls and floors from its owner NPC's style.
         let style = self.owner_style_of(i);
@@ -1423,7 +1631,10 @@ impl Town {
             // The offset is for a house facing +y; turned as its house is.
             (0..quarters_for(l.front)).fold(bunker_offset(), |p, _| Vec2::new(-p.y, p.x))
         };
-        self.over.iter().map(|&i| self.lots[i].at + turn(&self.lots[i])).collect()
+        self.over
+            .iter()
+            .map(|&i| self.lots[i].at + turn(&self.lots[i]))
+            .collect()
     }
 
     /// Every house's water fixtures (`house::fixtures`): each its kind and
@@ -1431,7 +1642,11 @@ impl Town {
     pub fn fixtures(&self) -> Vec<(&'static str, Vec2)> {
         self.fixed_houses()
             .map(|(_, l)| l)
-            .flat_map(|l| fixtures(l.front).into_iter().map(move |(kind, at)| (kind, l.at + at)))
+            .flat_map(|l| {
+                fixtures(l.front)
+                    .into_iter()
+                    .map(move |(kind, at)| (kind, l.at + at))
+            })
             .collect()
     }
 
@@ -1441,7 +1656,13 @@ impl Town {
         self.fixed_houses()
             .map(|(i, l)| {
                 let (breaker, rooms) = wiring(l.front, self.over.contains(&i));
-                (l.at + breaker, rooms.into_iter().map(|(s, light)| (l.at + s, l.at + light)).collect())
+                (
+                    l.at + breaker,
+                    rooms
+                        .into_iter()
+                        .map(|(s, light)| (l.at + s, l.at + light))
+                        .collect(),
+                )
             })
             .collect()
     }
@@ -1450,7 +1671,12 @@ impl Town {
     /// order as `wiring`, each its kind and where it stands.
     pub fn heating(&self) -> Vec<Vec<(&'static str, Vec2)>> {
         self.fixed_houses()
-            .map(|(_, l)| heating(l.front).into_iter().map(|(kind, at)| (kind, l.at + at)).collect())
+            .map(|(_, l)| {
+                heating(l.front)
+                    .into_iter()
+                    .map(|(kind, at)| (kind, l.at + at))
+                    .collect()
+            })
             .collect()
     }
 
@@ -1458,7 +1684,12 @@ impl Town {
     /// `wiring`, each its kind and where it stands.
     pub fn kitchens(&self) -> Vec<Vec<(&'static str, Vec2)>> {
         self.fixed_houses()
-            .map(|(_, l)| kitchen(l.front).into_iter().map(|(kind, at)| (kind, l.at + at)).collect())
+            .map(|(_, l)| {
+                kitchen(l.front)
+                    .into_iter()
+                    .map(|(kind, at)| (kind, l.at + at))
+                    .collect()
+            })
             .collect()
     }
 
@@ -1466,7 +1697,12 @@ impl Town {
     /// `wiring`, each its kind and where it stands.
     pub fn clothing(&self) -> Vec<Vec<(&'static str, Vec2)>> {
         self.fixed_houses()
-            .map(|(_, l)| clothing(l.front).into_iter().map(|(kind, at)| (kind, l.at + at)).collect())
+            .map(|(_, l)| {
+                clothing(l.front)
+                    .into_iter()
+                    .map(|(kind, at)| (kind, l.at + at))
+                    .collect()
+            })
             .collect()
     }
 
@@ -1474,7 +1710,12 @@ impl Town {
     /// `wiring`, each its kind and where it stands.
     pub fn storage(&self) -> Vec<Vec<(&'static str, Vec2)>> {
         self.fixed_houses()
-            .map(|(i, l)| storage(l.front, self.over.contains(&i)).into_iter().map(|(kind, at)| (kind, l.at + at)).collect())
+            .map(|(i, l)| {
+                storage(l.front, self.over.contains(&i))
+                    .into_iter()
+                    .map(|(kind, at)| (kind, l.at + at))
+                    .collect()
+            })
             .collect()
     }
 
@@ -1565,7 +1806,10 @@ impl Town {
     /// Where the streetlights stand (topside-town "Everything works"):
     /// along every street, at its edge, one each `apart` metres.
     pub fn streetlights(&self, apart: f32) -> Vec<Vec2> {
-        self.streetlights_oriented(apart).into_iter().map(|(p, _)| p).collect()
+        self.streetlights_oriented(apart)
+            .into_iter()
+            .map(|(p, _)| p)
+            .collect()
     }
 
     /// Where the substation stands: the town's south east corner, until it
@@ -1594,14 +1838,18 @@ impl Town {
             }
             let brief = self.brief_for(i);
             let (lo, hi) = brief.and_then(|b| b.living).unwrap_or(self.residents.1);
-            let count = lo + (tile_hash(self.seed, (i as i32, 1), TOWN_SALT + 0x50) % u64::from(hi.saturating_sub(lo) + 1)) as u32;
+            let count = lo
+                + (tile_hash(self.seed, (i as i32, 1), TOWN_SALT + 0x50)
+                    % u64::from(hi.saturating_sub(lo) + 1)) as u32;
             let spots = self.home_spots(i);
             let seed = tile_hash(self.seed, (i as i32, 2), TOWN_SALT + 0x51);
             for k in 0..count as usize {
                 if let Some(spot) = spots.get(k % spots.len().max(1)) {
                     // Two in a room stand a metre apart.
                     let apart = Vec2::new((k / spots.len().max(1)) as f32, 0.0);
-                    let who = brief.and_then(|b| b.person(seed, k as u64)).unwrap_or(&self.residents.0);
+                    let who = brief
+                        .and_then(|b| b.person(seed, k as u64))
+                        .unwrap_or(&self.residents.0);
                     out.push((who.to_string(), lot.at + *spot + apart));
                 }
             }
@@ -1615,12 +1863,18 @@ impl Town {
             let half = l.size.length() / 2.0;
             [l.at - half, l.at + half]
         });
-        let streets = self
-            .streets
-            .iter()
-            .flat_map(|s| [s.from - s.width / 2.0, s.from + s.width / 2.0, s.to - s.width / 2.0, s.to + s.width / 2.0]);
-        lots.chain(streets)
-            .fold((Vec2::splat(f32::MAX), Vec2::splat(f32::MIN)), |(lo, hi), p| (lo.min(p), hi.max(p)))
+        let streets = self.streets.iter().flat_map(|s| {
+            [
+                s.from - s.width / 2.0,
+                s.from + s.width / 2.0,
+                s.to - s.width / 2.0,
+                s.to + s.width / 2.0,
+            ]
+        });
+        lots.chain(streets).fold(
+            (Vec2::splat(f32::MAX), Vec2::splat(f32::MIN)),
+            |(lo, hi), p| (lo.min(p), hi.max(p)),
+        )
     }
 
     /// Town Neighborhoods 1: Classify any world coordinate into its logical town district.
@@ -1746,24 +2000,56 @@ mod town_zone_tests {
         let mut seen_rotations = std::collections::BTreeSet::new();
         for seed in 1u64..=32 {
             let town = Town::around(&def, Vec2::ZERO, seed, 5);
-            let plaza_lots: Vec<&Lot> = town.lots.iter().filter(|l| l.part == Part::Plaza).collect();
-            assert_eq!(plaza_lots.len(), 8, "seed {seed}: expected 8 inward-facing Plaza lots");
-            assert_eq!(town.plaza_portals().len(), 4, "seed {seed}: expected 4 pinwheel portals");
-            assert!(town.bike_lanes().len() >= 8, "seed {seed}: expected continuous bike lanes");
-            assert_eq!(town.over.len(), 5, "seed {seed}: expected 5 bunker houses on every rotation");
+            let plaza_lots: Vec<&Lot> =
+                town.lots.iter().filter(|l| l.part == Part::Plaza).collect();
+            assert_eq!(
+                plaza_lots.len(),
+                8,
+                "seed {seed}: expected 8 inward-facing Plaza lots"
+            );
+            assert_eq!(
+                town.plaza_portals().len(),
+                4,
+                "seed {seed}: expected 4 pinwheel portals"
+            );
+            assert!(
+                town.bike_lanes().len() >= 8,
+                "seed {seed}: expected continuous bike lanes"
+            );
+            assert_eq!(
+                town.over.len(),
+                5,
+                "seed {seed}: expected 5 bunker houses on every rotation"
+            );
 
             let dir = town.plaza_portals()[0].1;
-            let q = if dir.y < -0.5 { 0 } else if dir.x > 0.5 { 1 } else if dir.y > 0.5 { 2 } else { 3 };
+            let q = if dir.y < -0.5 {
+                0
+            } else if dir.x > 0.5 {
+                1
+            } else if dir.y > 0.5 {
+                2
+            } else {
+                3
+            };
             seen_rotations.insert(q);
 
             for l in &plaza_lots {
                 let to_center = (town.plaza_center() - l.at).normalize();
-                assert!(l.front.dot(to_center) > 0.5, "seed {seed}: Plaza lot at {:?} must face inward", l.at);
+                assert!(
+                    l.front.dot(to_center) > 0.5,
+                    "seed {seed}: Plaza lot at {:?} must face inward",
+                    l.at
+                );
             }
 
             let lot_aabb = |l: &Lot| {
                 let fx = l.front.x.abs() >= l.front.y.abs();
-                let (hx, hy) = if fx { (l.size.y * 0.5 - 0.25, l.size.x * 0.5 - 0.25) } else { (l.size.x * 0.5 - 0.25, l.size.y * 0.5 - 0.25) };
+                let (hx, hy) = if fx {
+                    (l.size.y * 0.5 - 0.25, l.size.x * 0.5 - 0.25)
+                } else {
+                    (l.size.x * 0.5 - 0.25, l.size.y * 0.5 - 0.25)
+                };
                 (l.at.x - hx, l.at.x + hx, l.at.y - hy, l.at.y + hy)
             };
             for i in 0..town.lots.len() {
@@ -1771,7 +2057,11 @@ mod town_zone_tests {
                 for j in (i + 1)..town.lots.len() {
                     let b = lot_aabb(&town.lots[j]);
                     let overlap = a.0 < b.1 && a.1 > b.0 && a.2 < b.3 && a.3 > b.2;
-                    assert!(!overlap, "seed {seed}: lots {i} and {j} overlap: {:?} vs {:?}", town.lots[i], town.lots[j]);
+                    assert!(
+                        !overlap,
+                        "seed {seed}: lots {i} and {j} overlap: {:?} vs {:?}",
+                        town.lots[i], town.lots[j]
+                    );
                 }
                 assert!(
                     !town.is_street(cell_of(town.lots[i].at)),
@@ -1799,12 +2089,21 @@ mod town_zone_tests {
                 "seed {seed}: old +-28m diamond must be flagged as intersecting Plaza lots"
             );
             // Coherence-8: Plaza center and 2.0m building-lot buffers clear wild flora.
-            assert!(town.covers(c), "seed {seed}: plaza center must be covered by town");
-            assert!(town.clears_flora(c), "seed {seed}: plaza center must clear wild flora");
+            assert!(
+                town.covers(c),
+                "seed {seed}: plaza center must be covered by town"
+            );
+            assert!(
+                town.clears_flora(c),
+                "seed {seed}: plaza center must clear wild flora"
+            );
             if let Some(lot) = town.lots.first() {
                 let half_x = (lot.size.x * 0.5).max(1.0);
                 let edge_buf = lot.at + lot.front.perp() * (half_x + 1.5);
-                assert!(town.clears_flora(edge_buf), "seed {seed}: 1.5m outside lot must clear wild flora");
+                assert!(
+                    town.clears_flora(edge_buf),
+                    "seed {seed}: 1.5m outside lot must clear wild flora"
+                );
             }
             // Coherence-14: Every exterior prop placed via `place_exterior_prop` must pass
             // `audit_placement` across all lots and rotations (never inside a building or on asphalt).
@@ -1853,7 +2152,11 @@ mod town_zone_tests {
                 }
             }
         }
-        assert_eq!(seen_rotations.len(), 4, "must test all 4 90-degree town rotations");
+        assert_eq!(
+            seen_rotations.len(),
+            4,
+            "must test all 4 90-degree town rotations"
+        );
     }
 
     #[test]
@@ -1911,13 +2214,19 @@ mod town_zone_tests {
         // Wealth tiers map to distinct surfaces and widths.
         assert_eq!(driveway_tier_style(0), (crate::ground::Ground::Dirt, 3.2));
         assert_eq!(driveway_tier_style(1), (crate::ground::Ground::Road, 3.6));
-        assert_eq!(driveway_tier_style(2), (crate::ground::Ground::Sidewalk, 4.2));
+        assert_eq!(
+            driveway_tier_style(2),
+            (crate::ground::Ground::Sidewalk, 4.2)
+        );
         assert_eq!(driveway_tier_style(3), (crate::ground::Ground::Plaza, 5.4));
         assert_eq!(driveway_tier_style(6), (crate::ground::Ground::Plaza, 5.4));
 
         let town = Town::around(&def, Vec2::ZERO, 7, 2);
         let driveways = town.driveways();
-        assert_eq!(driveways.len(), town.lots.iter().filter(|l| l.house).count());
+        assert_eq!(
+            driveways.len(),
+            town.lots.iter().filter(|l| l.house).count()
+        );
         for d in &driveways {
             let surface = town.driveway_surface_at(cell_of(d.parking_spot));
             assert_eq!(
@@ -1933,15 +2242,34 @@ mod town_zone_tests {
 
         let doors = town.exterior_doorways();
         // Fixed house has 3 exterior doors: front door, garage door (width 3.0), back door.
-        let first_house_idx = town.lots.iter().position(|l| l.house).expect("at least one house");
-        let house_doors: Vec<&ExteriorDoorway> = doors.iter().filter(|d| d.lot_idx == first_house_idx).collect();
-        assert_eq!(house_doors.len(), 3, "fixed house should expose front, garage, and back doors");
-        assert!(house_doors.iter().any(|d| d.width >= 2.5), "expected garage door");
+        let first_house_idx = town
+            .lots
+            .iter()
+            .position(|l| l.house)
+            .expect("at least one house");
+        let house_doors: Vec<&ExteriorDoorway> = doors
+            .iter()
+            .filter(|d| d.lot_idx == first_house_idx)
+            .collect();
+        assert_eq!(
+            house_doors.len(),
+            3,
+            "fixed house should expose front, garage, and back doors"
+        );
+        assert!(
+            house_doors.iter().any(|d| d.width >= 2.5),
+            "expected garage door"
+        );
 
         // Shop place exposes its exterior exit door and excludes interior room-to-room doors.
         let shop_lot = town.places().first().expect("cafe placed").0;
-        let shop_doors: Vec<&ExteriorDoorway> = doors.iter().filter(|d| d.lot_idx == shop_lot).collect();
-        assert_eq!(shop_doors.len(), 1, "cafe should expose only its 1 exterior exit door");
+        let shop_doors: Vec<&ExteriorDoorway> =
+            doors.iter().filter(|d| d.lot_idx == shop_lot).collect();
+        assert_eq!(
+            shop_doors.len(),
+            1,
+            "cafe should expose only its 1 exterior exit door"
+        );
     }
 
     #[test]

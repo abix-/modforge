@@ -34,7 +34,8 @@ fn on_unreal_init() {
 // UObject::ProcessEvent, and the base function is 924 bytes.
 const PROCESS_EVENT_IDX: usize = 0x44;
 static DRAIN: ueforge::pe_queue::GameThread = ueforge::pe_queue::GameThread::new();
-const DRAIN_HINT: &str = "queensdomain: is the UEngine::Tick hook installed? see pe_stats.game_thread";
+const DRAIN_HINT: &str =
+    "queensdomain: is the UEngine::Tick hook installed? see pe_stats.game_thread";
 const G_OBJECTS_LAYOUT: ueforge::ue::GObjectsLayout = ueforge::ue::GObjectsLayout::WrappedChunked;
 const STRUCT_LAYOUT: ueforge::ue::StructLayout = ueforge::ue::StructLayout::UE4_27;
 

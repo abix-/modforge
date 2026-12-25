@@ -58,15 +58,10 @@ pub fn read(mem: &ProcessMemory, at: u64) -> Result<Vec<Label>> {
             continue;
         }
         let records = mem.read_array::<Record>(g.labels.first, m)?;
-        out.extend(
-            records
-                .iter()
-                .filter(|r| r.element != 0)
-                .map(|r| Label {
-                    element: r.element,
-                    id: r.id,
-                }),
-        );
+        out.extend(records.iter().filter(|r| r.element != 0).map(|r| Label {
+            element: r.element,
+            id: r.id,
+        }));
     }
     Ok(out)
 }
@@ -123,8 +118,14 @@ mod tests {
         assert_eq!(
             labels,
             [
-                Label { element: 0x1000, id: 0x78 },
-                Label { element: 0x1002, id: 0x7a }
+                Label {
+                    element: 0x1000,
+                    id: 0x78
+                },
+                Label {
+                    element: 0x1002,
+                    id: 0x7a
+                }
             ]
         );
         assert!(read(&mem, [0u8; 0x320].as_ptr() as u64).unwrap().is_empty());

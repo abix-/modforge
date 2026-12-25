@@ -15,7 +15,14 @@ mod common;
 use common::{api, ping_or_skip};
 use serde_json::{Value, json};
 
-const NAME_WORDS: [&str; 6] = ["pocket", "inventory", "slot", "backpack", "bag", "container"];
+const NAME_WORDS: [&str; 6] = [
+    "pocket",
+    "inventory",
+    "slot",
+    "backpack",
+    "bag",
+    "container",
+];
 const FIELD_WORDS: [&str; 10] = [
     "slot", "pocket", "size", "capacity", "count", "num", "max", "width", "height", "grid",
 ];
@@ -44,7 +51,10 @@ fn names(result: &Value, array_key: &str, name_key: &str) -> Vec<String> {
 
 fn print_fields(detail: &Value) {
     let Some(fields) = detail.get("fields").and_then(|v| v.as_array()) else {
-        println!("    (no fields: {})", detail.get("error").unwrap_or(&json!(null)));
+        println!(
+            "    (no fields: {})",
+            detail.get("error").unwrap_or(&json!(null))
+        );
         return;
     };
     for f in fields {

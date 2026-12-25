@@ -22,9 +22,16 @@ pub enum Weather {
 impl Weather {
     /// A weather by the name a biome's table gives it (any case).
     pub fn from_name(name: &str) -> Option<Weather> {
-        [Weather::Clear, Weather::Rain, Weather::Fog, Weather::HeatWave, Weather::ColdSnap, Weather::RadiationStorm]
-            .into_iter()
-            .find(|w| w.name().eq_ignore_ascii_case(name))
+        [
+            Weather::Clear,
+            Weather::Rain,
+            Weather::Fog,
+            Weather::HeatWave,
+            Weather::ColdSnap,
+            Weather::RadiationStorm,
+        ]
+        .into_iter()
+        .find(|w| w.name().eq_ignore_ascii_case(name))
     }
 
     pub fn name(self) -> &'static str {
@@ -51,7 +58,11 @@ impl Weather {
 
     /// The radiation it gives in the open, a game second.
     pub fn radiation(self) -> f32 {
-        if self == Weather::RadiationStorm { 0.8 } else { 0.0 }
+        if self == Weather::RadiationStorm {
+            0.8
+        } else {
+            0.0
+        }
     }
 
     /// How far one sees in it, metres (None: as far as the world lets).
@@ -209,16 +220,32 @@ impl AtmosphereState {
         sky_rgb = lerp3(sky_rgb, [0.86, 0.54, 0.34], golden * 0.45);
         match input.weather {
             Weather::Rain | Weather::Fog => {
-                sky_rgb = lerp3(sky_rgb, scale3([0.48, 0.54, 0.60], 0.35 + 0.65 * daylight), 0.45);
+                sky_rgb = lerp3(
+                    sky_rgb,
+                    scale3([0.48, 0.54, 0.60], 0.35 + 0.65 * daylight),
+                    0.45,
+                );
             }
             Weather::RadiationStorm => {
-                sky_rgb = lerp3(sky_rgb, scale3([0.40, 0.48, 0.30], 0.35 + 0.65 * daylight), 0.55);
+                sky_rgb = lerp3(
+                    sky_rgb,
+                    scale3([0.40, 0.48, 0.30], 0.35 + 0.65 * daylight),
+                    0.55,
+                );
             }
             Weather::HeatWave => {
-                sky_rgb = lerp3(sky_rgb, scale3([0.92, 0.80, 0.62], 0.40 + 0.60 * daylight), 0.25);
+                sky_rgb = lerp3(
+                    sky_rgb,
+                    scale3([0.92, 0.80, 0.62], 0.40 + 0.60 * daylight),
+                    0.25,
+                );
             }
             Weather::ColdSnap => {
-                sky_rgb = lerp3(sky_rgb, scale3([0.72, 0.82, 0.94], 0.40 + 0.60 * daylight), 0.25);
+                sky_rgb = lerp3(
+                    sky_rgb,
+                    scale3([0.72, 0.82, 0.94], 0.40 + 0.60 * daylight),
+                    0.25,
+                );
             }
             Weather::Clear => {}
         }
@@ -233,7 +260,10 @@ impl AtmosphereState {
             Weather::ColdSnap => scale3([0.76, 0.84, 0.94], 0.35 + 0.65 * daylight),
             Weather::RadiationStorm => scale3([0.44, 0.54, 0.32], 0.35 + 0.65 * daylight),
         };
-        let fog_color_rgb = scale3(lerp3(weather_fog, input.storm_sky_rgb, amber * 0.65), 1.0 - dark * 0.35);
+        let fog_color_rgb = scale3(
+            lerp3(weather_fog, input.storm_sky_rgb, amber * 0.65),
+            1.0 - dark * 0.35,
+        );
 
         let horizon = if input.horizon_m.is_finite() {
             input.horizon_m.max(20.0)
@@ -289,7 +319,8 @@ mod tests {
     fn the_same_hour_rolls_the_same_and_the_table_is_followed() {
         let table = [(Weather::Clear, 1), (Weather::Fog, 1)];
         assert_eq!(roll(&table, 7, 3, "forest"), roll(&table, 7, 3, "forest"));
-        let seen: std::collections::HashSet<Weather> = (0..50).map(|h| roll(&table, 7, h, "forest")).collect();
+        let seen: std::collections::HashSet<Weather> =
+            (0..50).map(|h| roll(&table, 7, h, "forest")).collect();
         assert_eq!(seen.len(), 2, "both weathers come in 50 hours");
         assert_eq!(roll(&[], 7, 3, "forest"), Weather::Clear);
     }
@@ -332,7 +363,10 @@ mod tests {
     fn atmosphere_fog_bounds_match_weather_and_tighten_with_darkness() {
         let clear = AtmosphereState::compute(sample_input());
         let (cn, cf) = clear.fog_bounds.expect("clear fog bounds");
-        assert!((cn - 144.0).abs() < 1e-3 && (cf - 236.0).abs() < 1e-3, "got ({cn}, {cf})");
+        assert!(
+            (cn - 144.0).abs() < 1e-3 && (cf - 236.0).abs() < 1e-3,
+            "got ({cn}, {cf})"
+        );
 
         let mut fog_in = sample_input();
         fog_in.weather = Weather::Fog;

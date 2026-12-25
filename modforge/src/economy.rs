@@ -32,7 +32,9 @@ pub enum PaymentFailure {
 
 pub(crate) fn resident_id(name: &str) -> Option<u64> {
     let digits = name.strip_prefix("resident_")?;
-    if digits.starts_with('0') || !digits.bytes().all(|b| b.is_ascii_digit()) { return None; }
+    if digits.starts_with('0') || !digits.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
     digits.parse().ok()
 }
 
@@ -42,7 +44,11 @@ impl Accounts<'_> {
     }
 
     fn till(name: &str) -> Option<&str> {
-        if name == "Main St Hardware" { Some("hardware") } else { name.strip_prefix("till:") }
+        if name == "Main St Hardware" {
+            Some("hardware")
+        } else {
+            name.strip_prefix("till:")
+        }
     }
 
     pub(crate) fn balance(&self, name: &str) -> Option<i64> {
@@ -51,19 +57,36 @@ impl Accounts<'_> {
         }
         // A missing payee must not silently become a new faction. Standalone
         // faction economies may use "player" when no personal ledger exists.
-        if name.starts_with("resident_") || name.starts_with("citizen:") || name.starts_with("archived:")
+        if name.starts_with("resident_")
+            || name.starts_with("citizen:")
+            || name.starts_with("archived:")
             || self.household.is_some_and(|(key, _)| key == name)
-            || (name == "player" && (self.household.is_some() || self.ledger.accounts.values().any(|a| a.player_controlled))) {
+            || (name == "player"
+                && (self.household.is_some()
+                    || self.ledger.accounts.values().any(|a| a.player_controlled)))
+        {
             return None;
         }
-        if let Some(key) = Self::till(name) { return self.tills.get(key).copied(); }
-        Some(i64::from(self.banks.branches.get(name).map(|b| b.vault_cash)
-            .or_else(|| self.credits.get(name).copied()).unwrap_or(0)))
+        if let Some(key) = Self::till(name) {
+            return self.tills.get(key).copied();
+        }
+        Some(i64::from(
+            self.banks
+                .branches
+                .get(name)
+                .map(|b| b.vault_cash)
+                .or_else(|| self.credits.get(name).copied())
+                .unwrap_or(0),
+        ))
     }
 
     fn set(&mut self, name: &str, balance: i64) {
         if let Some(id) = self.actor(name) {
-            self.ledger.accounts.get_mut(&id).expect("checked account").cash = balance;
+            self.ledger
+                .accounts
+                .get_mut(&id)
+                .expect("checked account")
+                .cash = balance;
         } else if let Some(key) = Self::till(name) {
             self.tills.insert(key.into(), balance);
         } else if let Some(bank) = self.banks.branches.get_mut(name) {
@@ -78,19 +101,38 @@ impl Accounts<'_> {
     }
 
     /// A missing account or a full destination is not a missed payment.
-    pub(crate) fn settle(&mut self, from: &str, to: &str, amount: i64) -> Result<(), PaymentFailure> {
+    pub(crate) fn settle(
+        &mut self,
+        from: &str,
+        to: &str,
+        amount: i64,
+    ) -> Result<(), PaymentFailure> {
         use PaymentFailure::{InsufficientFunds, Unresolved};
-        if from.is_empty() || to.is_empty() || amount <= 0 || from == to
+        if from.is_empty()
+            || to.is_empty()
+            || amount <= 0
+            || from == to
             || Self::till(from).is_some_and(|key| Self::till(to) == Some(key))
-            || self.actor(from).is_some_and(|id| self.actor(to) == Some(id)) {
+            || self
+                .actor(from)
+                .is_some_and(|id| self.actor(to) == Some(id))
+        {
             return Err(Unresolved);
         }
-        let debit = self.balance(from).and_then(|v| v.checked_sub(amount)).ok_or(Unresolved)?;
-        let credit = self.balance(to).and_then(|v| v.checked_add(amount)).ok_or(Unresolved)?;
+        let debit = self
+            .balance(from)
+            .and_then(|v| v.checked_sub(amount))
+            .ok_or(Unresolved)?;
+        let credit = self
+            .balance(to)
+            .and_then(|v| v.checked_add(amount))
+            .ok_or(Unresolved)?;
         if Self::till(to).is_none() && self.actor(to).is_none() && u32::try_from(credit).is_err() {
             return Err(Unresolved);
         }
-        if debit < 0 { return Err(InsufficientFunds); }
+        if debit < 0 {
+            return Err(InsufficientFunds);
+        }
         self.set(from, debit);
         self.set(to, credit);
         Ok(())
@@ -102,17 +144,37 @@ fn balances(from: u32, to: u32, amount: u32) -> Option<(u32, u32)> {
     Some((from.checked_sub(amount)?, to.checked_add(amount)?))
 }
 
-pub(crate) fn transfer(credits: &mut BTreeMap<String, u32>, from: &str, to: &str, amount: u32) -> bool {
-    if from == to || from.is_empty() || to.is_empty() || amount == 0 { return false; }
-    let Some(mut cash) = credits.get(from).copied() else { return false };
-    if !pay_from(credits, &mut cash, to, amount) { return false; }
+pub(crate) fn transfer(
+    credits: &mut BTreeMap<String, u32>,
+    from: &str,
+    to: &str,
+    amount: u32,
+) -> bool {
+    if from == to || from.is_empty() || to.is_empty() || amount == 0 {
+        return false;
+    }
+    let Some(mut cash) = credits.get(from).copied() else {
+        return false;
+    };
+    if !pay_from(credits, &mut cash, to, amount) {
+        return false;
+    }
     *credits.get_mut(from).expect("validated payer") = cash;
     true
 }
 
-pub(crate) fn pay_from(credits: &mut BTreeMap<String, u32>, from: &mut u32, to: &str, amount: u32) -> bool {
-    if amount == 0 || to.is_empty() { return false; }
-    let Some((left, next)) = balances(*from, credits.get(to).copied().unwrap_or(0), amount) else { return false };
+pub(crate) fn pay_from(
+    credits: &mut BTreeMap<String, u32>,
+    from: &mut u32,
+    to: &str,
+    amount: u32,
+) -> bool {
+    if amount == 0 || to.is_empty() {
+        return false;
+    }
+    let Some((left, next)) = balances(*from, credits.get(to).copied().unwrap_or(0), amount) else {
+        return false;
+    };
     credits.insert(to.to_owned(), next);
     *from = left;
     true
@@ -195,7 +257,12 @@ impl Enterprise {
     }
 
     /// Hire a new named worker/apprentice into this enterprise (Guild 2 style).
-    pub fn hire_worker(&mut self, name: impl Into<String>, role: JobRole, wage_per_day: u32) -> u64 {
+    pub fn hire_worker(
+        &mut self,
+        name: impl Into<String>,
+        role: JobRole,
+        wage_per_day: u32,
+    ) -> u64 {
         let id = self.workers.len() as u64 + 1;
         self.workers.push(NpcWorker {
             id,
@@ -337,7 +404,11 @@ pub struct FenceNetwork {
 impl FenceNetwork {
     /// Fence stolen goods; pays a contraband premium if `contraband_outlawed` is true.
     pub fn fence_goods(&mut self, base_value: u32, contraband_outlawed: bool) -> u32 {
-        let cut = if self.cut_fraction <= 0.0 { 0.3 } else { self.cut_fraction.clamp(0.05, 0.7) };
+        let cut = if self.cut_fraction <= 0.0 {
+            0.3
+        } else {
+            self.cut_fraction.clamp(0.05, 0.7)
+        };
         let mult = if contraband_outlawed { 1.45 } else { 1.0 };
         let payout = ((base_value as f32) * (1.0 - cut) * mult).round() as u32;
         self.total_fenced_credits += payout;
@@ -508,7 +579,10 @@ impl EconomyWorld {
         let stolen = if succeeded {
             let take = credits;
             self.rob_targets[idx].credits = 0;
-            *self.faction_credits.entry(robber_faction.to_string()).or_default() += take;
+            *self
+                .faction_credits
+                .entry(robber_faction.to_string())
+                .or_default() += take;
             take
         } else {
             0
@@ -523,9 +597,7 @@ impl EconomyWorld {
                 owner.as_deref(),
                 crate::faction::LawKind::NoTheft,
             );
-            if witnessed
-                && let Some(gov) = factions.governments.get_mut(&society)
-            {
+            if witnessed && let Some(gov) = factions.governments.get_mut(&society) {
                 gov.file_evidence(
                     owner.as_deref().unwrap_or(&society),
                     robber_faction,
@@ -545,8 +617,17 @@ impl EconomyWorld {
     }
 
     /// Issue a loan from `lender` to `borrower` at `daily_interest` over `days`.
-    pub fn issue_loan(&mut self, lender: &str, borrower: &str, principal: u32, daily_interest: f32, days: u32) -> Option<u64> {
-        if !transfer(&mut self.faction_credits, lender, borrower, principal) { return None; }
+    pub fn issue_loan(
+        &mut self,
+        lender: &str,
+        borrower: &str,
+        principal: u32,
+        daily_interest: f32,
+        days: u32,
+    ) -> Option<u64> {
+        if !transfer(&mut self.faction_credits, lender, borrower, principal) {
+            return None;
+        }
         let id = self.alloc_id();
         self.loans.push(Loan {
             id,
@@ -574,14 +655,24 @@ impl EconomyWorld {
             if loan.days_remaining == 0 && loan.balance > 0 {
                 loan.defaulted = true;
                 defaulted_ids.push(loan.id);
-                let _ = factions.enforce_law(&loan.lender, &loan.borrower, crate::faction::LawKind::PayRent);
+                let _ = factions.enforce_law(
+                    &loan.lender,
+                    &loan.borrower,
+                    crate::faction::LawKind::PayRent,
+                );
             }
         }
         defaulted_ids
     }
 
     /// Post a new contract (escort, sabotage, raid, delivery, campaign) on the market.
-    pub fn post_contract(&mut self, issuer: &str, target: &str, kind: ContractKind, reward_credits: u32) -> u64 {
+    pub fn post_contract(
+        &mut self,
+        issuer: &str,
+        target: &str,
+        kind: ContractKind,
+        reward_credits: u32,
+    ) -> u64 {
         let id = self.alloc_id();
         self.contracts.push(Contract {
             id,
@@ -603,8 +694,16 @@ impl EconomyWorld {
         if c.completed {
             return Err("contract already completed".to_string());
         }
-        if c.claimed_by.as_deref().is_some_and(|name| name != contractor)
-            || !transfer(&mut self.faction_credits, &c.issuer, contractor, c.reward_credits) {
+        if c.claimed_by
+            .as_deref()
+            .is_some_and(|name| name != contractor)
+            || !transfer(
+                &mut self.faction_credits,
+                &c.issuer,
+                contractor,
+                c.reward_credits,
+            )
+        {
             return Err("contract unavailable or issuer cannot pay".into());
         }
         c.claimed_by = Some(contractor.to_string());
@@ -620,9 +719,14 @@ impl EconomyWorld {
             .get(&property_id)
             .ok_or_else(|| "property not found".to_string())?
             .sale_price;
-        let p = self.properties.get_mut(&property_id).expect("checked property");
+        let p = self
+            .properties
+            .get_mut(&property_id)
+            .expect("checked property");
         if !transfer(&mut self.faction_credits, buyer, &p.owner_faction, price) {
-            return Err(format!("cannot settle property purchase for {price} credits"));
+            return Err(format!(
+                "cannot settle property purchase for {price} credits"
+            ));
         }
         p.owner_faction = buyer.to_string();
         Ok(())
@@ -641,7 +745,12 @@ impl EconomyWorld {
     }
 
     /// Evict the current tenant from a property owned by `owner` (or move someone else in).
-    pub fn evict_tenant(&mut self, owner: &str, property_id: u64, replacement: Option<String>) -> Result<Option<String>, String> {
+    pub fn evict_tenant(
+        &mut self,
+        owner: &str,
+        property_id: u64,
+        replacement: Option<String>,
+    ) -> Result<Option<String>, String> {
         let Some(p) = self.properties.get_mut(&property_id) else {
             return Err("property not found".to_string());
         };
@@ -662,7 +771,10 @@ impl EconomyWorld {
         days: u32,
     ) -> Result<u64, String> {
         let from_faction = {
-            let from = self.enterprises.get_mut(&from_id).ok_or_else(|| "origin enterprise missing".to_string())?;
+            let from = self
+                .enterprises
+                .get_mut(&from_id)
+                .ok_or_else(|| "origin enterprise missing".to_string())?;
             if from.stock_of(item) < qty {
                 return Err(format!("insufficient stock of {item}"));
             }
@@ -694,7 +806,12 @@ impl EconomyWorld {
     }
 
     /// Intercept and attempt to steal an in-transit delivery (Economy 2).
-    pub fn intercept_delivery(&mut self, delivery_id: u64, raider: &str, raider_strength: f32) -> Result<bool, String> {
+    pub fn intercept_delivery(
+        &mut self,
+        delivery_id: u64,
+        raider: &str,
+        raider_strength: f32,
+    ) -> Result<bool, String> {
         let Some(d) = self.deliveries.iter_mut().find(|d| d.id == delivery_id) else {
             return Err("delivery not found".to_string());
         };
@@ -702,7 +819,9 @@ impl EconomyWorld {
             return Err("delivery is no longer in transit".to_string());
         }
         if raider_strength > d.escort_strength {
-            d.status = DeliveryStatus::Stolen { by: raider.to_string() };
+            d.status = DeliveryStatus::Stolen {
+                by: raider.to_string(),
+            };
             *self
                 .raided_loot
                 .entry(raider.to_string())
@@ -733,21 +852,39 @@ impl EconomyWorld {
 
     /// Buy `shares` (out of 1000 total) in `enterprise_id` on the alien stock market.
     /// Exceeding 500 shares (>50%) triggers a hostile takeover transferring `owner_faction`!
-    pub fn buy_shares(&mut self, buyer: &str, enterprise_id: u64, shares: u32) -> Result<bool, String> {
+    pub fn buy_shares(
+        &mut self,
+        buyer: &str,
+        enterprise_id: u64,
+        shares: u32,
+    ) -> Result<bool, String> {
         if shares == 0 {
             return Err("must buy at least 1 share".to_string());
         }
-        let ent = self.enterprises.get_mut(&enterprise_id).ok_or_else(|| "enterprise not found".to_string())?;
-        let issued = ent.shares_held.values().try_fold(0u32, |n, &v| n.checked_add(v));
-        if issued.and_then(|n| n.checked_add(shares)).is_none_or(|total| total > 1000) {
+        let ent = self
+            .enterprises
+            .get_mut(&enterprise_id)
+            .ok_or_else(|| "enterprise not found".to_string())?;
+        let issued = ent
+            .shares_held
+            .values()
+            .try_fold(0u32, |n, &v| n.checked_add(v));
+        if issued
+            .and_then(|n| n.checked_add(shares))
+            .is_none_or(|total| total > 1000)
+        {
             return Err("not enough shares available".into());
         }
         let cost = (ent.share_price * shares as f32).ceil();
         if !cost.is_finite() || cost <= 0.0 || f64::from(cost) > f64::from(u32::MAX) {
             return Err("invalid share price".into());
         }
-        let cash = self.faction_credits.get_mut(buyer).ok_or("buyer account unavailable")?;
-        let (left, treasury) = balances(*cash, ent.treasury, cost as u32).ok_or("cannot settle share purchase")?;
+        let cash = self
+            .faction_credits
+            .get_mut(buyer)
+            .ok_or("buyer account unavailable")?;
+        let (left, treasury) =
+            balances(*cash, ent.treasury, cost as u32).ok_or("cannot settle share purchase")?;
         *cash = left;
         ent.treasury = treasury;
         let held = ent.shares_held.entry(buyer.to_owned()).or_default();
@@ -762,16 +899,31 @@ impl EconomyWorld {
     }
 
     /// Sell `shares` back to the market at current `share_price`.
-    pub fn sell_shares(&mut self, seller: &str, enterprise_id: u64, shares: u32) -> Result<u32, String> {
-        let ent = self.enterprises.get_mut(&enterprise_id).ok_or_else(|| "enterprise not found".to_string())?;
+    pub fn sell_shares(
+        &mut self,
+        seller: &str,
+        enterprise_id: u64,
+        shares: u32,
+    ) -> Result<u32, String> {
+        let ent = self
+            .enterprises
+            .get_mut(&enterprise_id)
+            .ok_or_else(|| "enterprise not found".to_string())?;
         let held = ent.shares_held.get_mut(seller).ok_or("no shares held")?;
-        if shares == 0 || *held < shares { return Err("not enough shares held".into()); }
+        if shares == 0 || *held < shares {
+            return Err("not enough shares held".into());
+        }
         let price = (ent.share_price * shares as f32).floor();
         if !price.is_finite() || price <= 0.0 || f64::from(price) > f64::from(u32::MAX) {
             return Err("invalid share price".into());
         }
         let proceeds = price as u32;
-        if !pay_from(&mut self.faction_credits, &mut ent.treasury, seller, proceeds) {
+        if !pay_from(
+            &mut self.faction_credits,
+            &mut ent.treasury,
+            seller,
+            proceeds,
+        ) {
             return Err("enterprise cannot settle buyback".into());
         }
         *held -= shares;
@@ -783,7 +935,10 @@ impl EconomyWorld {
     /// consumer demand, paid commercials, and in-transit deliveries.
     pub fn step_day(&mut self) -> EconomyReport {
         self.day += 1;
-        let mut rep = EconomyReport { day: self.day, ..Default::default() };
+        let mut rep = EconomyReport {
+            day: self.day,
+            ..Default::default()
+        };
 
         // 1. Advance in-transit deliveries into destination stockpiles.
         for d in &mut self.deliveries {
@@ -804,14 +959,19 @@ impl EconomyWorld {
         let mut demand = Vec::new();
         for (&employer, ent) in &mut self.enterprises {
             rep.units_produced += ent.run_production();
-            if ent.active && ent.ad_spend_per_day > 0
-                && let Some((left, network)) = balances(ent.treasury, self.network_ad_treasury, ent.ad_spend_per_day) {
+            if ent.active
+                && ent.ad_spend_per_day > 0
+                && let Some((left, network)) =
+                    balances(ent.treasury, self.network_ad_treasury, ent.ad_spend_per_day)
+            {
                 ent.treasury = left;
                 self.network_ad_treasury = network;
                 rep.ad_revenue_to_network += ent.ad_spend_per_day;
             }
             for (index, w) in ent.workers.iter_mut().enumerate() {
-                if ent.active && let Some((left, savings)) = balances(ent.treasury, w.savings, w.wage_per_day) {
+                if ent.active
+                    && let Some((left, savings)) = balances(ent.treasury, w.savings, w.wage_per_day)
+                {
                     ent.treasury = left;
                     w.savings = savings;
                     w.unrest = (w.unrest - 0.05).max(0.0);
@@ -828,12 +988,20 @@ impl EconomyWorld {
         for (employer, index) in demand {
             let worker = &self.enterprises[&employer].workers[index];
             let Some((seller, left, receipts)) = self.enterprises.iter().find_map(|(&id, e)| {
-                if !e.active || e.unit_price == 0 || e.stock_of(&worker.wants_good) == 0 { return None; }
+                if !e.active || e.unit_price == 0 || e.stock_of(&worker.wants_good) == 0 {
+                    return None;
+                }
                 let (left, receipts) = balances(worker.savings, e.treasury, e.unit_price)?;
                 Some((id, left, receipts))
-            }) else { continue };
+            }) else {
+                continue;
+            };
             let item = worker.wants_good.clone();
-            self.enterprises.get_mut(&employer).expect("worker employer").workers[index].savings = left;
+            self.enterprises
+                .get_mut(&employer)
+                .expect("worker employer")
+                .workers[index]
+                .savings = left;
             let shop = self.enterprises.get_mut(&seller).expect("checked seller");
             *shop.stockpile.get_mut(&item).expect("checked shelf") -= 1;
             shop.treasury = receipts;
@@ -842,12 +1010,31 @@ impl EconomyWorld {
 
         // 3.5. Collect daily rent on all occupied properties into their owners' credits.
         for prop in self.properties.values() {
-            let Some(tenant) = prop.tenant_name.as_deref() else { continue };
-            if tenant == prop.owner_faction || prop.rent_per_day == 0 { continue; }
-            if let Some(worker) = self.enterprises.values_mut().flat_map(|e| &mut e.workers).find(|w| w.name == tenant) {
-                pay_from(&mut self.faction_credits, &mut worker.savings, &prop.owner_faction, prop.rent_per_day);
+            let Some(tenant) = prop.tenant_name.as_deref() else {
+                continue;
+            };
+            if tenant == prop.owner_faction || prop.rent_per_day == 0 {
+                continue;
+            }
+            if let Some(worker) = self
+                .enterprises
+                .values_mut()
+                .flat_map(|e| &mut e.workers)
+                .find(|w| w.name == tenant)
+            {
+                pay_from(
+                    &mut self.faction_credits,
+                    &mut worker.savings,
+                    &prop.owner_faction,
+                    prop.rent_per_day,
+                );
             } else {
-                transfer(&mut self.faction_credits, tenant, &prop.owner_faction, prop.rent_per_day);
+                transfer(
+                    &mut self.faction_credits,
+                    tenant,
+                    &prop.owner_faction,
+                    prop.rent_per_day,
+                );
             }
         }
 
@@ -950,12 +1137,20 @@ mod tests {
         });
 
         let day1 = econ.step_day();
-        assert!(day1.units_produced >= 7, "both human and alien chains produced");
+        assert!(
+            day1.units_produced >= 7,
+            "both human and alien chains produced"
+        );
         assert!(day1.units_consumed >= 2, "NPC workers bought goods");
-        assert_eq!(day1.ad_revenue_to_network, 40, "alien business funded TV network");
+        assert_eq!(
+            day1.ad_revenue_to_network, 40,
+            "alien business funded TV network"
+        );
 
         // Dispatch a shipment from alien_corp to forge_id, then steal it mid-route!
-        let del_id = econ.dispatch_delivery(alien_corp, forge_id, "neural snacks", 1, 20.0, 2).unwrap();
+        let del_id = econ
+            .dispatch_delivery(alien_corp, forge_id, "neural snacks", 1, 20.0, 2)
+            .unwrap();
         assert!(econ.intercept_delivery(del_id, "player", 50.0).unwrap());
         assert_eq!(econ.raided_loot["player"]["neural snacks"], 1);
 
@@ -986,11 +1181,18 @@ mod tests {
         let before = econ.faction_credits["player"];
         econ.step_day();
         assert_eq!(econ.faction_credits["player"], before + 60);
-        let evicted = econ.evict_tenant("player", prop_id, Some("Mina (Bunker Utopia)".into())).unwrap();
+        let evicted = econ
+            .evict_tenant("player", prop_id, Some("Mina (Bunker Utopia)".into()))
+            .unwrap();
         assert_eq!(evicted.as_deref(), Some("Zor_ad"));
 
         // Shared contract market (e.g., rival alien network hiring player to sabotage)
-        let cid = econ.post_contract("FringeFeed", "Alien Sponsor Snacks", ContractKind::SabotageEnterprise, 750);
+        let cid = econ.post_contract(
+            "FringeFeed",
+            "Alien Sponsor Snacks",
+            ContractKind::SabotageEnterprise,
+            750,
+        );
         econ.faction_credits.insert("FringeFeed".into(), 750);
         let paid = econ.complete_contract(cid, "player").unwrap();
         assert_eq!(paid, 750);
@@ -1016,11 +1218,16 @@ mod tests {
             alarmed: true,
         });
         let mut fw = crate::faction::FactionWorld::default();
-        let fail = econ.attempt_robbery(1, "player", 1, false, &mut fw).unwrap();
+        let fail = econ
+            .attempt_robbery(1, "player", 1, false, &mut fw)
+            .unwrap();
         assert!(!fail.succeeded && fail.alarm_triggered);
         let ok = econ.attempt_robbery(1, "player", 2, true, &mut fw).unwrap();
         assert!(ok.succeeded && ok.stolen_credits == 400 && ok.evidence_filed);
-        assert!(!fw.governments["town"].docket.is_empty(), "witnessed robbery files trial evidence");
+        assert!(
+            !fw.governments["town"].docket.is_empty(),
+            "witnessed robbery files trial evidence"
+        );
     }
 
     #[test]
@@ -1092,7 +1299,11 @@ pub(crate) struct StreetDemand {
 
 impl StreetDemand {
     pub fn missing(&self, stock: &ConservedTownStock, item: &str) -> u32 {
-        self.inputs.get(item).copied().unwrap_or(0).saturating_sub(stock.stock_of(item))
+        self.inputs
+            .get(item)
+            .copied()
+            .unwrap_or(0)
+            .saturating_sub(stock.stock_of(item))
     }
 }
 
@@ -1112,8 +1323,12 @@ pub struct StoreShelf {
 }
 
 impl StoreShelf {
-    pub fn key(self) -> String { format!("street/{}/{}", self.product, self.lot) }
-    pub fn is_local(key: &str) -> bool { key.starts_with("street/") }
+    pub fn key(self) -> String {
+        format!("street/{}/{}", self.product, self.lot)
+    }
+    pub fn is_local(key: &str) -> bool {
+        key.starts_with("street/")
+    }
 }
 
 #[derive(Clone, Default, Debug, PartialEq, Eq)]
@@ -1135,35 +1350,69 @@ impl StoreRoutes {
     pub fn assign_product(&mut self, shelf: StoreShelf, recipe: &crate::item_gen::GeneratedRecipe) {
         let key = shelf.key();
         let item = &recipe.output_id;
-        if !self.lots.get(shelf.product).is_some_and(|sites| sites.contains(&key))
-            || item.is_empty() || item.contains('/') || recipe.ingredients.is_empty() { return; }
+        if !self
+            .lots
+            .get(shelf.product)
+            .is_some_and(|sites| sites.contains(&key))
+            || item.is_empty()
+            || item.contains('/')
+            || recipe.ingredients.is_empty()
+        {
+            return;
+        }
         let mut inputs = BTreeMap::<String, u32>::new();
         for (material, count) in &recipe.ingredients {
-            if *count == 0 || material.is_empty() || material == item { return; }
+            if *count == 0 || material.is_empty() || material == item {
+                return;
+            }
             let qty = inputs.entry(material.clone()).or_default();
-            let Some(total) = qty.checked_add(*count) else { return };
+            let Some(total) = qty.checked_add(*count) else {
+                return;
+            };
             *qty = total;
         }
-        self.products.insert(key.clone(), CounterProduct {
-            item: item.clone(), storage: format!("{key}/{item}"), inputs,
-        });
+        self.products.insert(
+            key.clone(),
+            CounterProduct {
+                item: item.clone(),
+                storage: format!("{key}/{item}"),
+                inputs,
+            },
+        );
     }
 
     fn storage<'a>(&'a self, key: &'a str) -> &'a str {
         self.products.get(key).map_or(key, |p| p.storage.as_str())
     }
 
-    fn lines<'a>(&'a self, extra: impl IntoIterator<Item = (&'static str, u32, &'static str)> + 'a)
-        -> impl Iterator<Item = (&'static str, u32, &'static str, Option<&'a [String]>)> + 'a {
-        extra.into_iter().filter_map(move |(product, limit, buyer)|
-            Some((product, limit, buyer, Some(self.lots.get(product)?.as_slice()))))
+    fn lines<'a>(
+        &'a self,
+        extra: impl IntoIterator<Item = (&'static str, u32, &'static str)> + 'a,
+    ) -> impl Iterator<Item = (&'static str, u32, &'static str, Option<&'a [String]>)> + 'a {
+        extra
+            .into_iter()
+            .filter_map(move |(product, limit, buyer)| {
+                Some((
+                    product,
+                    limit,
+                    buyer,
+                    Some(self.lots.get(product)?.as_slice()),
+                ))
+            })
             .chain(FREIGHT_SHELVES.map(|(key, limit, buyer)| (key, limit, buyer, None)))
     }
 
     pub fn new(shelves: impl IntoIterator<Item = StoreShelf>) -> Self {
         let mut routes = Self::default();
-        for shelf in shelves.into_iter().collect::<std::collections::BTreeSet<_>>() {
-            routes.lots.entry(shelf.product).or_default().push(shelf.key());
+        for shelf in shelves
+            .into_iter()
+            .collect::<std::collections::BTreeSet<_>>()
+        {
+            routes
+                .lots
+                .entry(shelf.product)
+                .or_default()
+                .push(shelf.key());
         }
         routes
     }
@@ -1171,8 +1420,10 @@ impl StoreRoutes {
 
 // Shelf limits shared by initial stocking and utility-dependent freight.
 const FREIGHT_SHELVES: [(&str, u32, &str); 5] = [
-    ("gun_locker", 6, "hardware"), ("med_cabinet", 10, "town_civic"),
-    ("lumber_rack", 18, "hardware"), ("gas_pump_liters", 160, "market"),
+    ("gun_locker", 6, "hardware"),
+    ("med_cabinet", 10, "town_civic"),
+    ("lumber_rack", 18, "hardware"),
+    ("gas_pump_liters", 160, "market"),
     ("flea_market", 12, "market"),
 ];
 
@@ -1189,12 +1440,16 @@ pub enum PlotState {
 impl Default for ConservedTownStock {
     fn default() -> Self {
         let mut shop_stock = BTreeMap::new();
-        for (k, v) in FREIGHT_SHELVES.into_iter().map(|(key, limit, _)| (key, limit)).chain([
-            ("bakery_bread", 8),
-            ("pizza_pies", 6),
-            ("butcher_cuts", 8),
-            ("foundry_ingots", 6),
-        ]) {
+        for (k, v) in FREIGHT_SHELVES
+            .into_iter()
+            .map(|(key, limit, _)| (key, limit))
+            .chain([
+                ("bakery_bread", 8),
+                ("pizza_pies", 6),
+                ("butcher_cuts", 8),
+                ("foundry_ingots", 6),
+            ])
+        {
             shop_stock.insert(k.to_string(), v);
         }
         let mut node_pools = BTreeMap::new();
@@ -1236,12 +1491,17 @@ impl Default for ConservedTownStock {
 impl ConservedTownStock {
     /// Use the same counters and limits as delivery. A litre, a pack and a
     /// loose input are not interchangeable. Each physical counter counts once.
-    pub fn shelf_fill(&self, routes: &StoreRoutes,
-        extra: impl IntoIterator<Item = (&'static str, u32, &'static str)>) -> f32 {
+    pub fn shelf_fill(
+        &self,
+        routes: &StoreRoutes,
+        extra: impl IntoIterator<Item = (&'static str, u32, &'static str)>,
+    ) -> f32 {
         let mut total = 0.0;
         let mut counters = 0usize;
         for (product, limit, _, sites) in routes.lines(extra) {
-            if limit == 0 { continue; }
+            if limit == 0 {
+                continue;
+            }
             let mut add = |key: &str| {
                 total += self.stock_of(key).min(limit) as f32 / limit as f32;
                 counters += 1;
@@ -1256,8 +1516,11 @@ impl ConservedTownStock {
 
     /// A bundle draws from physical shelves only. Combine repeated costs
     /// before checking availability so a shared unit cannot be sold twice.
-    pub fn bind_bundle(&mut self, key: &'static str,
-        inputs: impl IntoIterator<Item = (&'static str, u32)>) {
+    pub fn bind_bundle(
+        &mut self,
+        key: &'static str,
+        inputs: impl IntoIterator<Item = (&'static str, u32)>,
+    ) {
         let mut costs = BTreeMap::<&'static str, u32>::new();
         for (item, count) in inputs {
             assert!(item != key && count > 0 && !self.bundles.contains_key(item));
@@ -1269,29 +1532,54 @@ impl ConservedTownStock {
     }
 
     pub fn counter_product(&self, key: &str) -> Option<&str> {
-        self.active_stores.products.get(key).map(|p| p.item.as_str())
+        self.active_stores
+            .products
+            .get(key)
+            .map(|p| p.item.as_str())
     }
 
     /// Reuse a powered station's material bill for automated production.
     /// A multi-output batch cannot be scaled as a single finished item.
-    pub fn bind_workshop_recipe(&mut self, recipe: crate::crafting::ActivitySpec, processed: &'static str) {
-        let crate::crafting::BatchInput::Carried(material, count) = recipe.input else { return };
-        let &[(product, 1)] = recipe.goods else { return };
-        if count == 0 || product == material || recipe.shelf.is_some() || recipe.device.is_none() { return; }
+    pub fn bind_workshop_recipe(
+        &mut self,
+        recipe: crate::crafting::ActivitySpec,
+        processed: &'static str,
+    ) {
+        let crate::crafting::BatchInput::Carried(material, count) = recipe.input else {
+            return;
+        };
+        let &[(product, 1)] = recipe.goods else {
+            return;
+        };
+        if count == 0 || product == material || recipe.shelf.is_some() || recipe.device.is_none() {
+            return;
+        }
         self.processed_inputs.insert(product, processed);
-        self.workshop_inputs.insert(product, BTreeMap::from([(material.to_owned(), count)]));
+        self.workshop_inputs
+            .insert(product, BTreeMap::from([(material.to_owned(), count)]));
     }
 
     pub(crate) fn production_inputs(&self, item: &str) -> Option<&BTreeMap<String, u32>> {
-        self.workshop_inputs.get(item).or_else(|| self.active_stores.products.values()
-            .find(|p| p.item == item).map(|p| &p.inputs))
+        self.workshop_inputs.get(item).or_else(|| {
+            self.active_stores
+                .products
+                .values()
+                .find(|p| p.item == item)
+                .map(|p| &p.inputs)
+        })
     }
 
     /// Use the same reservation order to explain a shortage and fund a batch.
     /// The caller discards the local plan on any shortfall.
-    pub(crate) fn plan_recipe(&self, item: &str, qty: u32, costs: &mut BTreeMap<String, u32>)
-        -> Result<bool, (&str, u64)> {
-        let Some(recipe) = self.production_inputs(item) else { return Ok(false) };
+    pub(crate) fn plan_recipe(
+        &self,
+        item: &str,
+        qty: u32,
+        costs: &mut BTreeMap<String, u32>,
+    ) -> Result<bool, (&str, u64)> {
+        let Some(recipe) = self.production_inputs(item) else {
+            return Ok(false);
+        };
         for (material, per_unit) in recipe {
             let required = u64::from(*per_unit) * u64::from(qty);
             let count = u32::try_from(required).map_err(|_| (material.as_str(), required))?;
@@ -1302,7 +1590,9 @@ impl ConservedTownStock {
                 None => count,
             };
             let short = self.reserve_material(material, raw, costs);
-            if short > 0 { return Err((material.as_str(), u64::from(short))); }
+            if short > 0 {
+                return Err((material.as_str(), u64::from(short)));
+            }
         }
         Ok(true)
     }
@@ -1328,15 +1618,23 @@ impl ConservedTownStock {
     }
 
     pub(crate) fn commodity<'a>(&'a self, key: &'a str) -> &'a str {
-        self.commodities.get(key).copied().or_else(||
-            self.material_shelves.iter().find_map(|(&item, &shelf)| (key == shelf).then_some(item))
-        ).unwrap_or(key)
+        self.commodities
+            .get(key)
+            .copied()
+            .or_else(|| {
+                self.material_shelves
+                    .iter()
+                    .find_map(|(&item, &shelf)| (key == shelf).then_some(item))
+            })
+            .unwrap_or(key)
     }
 
     /// Only the final withdrawal counts. Packing or moving goods between
     /// depots and lots cannot create another customer.
     pub(crate) fn record_use(&self, market: &mut MarketBoard, key: &str, units: u32) {
-        if units == 0 { return; }
+        if units == 0 {
+            return;
+        }
         if let Some(recipe) = self.bundles.get(key) {
             for (&component, &count) in recipe {
                 self.record_use(market, component, count.saturating_mul(units));
@@ -1344,17 +1642,26 @@ impl ConservedTownStock {
         } else if let Some(item) = self.counter_product(key) {
             market.record_demand(self.commodity(item), units);
         } else {
-            let product = key.strip_prefix("street/").and_then(|s| s.rsplit_once('/'))
+            let product = key
+                .strip_prefix("street/")
+                .and_then(|s| s.rsplit_once('/'))
                 .map_or(key, |(name, _)| name);
             // A sealed unit replaces one recipe. Bulk tanks are measured
             // in litres, so do not treat each litre as a full container.
             if let Some(recipe) = self.freight_inputs.get(&format!("freight/{product}"))
-                && recipe.yield_units == 1 {
-                market.record_demand(self.commodity(recipe.item), recipe.count.saturating_mul(units));
+                && recipe.yield_units == 1
+            {
+                market.record_demand(
+                    self.commodity(recipe.item),
+                    recipe.count.saturating_mul(units),
+                );
                 return;
             }
             let item = self.commodity(key);
-            if item != key || market.prices.contains_key(item) || self.production_inputs(item).is_some() {
+            if item != key
+                || market.prices.contains_key(item)
+                || self.production_inputs(item).is_some()
+            {
                 market.record_demand(item, units);
             }
         }
@@ -1362,13 +1669,24 @@ impl ConservedTownStock {
 
     /// Plan against real balances, using loose stock before retail stock.
     /// Multiple inputs sharing a source cannot reserve its last unit twice.
-    pub(crate) fn reserve_material(&self, item: &str, mut qty: u32,
-        costs: &mut BTreeMap<String, u32>) -> u32 {
+    pub(crate) fn reserve_material(
+        &self,
+        item: &str,
+        mut qty: u32,
+        costs: &mut BTreeMap<String, u32>,
+    ) -> u32 {
         for key in std::iter::once(item).chain(self.material_shelves.get(item).copied()) {
-            if qty == 0 { break; }
+            if qty == 0 {
+                break;
+            }
             let key = self.active_stores.storage(key);
             let reserved = costs.get(key).copied().unwrap_or(0);
-            let available = self.shop_stock.get(key).copied().unwrap_or(0).saturating_sub(reserved);
+            let available = self
+                .shop_stock
+                .get(key)
+                .copied()
+                .unwrap_or(0)
+                .saturating_sub(reserved);
             let take = available.min(qty);
             if take > 0 {
                 costs.insert(key.to_owned(), reserved + take);
@@ -1379,7 +1697,10 @@ impl ConservedTownStock {
     }
 
     fn loose(&self, key: &str) -> u32 {
-        self.shop_stock.get(self.active_stores.storage(key)).copied().unwrap_or(0)
+        self.shop_stock
+            .get(self.active_stores.storage(key))
+            .copied()
+            .unwrap_or(0)
     }
 
     pub fn missing_component(&self, key: &str) -> Option<(&'static str, u32)> {
@@ -1391,16 +1712,25 @@ impl ConservedTownStock {
 
     pub fn stock_of(&self, shop: &str) -> u32 {
         if let Some(costs) = self.bundles.get(shop) {
-            return costs.iter().map(|(&item, &count)| self.loose(item) / count).min().unwrap_or(0);
+            return costs
+                .iter()
+                .map(|(&item, &count)| self.loose(item) / count)
+                .min()
+                .unwrap_or(0);
         }
         self.loose(shop)
     }
 
     pub fn take_stock(&mut self, shop: &str, qty: u32) -> bool {
         if let Some(costs) = self.bundles.get(shop) {
-            if qty == 0 || self.stock_of(shop) < qty { return false; }
+            if qty == 0 || self.stock_of(shop) < qty {
+                return false;
+            }
             for (&item, &count) in costs {
-                *self.shop_stock.get_mut(item).expect("validated bundle input") -= count * qty;
+                *self
+                    .shop_stock
+                    .get_mut(item)
+                    .expect("validated bundle input") -= count * qty;
             }
             return true;
         }
@@ -1416,25 +1746,46 @@ impl ConservedTownStock {
 
     /// Provision each local depot once, including on migration from a slot
     /// that predates freight. An exhausted depot stays empty across reloads.
-    pub fn register_freight(&mut self, extra: impl IntoIterator<Item = (&'static str, u32, &'static str)>,
-        inputs: impl IntoIterator<Item = (&'static str, &'static str, u32, u32)>) {
+    pub fn register_freight(
+        &mut self,
+        extra: impl IntoIterator<Item = (&'static str, u32, &'static str)>,
+        inputs: impl IntoIterator<Item = (&'static str, &'static str, u32, u32)>,
+    ) {
         let inputs: Vec<_> = inputs.into_iter().collect();
-        self.freight_inputs = inputs.iter().map(|&(key, item, count, _)|
-            (format!("freight/{key}"), FreightInput { item, count, reorder_below: 1, yield_units: 1 })).collect();
+        self.freight_inputs = inputs
+            .iter()
+            .map(|&(key, item, count, _)| {
+                (
+                    format!("freight/{key}"),
+                    FreightInput {
+                        item,
+                        count,
+                        reorder_below: 1,
+                        yield_units: 1,
+                    },
+                )
+            })
+            .collect();
         for (key, limit, _) in extra.into_iter().chain(FREIGHT_SHELVES) {
             let reserve = limit.saturating_mul(4);
             let depot = format!("freight/{key}");
-            let initial = inputs.iter().find(|line| line.0 == key).map_or(reserve, |line| line.3.min(reserve));
+            let initial = inputs
+                .iter()
+                .find(|line| line.0 == key)
+                .map_or(reserve, |line| line.3.min(reserve));
             self.node_pools.entry(depot).or_insert((initial, reserve));
         }
     }
 
     pub fn freight_input(&self, product: &str) -> Option<(&str, u32)> {
-        self.freight_inputs.get(&format!("freight/{product}")).map(|r| (r.item, r.count))
+        self.freight_inputs
+            .get(&format!("freight/{product}"))
+            .map(|r| (r.item, r.count))
     }
 
     pub fn bind_freight_input(&mut self, product: &str, recipe: FreightInput) {
-        self.freight_inputs.insert(format!("freight/{product}"), recipe);
+        self.freight_inputs
+            .insert(format!("freight/{product}"), recipe);
     }
 
     /// Total inputs to restore one service at every short physical counter.
@@ -1443,10 +1794,17 @@ impl ConservedTownStock {
     pub(crate) fn street_demand(&self) -> StreetDemand {
         let mut demand = StreetDemand::default();
         for (&product, sites) in &self.active_stores.lots {
-            if sites.iter().any(|key| self.active_stores.products.contains_key(key)) {
+            if sites
+                .iter()
+                .any(|key| self.active_stores.products.contains_key(key))
+            {
                 for key in sites {
-                    let Some(line) = self.active_stores.products.get(key) else { continue };
-                    if self.stock_of(key) > 0 { continue; }
+                    let Some(line) = self.active_stores.products.get(key) else {
+                        continue;
+                    };
+                    if self.stock_of(key) > 0 {
+                        continue;
+                    }
                     demand.deliveries = demand.deliveries.saturating_add(1);
                     let needed = demand.inputs.entry(line.item.clone()).or_default();
                     *needed = needed.saturating_add(1);
@@ -1454,14 +1812,26 @@ impl ConservedTownStock {
                 continue;
             }
             let depot = format!("freight/{product}");
-            let Some(&(held, cap)) = self.node_pools.get(&depot) else { continue };
-            let Some(recipe) = self.freight_inputs.get(&depot) else { continue };
-            if recipe.count == 0 || recipe.yield_units == 0 || recipe.yield_units > cap { continue; }
-            let units = sites.iter().filter_map(|key| self.shop_stock.get(key))
-                .fold(0u32, |n, &qty| n.saturating_add(recipe.reorder_below.saturating_sub(qty)));
+            let Some(&(held, cap)) = self.node_pools.get(&depot) else {
+                continue;
+            };
+            let Some(recipe) = self.freight_inputs.get(&depot) else {
+                continue;
+            };
+            if recipe.count == 0 || recipe.yield_units == 0 || recipe.yield_units > cap {
+                continue;
+            }
+            let units = sites
+                .iter()
+                .filter_map(|key| self.shop_stock.get(key))
+                .fold(0u32, |n, &qty| {
+                    n.saturating_add(recipe.reorder_below.saturating_sub(qty))
+                });
             demand.deliveries = demand.deliveries.saturating_add(units);
             let batches = units.saturating_sub(held).div_ceil(recipe.yield_units);
-            if batches == 0 { continue; }
+            if batches == 0 {
+                continue;
+            }
             let needed = demand.inputs.entry(recipe.item.to_owned()).or_default();
             *needed = needed.saturating_add(batches.saturating_mul(recipe.count));
         }
@@ -1470,7 +1840,9 @@ impl ConservedTownStock {
         if !self.active_stores.lots.is_empty() {
             for recipe in self.bundles.values() {
                 for (&item, &count) in recipe {
-                    if FREIGHT_SHELVES.iter().any(|line| line.0 == item) { continue; }
+                    if FREIGHT_SHELVES.iter().any(|line| line.0 == item) {
+                        continue;
+                    }
                     let needed = demand.inputs.entry(item.to_owned()).or_default();
                     *needed = needed.saturating_add(count);
                 }
@@ -1482,11 +1854,17 @@ impl ConservedTownStock {
     /// A saved per-lot balance, including zero, supersedes an older unsplit
     /// total. Keep a missing aggregate at zero instead of seeding it again.
     pub fn seed_counter(&mut self, product: &str, opening: u32) {
-        if self.shop_stock.contains_key(product) { return; }
+        if self.shop_stock.contains_key(product) {
+            return;
+        }
         let prefix = format!("street/{product}/");
-        let split = self.shop_stock.range(prefix.clone()..).next()
+        let split = self
+            .shop_stock
+            .range(prefix.clone()..)
+            .next()
             .is_some_and(|(key, _)| key.starts_with(&prefix));
-        self.shop_stock.insert(product.to_owned(), if split { 0 } else { opening });
+        self.shop_stock
+            .insert(product.to_owned(), if split { 0 } else { opening });
     }
 
     /// Split the original product balance once, including an explicit zero.
@@ -1499,26 +1877,38 @@ impl ConservedTownStock {
         let mut stock = self.shop_stock.clone();
         // Inspect the saved keys first. Even if the last shop of a kind
         // disappears, return its finished goods under their original IDs.
-        let displaced: Vec<_> = stock.keys().filter_map(|key| {
-            let (_, lot_item) = key.strip_prefix("street/")?.split_once('/')?;
-            let (lot, item) = lot_item.split_once('/')?;
-            if lot.parse::<usize>().is_err() || item.is_empty() || item.contains('/') { return None; }
-            let (site, _) = key.rsplit_once('/')?;
-            (routes.storage(site) != key.as_str()).then(|| (key.clone(), item.to_owned()))
-        }).collect();
+        let displaced: Vec<_> = stock
+            .keys()
+            .filter_map(|key| {
+                let (_, lot_item) = key.strip_prefix("street/")?.split_once('/')?;
+                let (lot, item) = lot_item.split_once('/')?;
+                if lot.parse::<usize>().is_err() || item.is_empty() || item.contains('/') {
+                    return None;
+                }
+                let (site, _) = key.rsplit_once('/')?;
+                (routes.storage(site) != key.as_str()).then(|| (key.clone(), item.to_owned()))
+            })
+            .collect();
         for (key, item) in displaced {
             let qty = stock.remove(&key).unwrap_or(0);
             let balance = stock.entry(item).or_default();
-            let Some(next) = balance.checked_add(qty) else { return };
+            let Some(next) = balance.checked_add(qty) else {
+                return;
+            };
             *balance = next;
         }
         let mut opened = Vec::new();
         for (&product, sites) in &routes.lots {
-            if sites.is_empty() { continue; }
+            if sites.is_empty() {
+                continue;
+            }
             let prefix = format!("street/{product}/");
             let mut loose = u64::from(stock.remove(product).unwrap_or(0));
-            let old: Vec<_> = stock.range(prefix.clone()..)
-                .take_while(|(key, _)| key.starts_with(&prefix)).map(|(k, _)| k.clone()).collect();
+            let old: Vec<_> = stock
+                .range(prefix.clone()..)
+                .take_while(|(key, _)| key.starts_with(&prefix))
+                .map(|(k, _)| k.clone())
+                .collect();
             for key in old {
                 if !key[prefix.len()..].contains('/') && !sites.contains(&key) {
                     loose += u64::from(stock.remove(&key).unwrap_or(0));
@@ -1532,61 +1922,97 @@ impl ConservedTownStock {
                 let share = |n: u64| n / count + u64::from((i as u64) < n % count);
                 let existing = stock.remove(key).unwrap_or(0);
                 let balance = stock.entry(routes.storage(key).to_owned()).or_default();
-                let Ok(next) = u32::try_from(u64::from(*balance) + u64::from(existing) + share(loose))
-                    else { return };
+                let Ok(next) =
+                    u32::try_from(u64::from(*balance) + u64::from(existing) + share(loose))
+                else {
+                    return;
+                };
                 *balance = next;
                 if specific && reserve > 0 {
                     // Unpack the finite opening depot once. Later deliveries
                     // and resales must source this exact item, not a substitute.
                     let goods = stock.entry(routes.products[key].item.clone()).or_default();
-                    let Some(next) = goods.checked_add(share(reserve) as u32) else { return };
+                    let Some(next) = goods.checked_add(share(reserve) as u32) else {
+                        return;
+                    };
                     *goods = next;
                 }
             }
-            if specific && reserve > 0 { opened.push(depot); }
+            if specific && reserve > 0 {
+                opened.push(depot);
+            }
             stock.insert(product.to_owned(), 0);
         }
         for depot in opened {
-            if let Some(pool) = self.node_pools.get_mut(&depot) { pool.0 = 0; }
+            if let Some(pool) = self.node_pools.get_mut(&depot) {
+                pool.0 = 0;
+            }
         }
         self.shop_stock = stock;
         self.active_stores.clone_from(routes);
     }
 
     pub fn depot_payments(&self, key: &str) -> i64 {
-        self.shop_treasury.get(&format!("freight/{key}")).copied().unwrap_or(0)
+        self.shop_treasury
+            .get(&format!("freight/{key}"))
+            .copied()
+            .unwrap_or(0)
     }
 
     pub fn total_freight_paid(&self) -> i64 {
-        self.shop_treasury.iter().filter(|(key, _)| key.starts_with("freight/"))
+        self.shop_treasury
+            .iter()
+            .filter(|(key, _)| key.starts_with("freight/"))
             .fold(0i64, |total, (_, paid)| total.saturating_add(*paid))
     }
 
     /// Delivery is limited by the order, shelf space, depot and the buyer's
     /// cash. The supplier receives exactly what each destination spends.
-    pub(crate) fn receive_freight(&mut self, history: &mut crate::universe::trade::SupplyHistory,
+    pub(crate) fn receive_freight(
+        &mut self,
+        history: &mut crate::universe::trade::SupplyHistory,
         pending: &crate::universe::work::PendingInputs,
-        units: u32, unit_cost: u32,
-        extra: impl IntoIterator<Item = (&'static str, u32, &'static str)>, routes: &StoreRoutes,
-        suppliers: &mut [Supplier<'_>]) {
-        if unit_cost == 0 || units == 0 { return; }
+        units: u32,
+        unit_cost: u32,
+        extra: impl IntoIterator<Item = (&'static str, u32, &'static str)>,
+        routes: &StoreRoutes,
+        suppliers: &mut [Supplier<'_>],
+    ) {
+        if unit_cost == 0 || units == 0 {
+            return;
+        }
         if &self.active_stores != routes {
             self.bind_stores(routes);
-            if &self.active_stores != routes { return; }
+            if &self.active_stores != routes {
+                return;
+            }
         }
-        let mut lines: Vec<_> = routes.lines(extra).map(|(product, limit, buyer, sites)| {
-            let minimum = self.freight_inputs.get(&format!("freight/{product}"))
-                .map_or(1, |recipe| recipe.reorder_below);
-            (product, limit, buyer, sites, minimum, units)
-        }).collect();
-        fn destination<'a>(stock: &ConservedTownStock, history: &crate::universe::trade::SupplyHistory,
+        let mut lines: Vec<_> = routes
+            .lines(extra)
+            .map(|(product, limit, buyer, sites)| {
+                let minimum = self
+                    .freight_inputs
+                    .get(&format!("freight/{product}"))
+                    .map_or(1, |recipe| recipe.reorder_below);
+                (product, limit, buyer, sites, minimum, units)
+            })
+            .collect();
+        fn destination<'a>(
+            stock: &ConservedTownStock,
+            history: &crate::universe::trade::SupplyHistory,
             pending: &crate::universe::work::PendingInputs,
-            product: &'static str, sites: Option<&'a [String]>) -> &'a str {
-            sites.and_then(|lots| lots.iter().min_by_key(|key| {
-                let blocked = stock.counter_product(key).is_some_and(|item|
-                    stock.stock_of(key) > 0 || pending.stock(stock, item) == 0);
-                (blocked, stock.stock_of(key), history.deliveries(key))
-            }))
+            product: &'static str,
+            sites: Option<&'a [String]>,
+        ) -> &'a str {
+            sites
+                .and_then(|lots| {
+                    lots.iter().min_by_key(|key| {
+                        let blocked = stock.counter_product(key).is_some_and(|item| {
+                            stock.stock_of(key) > 0 || pending.stock(stock, item) == 0
+                        });
+                        (blocked, stock.stock_of(key), history.deliveries(key))
+                    })
+                })
                 .map_or(product, String::as_str)
         }
         // Give every short counter a chance before topping up. Preserve
@@ -1596,54 +2022,107 @@ impl ConservedTownStock {
             for _ in 0..units {
                 lines.sort_by_key(|&(product, _, _, sites, _, _)| {
                     let key = destination(self, history, pending, product, sites);
-                    (self.stock_of(key), self.depot_payments(product), history.deliveries(key))
+                    (
+                        self.stock_of(key),
+                        self.depot_payments(product),
+                        history.deliveries(key),
+                    )
                 });
                 let mut moved = false;
                 for (product, limit, buyer, sites, minimum, remaining) in &mut lines {
-                    if *remaining == 0 { continue; }
+                    if *remaining == 0 {
+                        continue;
+                    }
                     let key = destination(self, history, pending, *product, *sites);
-                    if urgent != (self.stock_of(key) < *minimum) { continue; }
+                    if urgent != (self.stock_of(key) < *minimum) {
+                        continue;
+                    }
                     if self.ship(product, key, *limit, buyer, unit_cost, suppliers, pending) {
-                        if sites.is_some() { history.delivered(key); }
+                        if sites.is_some() {
+                            history.delivered(key);
+                        }
                         *remaining -= 1;
                         moved = true;
                     }
                 }
-                if !moved { break; }
+                if !moved {
+                    break;
+                }
             }
         }
     }
 
-    fn ship(&mut self, depot: &str, key: &str, limit: u32, buyer: &str, unit_cost: u32,
-        suppliers: &mut [Supplier<'_>], pending: &crate::universe::work::PendingInputs) -> bool {
+    fn ship(
+        &mut self,
+        depot: &str,
+        key: &str,
+        limit: u32,
+        buyer: &str,
+        unit_cost: u32,
+        suppliers: &mut [Supplier<'_>],
+        pending: &crate::universe::work::PendingInputs,
+    ) -> bool {
         let price = i64::from(unit_cost);
-        if self.stock_of(key) >= limit { return false; }
+        if self.stock_of(key) >= limit {
+            return false;
+        }
         let source = format!("freight/{depot}");
-        if buyer == source || self.shop_treasury.get(buyer).copied().unwrap_or(0) < price
-            || self.depot_payments(depot).checked_add(price).is_none() { return false; }
+        if buyer == source
+            || self.shop_treasury.get(buyer).copied().unwrap_or(0) < price
+            || self.depot_payments(depot).checked_add(price).is_none()
+        {
+            return false;
+        }
         // Spend a sealed reserve first. Only pack loose inputs for an actual,
         // funded shortage. Never move them to a depot on spec.
-        let Some(&(held, capacity)) = self.node_pools.get(&source) else { return false };
+        let Some(&(held, capacity)) = self.node_pools.get(&source) else {
+            return false;
+        };
         if let Some(line) = self.active_stores.products.get(key) {
-            if self.stock_of(key) > 0 { return false; }
+            if self.stock_of(key) > 0 {
+                return false;
+            }
             let item = line.item.clone();
-            if pending.stock(self, &item) == 0 || !self.take_stock(&item, 1) { return false; }
+            if pending.stock(self, &item) == 0 || !self.take_stock(&item, 1) {
+                return false;
+            }
         } else if held > 0 {
             self.harvest_pool(&source, 1);
         } else {
-            let Some(&FreightInput { item, count, reorder_below, yield_units }) = self.freight_inputs.get(&source)
-                else { return false };
-            if self.stock_of(key) >= reorder_below || yield_units == 0 || yield_units > capacity
-                || count == 0 || item == key { return false; }
+            let Some(&FreightInput {
+                item,
+                count,
+                reorder_below,
+                yield_units,
+            }) = self.freight_inputs.get(&source)
+            else {
+                return false;
+            };
+            if self.stock_of(key) >= reorder_below
+                || yield_units == 0
+                || yield_units > capacity
+                || count == 0
+                || item == key
+            {
+                return false;
+            }
             let loose = pending.stock(self, item).min(count);
             if loose < count {
-                let stores = suppliers.iter_mut().filter(|s| s.item == item).map(|s| &mut *s.inventory);
-                if !crate::universe::trade::withdraw_units(stores, item, count - loose) { return false; }
+                let stores = suppliers
+                    .iter_mut()
+                    .filter(|s| s.item == item)
+                    .map(|s| &mut *s.inventory);
+                if !crate::universe::trade::withdraw_units(stores, item, count - loose) {
+                    return false;
+                }
             }
-            if loose > 0 { self.take_stock(item, loose); }
+            if loose > 0 {
+                self.take_stock(item, loose);
+            }
             // Ship one unit now. Store the rest of this opened batch in
             // the saved depot, never in a second copy of the source bag.
-            self.node_pools.insert(source.clone(), (yield_units - 1, capacity));
+            self.node_pools
+                .insert(source.clone(), (yield_units - 1, capacity));
         }
         self.transfer_from_treasury(buyer, price);
         self.deposit_treasury(&source, price);
@@ -1652,7 +2131,10 @@ impl ConservedTownStock {
     }
 
     pub fn add_stock(&mut self, shop: &str, qty: u32) {
-        *self.shop_stock.entry(self.active_stores.storage(shop).to_owned()).or_default() += qty;
+        *self
+            .shop_stock
+            .entry(self.active_stores.storage(shop).to_owned())
+            .or_default() += qty;
     }
 
     pub fn pool_of(&self, pool: &str) -> u32 {
@@ -1670,12 +2152,20 @@ impl ConservedTownStock {
 
     /// Convert one finite input into produce without losing a partial batch.
     pub fn can_grow(&self, source: &str, cost: u32, crop: &str, yield_qty: u32) -> bool {
-        source != crop && cost > 0 && yield_qty > 0 && self.pool_of(source) >= cost
-            && self.node_pools.get(crop).is_some_and(|(ready, cap)| cap.saturating_sub(*ready) >= yield_qty)
+        source != crop
+            && cost > 0
+            && yield_qty > 0
+            && self.pool_of(source) >= cost
+            && self
+                .node_pools
+                .get(crop)
+                .is_some_and(|(ready, cap)| cap.saturating_sub(*ready) >= yield_qty)
     }
 
     pub fn grow(&mut self, source: &str, cost: u32, crop: &str, yield_qty: u32) -> bool {
-        if !self.can_grow(source, cost, crop, yield_qty) { return false; }
+        if !self.can_grow(source, cost, crop, yield_qty) {
+            return false;
+        }
         self.harvest_pool(source, cost);
         self.node_pools.get_mut(crop).expect("checked crop pool").0 += yield_qty;
         true
@@ -1692,8 +2182,12 @@ impl ConservedTownStock {
     pub fn damage_plots(&mut self, mut exposed: impl FnMut([i32; 3]) -> bool) -> u32 {
         let mut lost = 0;
         for (key, (growth, capacity)) in &mut self.node_pools {
-            if *growth == 0 { continue; }
-            let Some(site) = key.strip_prefix("plot/") else { continue };
+            if *growth == 0 {
+                continue;
+            }
+            let Some(site) = key.strip_prefix("plot/") else {
+                continue;
+            };
             let mut parts = site.split('/').map(str::parse::<i32>);
             if let (Some(Ok(x)), Some(Ok(y)), Some(Ok(z)), None) =
                 (parts.next(), parts.next(), parts.next(), parts.next())
@@ -1708,8 +2202,13 @@ impl ConservedTownStock {
     }
 
     pub fn irrigate(&mut self, source: &str, litres: u32, plot: &str, stages: u32) -> bool {
-        if !plot.starts_with("plot/") || stages == 0 || self.pool_of(plot) != 0
-            || litres == 0 || self.pool_of(source) < litres || source == plot {
+        if !plot.starts_with("plot/")
+            || stages == 0
+            || self.pool_of(plot) != 0
+            || litres == 0
+            || self.pool_of(source) < litres
+            || source == plot
+        {
             return false;
         }
         self.node_pools.insert(plot.to_owned(), (0, stages));
@@ -1728,34 +2227,57 @@ impl ConservedTownStock {
     pub fn ripe_plot(&self, site: Option<[i32; 3]>) -> bool {
         match site {
             Some(at) => self.plot_state(at) == PlotState::Ripe,
-            None => self.node_pools.iter().any(|(key, (stage, max))| key.starts_with("plot/") && *max > 0 && stage == max),
+            None => self
+                .node_pools
+                .iter()
+                .any(|(key, (stage, max))| key.starts_with("plot/") && *max > 0 && stage == max),
         }
     }
 
     /// Zero means dry. Water starts growth, full maturity allows one harvest.
     pub fn advance_plots(&mut self) {
         for (key, (growth, max)) in &mut self.node_pools {
-            if !key.starts_with("plot/") { continue; }
-            if *growth > 0 && *growth < *max { *growth += 1; }
+            if !key.starts_with("plot/") {
+                continue;
+            }
+            if *growth > 0 && *growth < *max {
+                *growth += 1;
+            }
         }
     }
 
     pub fn refill_available(&self, source: &str, tank: &str) -> u32 {
-        if source == tank { return 0; }
-        let room = self.node_pools.get(tank).map_or(0, |(level, cap)| cap.saturating_sub(*level));
+        if source == tank {
+            return 0;
+        }
+        let room = self
+            .node_pools
+            .get(tank)
+            .map_or(0, |(level, cap)| cap.saturating_sub(*level));
         room.min(self.pool_of(source))
     }
 
     pub fn refill(&mut self, source: &str, tank: &str, limit: u32) -> u32 {
         let amount = limit.min(self.refill_available(source, tank));
-        if self.grow(source, amount, tank, amount) { amount } else { 0 }
+        if self.grow(source, amount, tank, amount) {
+            amount
+        } else {
+            0
+        }
     }
 
     pub fn regen_pools_day(&mut self) {
         for (key, (cur, max)) in &mut self.node_pools {
-            if key.starts_with("freight/") { continue; }
+            if key.starts_with("freight/") {
+                continue;
+            }
             // Managed beds grow only when someone irrigates them.
-            if key == "garden_beds" || key.starts_with("plot/") || key == crate::universe::service::ENGINE { continue; }
+            if key == "garden_beds"
+                || key.starts_with("plot/")
+                || key == crate::universe::service::ENGINE
+            {
+                continue;
+            }
             let step = (*max / 4).max(1);
             *cur = cur.saturating_add(step).min(*max);
         }

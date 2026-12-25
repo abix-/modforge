@@ -146,16 +146,76 @@ impl SurvivorPerks {
             return "Town Resident";
         }
         match disc {
-            Discipline::Combat => if lvl >= 6 { "Warlord" } else { "Enforcer" },
-            Discipline::Foraging => if lvl >= 6 { "Master Harvester" } else { "Prospector" },
-            Discipline::Crafting => if lvl >= 6 { "Master Artisan" } else { "Fabricator" },
-            Discipline::Stealth => if lvl >= 6 { "Shadow Ghost" } else { "Infiltrator" },
-            Discipline::Engineering => if lvl >= 6 { "Chief Architect" } else { "Systems Engineer" },
-            Discipline::Slicing => if lvl >= 6 { "Cyber Phantom" } else { "Net Slicer" },
-            Discipline::Diplomacy => if lvl >= 6 { "Grand Statesman" } else { "Envoy" },
-            Discipline::Smuggling => if lvl >= 6 { "Void Runner" } else { "Smuggler" },
-            Discipline::Medicine => if lvl >= 6 { "Bio-Alchemist" } else { "Field Medic" },
-            Discipline::Leadership => if lvl >= 6 { "Industrial Tycoon" } else { "Org Director" },
+            Discipline::Combat => {
+                if lvl >= 6 {
+                    "Warlord"
+                } else {
+                    "Enforcer"
+                }
+            }
+            Discipline::Foraging => {
+                if lvl >= 6 {
+                    "Master Harvester"
+                } else {
+                    "Prospector"
+                }
+            }
+            Discipline::Crafting => {
+                if lvl >= 6 {
+                    "Master Artisan"
+                } else {
+                    "Fabricator"
+                }
+            }
+            Discipline::Stealth => {
+                if lvl >= 6 {
+                    "Shadow Ghost"
+                } else {
+                    "Infiltrator"
+                }
+            }
+            Discipline::Engineering => {
+                if lvl >= 6 {
+                    "Chief Architect"
+                } else {
+                    "Systems Engineer"
+                }
+            }
+            Discipline::Slicing => {
+                if lvl >= 6 {
+                    "Cyber Phantom"
+                } else {
+                    "Net Slicer"
+                }
+            }
+            Discipline::Diplomacy => {
+                if lvl >= 6 {
+                    "Grand Statesman"
+                } else {
+                    "Envoy"
+                }
+            }
+            Discipline::Smuggling => {
+                if lvl >= 6 {
+                    "Void Runner"
+                } else {
+                    "Smuggler"
+                }
+            }
+            Discipline::Medicine => {
+                if lvl >= 6 {
+                    "Bio-Alchemist"
+                } else {
+                    "Field Medic"
+                }
+            }
+            Discipline::Leadership => {
+                if lvl >= 6 {
+                    "Industrial Tycoon"
+                } else {
+                    "Org Director"
+                }
+            }
         }
     }
 }

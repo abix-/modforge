@@ -61,7 +61,12 @@ impl AlloyFoundry {
 
     /// Smelt `a` + `b` together into a procedural alloy scaling endlessly with `foundry_tier`,
     /// delegated through `craft_engine::run_process` (`Craft-N 1b`).
-    pub fn smelt_alloy(&mut self, a: MetalStock, b: MetalStock, batch_size: u32) -> Option<ForgedAlloy> {
+    pub fn smelt_alloy(
+        &mut self,
+        a: MetalStock,
+        b: MetalStock,
+        batch_size: u32,
+    ) -> Option<ForgedAlloy> {
         if batch_size == 0 {
             return None;
         }
@@ -72,12 +77,22 @@ impl AlloyFoundry {
         self.heats_completed = self.heats_completed.saturating_add(1);
 
         let sample_for = |m: MetalStock, idx: u64| match m {
-            MetalStock::Copper => crate::craft_engine::MaterialSample::copper_ore("Foundry Stock", 0.85, idx),
+            MetalStock::Copper => {
+                crate::craft_engine::MaterialSample::copper_ore("Foundry Stock", 0.85, idx)
+            }
             MetalStock::HighQualityMetal | MetalStock::XenoAlloy => {
                 crate::craft_engine::MaterialSample::titanium_ingot("Foundry Stock", 1.5, idx)
             }
-            MetalStock::StormCrystal => crate::craft_engine::MaterialSample::fulgurite_crystal("Foundry Stock", 0.8, idx),
-            MetalStock::Iron => crate::craft_engine::MaterialSample::sample_from_origin(idx, "Iron Ore", "Foundry Stock", self.foundry_tier.max(1), 0),
+            MetalStock::StormCrystal => {
+                crate::craft_engine::MaterialSample::fulgurite_crystal("Foundry Stock", 0.8, idx)
+            }
+            MetalStock::Iron => crate::craft_engine::MaterialSample::sample_from_origin(
+                idx,
+                "Iron Ore",
+                "Foundry Stock",
+                self.foundry_tier.max(1),
+                0,
+            ),
         };
         let inputs = [
             sample_for(lo, self.heats_completed * 17 + 1),
@@ -94,13 +109,16 @@ impl AlloyFoundry {
             },
             ventilated: true,
         };
-        let (h_scale, c_scale) = crate::craft_engine::run_process(&inputs, params, 0, self.foundry_tier.max(1))
-            .map_or((1.0, 1.0), |out| {
-                (
-                    (0.95 + out.sample.structural.hardness * 0.1).clamp(0.92, 1.1),
-                    (0.95 + out.sample.matter.conductivity * 0.1).clamp(0.92, 1.1),
-                )
-            });
+        let (h_scale, c_scale) =
+            crate::craft_engine::run_process(&inputs, params, 0, self.foundry_tier.max(1)).map_or(
+                (1.0, 1.0),
+                |out| {
+                    (
+                        (0.95 + out.sample.structural.hardness * 0.1).clamp(0.92, 1.1),
+                        (0.95 + out.sample.matter.conductivity * 0.1).clamp(0.92, 1.1),
+                    )
+                },
+            );
 
         let name = if lo == hi {
             format!("Refined {na} T{}", self.foundry_tier)
@@ -125,13 +143,19 @@ mod tests {
     #[test]
     fn alloy_foundry_combines_metals_symmetrically_and_scales_endlessly() {
         let mut f = AlloyFoundry::default();
-        let a1 = f.smelt_alloy(MetalStock::Iron, MetalStock::StormCrystal, 2).unwrap();
-        let a2 = f.smelt_alloy(MetalStock::StormCrystal, MetalStock::Iron, 2).unwrap();
+        let a1 = f
+            .smelt_alloy(MetalStock::Iron, MetalStock::StormCrystal, 2)
+            .unwrap();
+        let a2 = f
+            .smelt_alloy(MetalStock::StormCrystal, MetalStock::Iron, 2)
+            .unwrap();
         assert_eq!(a1.name, a2.name);
         assert_eq!(a1.ingots, 4);
 
         f.upgrade_incremental(10);
-        let a3 = f.smelt_alloy(MetalStock::HighQualityMetal, MetalStock::XenoAlloy, 2).unwrap();
+        let a3 = f
+            .smelt_alloy(MetalStock::HighQualityMetal, MetalStock::XenoAlloy, 2)
+            .unwrap();
         assert!(a3.hardness > a1.hardness * 2.5);
         assert!(a3.name.contains("T11"));
     }

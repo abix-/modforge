@@ -51,7 +51,11 @@ extern "C" fn on_make_drop(instance: *const c_void, args: *const c_char) -> i32 
             .to_str()
             .ok()
             .and_then(|s| serde_json::from_str::<Json>(s).ok())
-            .and_then(|j| j.get(0).and_then(|a| a.get("handle")).and_then(Json::as_i64))
+            .and_then(|j| {
+                j.get(0)
+                    .and_then(|a| a.get("handle"))
+                    .and_then(Json::as_i64)
+            })
             .map(|h| h as i32)
     };
     let (Some(item), true) = (item, bed != 0) else {
@@ -102,10 +106,17 @@ pub fn on_tick() {
 /// tick, when the player exists): every station with a craft
 /// (CraftSystemData.activeCrafts) goes through resume.
 pub(crate) fn resume_all() -> Result<(), String> {
-    let data = obj(invoke_static("CraftSystem", "get_CraftSystemData", &json!([]))?)
-        .ok_or("no CraftSystemData")?;
+    let data = obj(invoke_static(
+        "CraftSystem",
+        "get_CraftSystemData",
+        &json!([]),
+    )?)
+    .ok_or("no CraftSystemData")?;
     let crafts = read_handle(&data, "activeCrafts")?;
-    let n = crafts.invoke("get_Count", &json!([]))?.as_i64().unwrap_or(0);
+    let n = crafts
+        .invoke("get_Count", &json!([]))?
+        .as_i64()
+        .unwrap_or(0);
     for i in 0..n {
         let Some(cc) = call(&crafts, "get_Item", json!([i]))? else {
             continue;
@@ -122,7 +133,9 @@ pub(crate) fn resume_all() -> Result<(), String> {
 /// planting is worked.
 fn resume(cc: &MonoObject) -> Result<(), String> {
     let bed = read_handle(cc, "craftableObject")?;
-    if bed.read_field("id")? != json!("garden_empty") || cc.invoke("get_IsStarted", &json!([]))? != json!(true) {
+    if bed.read_field("id")? != json!("garden_empty")
+        || cc.invoke("get_IsStarted", &json!([]))? != json!(true)
+    {
         return Ok(());
     }
     let Some(el) = call(cc, "get_CurrentCraftElement", json!([]))? else {
@@ -149,7 +162,11 @@ fn group_by_bed(kept: Vec<(i32, i32)>) -> Vec<(MonoObject, Vec<MonoObject>)> {
     let mut groups: Vec<(i64, MonoObject, Vec<MonoObject>)> = Vec::new();
     for (bed, item) in kept {
         let bed = own(bed);
-        let key = bed.invoke("GetHashCode", &json!([])).ok().and_then(|j| j.as_i64()).unwrap_or(0);
+        let key = bed
+            .invoke("GetHashCode", &json!([]))
+            .ok()
+            .and_then(|j| j.as_i64())
+            .unwrap_or(0);
         match groups.iter_mut().find(|g| g.0 == key) {
             Some(g) => g.2.push(own(item)),
             None => groups.push((key, bed, vec![own(item)])),
@@ -161,7 +178,12 @@ fn group_by_bed(kept: Vec<(i32, i32)>) -> Vec<(MonoObject, Vec<MonoObject>)> {
 fn redrop(bed: &MonoObject, seeds: &[MonoObject]) {
     REDROPPING.store(true, Ordering::Release);
     for s in seeds {
-        if s.invoke("get_Count", &json!([])).ok().and_then(|c| c.as_i64()).unwrap_or(0) > 0 {
+        if s.invoke("get_Count", &json!([]))
+            .ok()
+            .and_then(|c| c.as_i64())
+            .unwrap_or(0)
+            > 0
+        {
             if let Err(e) = bed.invoke("MakeDrop", &json!([arg(s)])) {
                 log(LogLevel::Warn, &format!("replant: redrop: {e}"));
             }
@@ -194,7 +216,10 @@ fn plant_inner(bed: &MonoObject, seeds: &[MonoObject]) -> Result<bool, String> {
     }
     let mut chosen = None;
     for (id, total) in &kinds {
-        let Some(first) = seeds.iter().find(|s| s.read_field("id").ok() == Some(json!(id))) else {
+        let Some(first) = seeds
+            .iter()
+            .find(|s| s.read_field("id").ok() == Some(json!(id)))
+        else {
             continue;
         };
         let Some(craft) = obj(invoke_static(
@@ -206,18 +231,29 @@ fn plant_inner(bed: &MonoObject, seeds: &[MonoObject]) -> Result<bool, String> {
         };
         let need_items = read_handle(&craft, "needItems")?;
         let need0 = call(&need_items, "get_Item", json!([0]))?.ok_or("craft has no needItems")?;
-        let need = need0.invoke("GetCount", &json!([arg(bed)]))?.as_i64().unwrap_or(0);
+        let need = need0
+            .invoke("GetCount", &json!([arg(bed)]))?
+            .as_i64()
+            .unwrap_or(0);
         if need > 0 && *total >= need {
             chosen = Some((id.clone(), need, craft));
             break;
         }
     }
     let Some((seed_id, need, craft)) = chosen else {
-        log(LogLevel::Info, "replant: not enough seeds dropped, not planting");
+        log(
+            LogLevel::Info,
+            "replant: not enough seeds dropped, not planting",
+        );
         return Ok(false);
     };
 
-    if invoke_static("GardenInteractionHandler", "HasAssignedGardenOrder", &json!([arg(bed)]))? == json!(true) {
+    if invoke_static(
+        "GardenInteractionHandler",
+        "HasAssignedGardenOrder",
+        &json!([arg(bed)]),
+    )? == json!(true)
+    {
         return Ok(false);
     }
     let cc = read_handle(bed, "craftComponent")?;
@@ -226,7 +262,10 @@ fn plant_inner(bed: &MonoObject, seeds: &[MonoObject]) -> Result<bool, String> {
     }
     let mg = main_game()?;
     let player = read_handle(&mg, "playerController")?;
-    let mastery = player.invoke("GetMasteryLevelForTalentBranch", &json!(["talent_green", null]))?;
+    let mastery = player.invoke(
+        "GetMasteryLevelForTalentBranch",
+        &json!(["talent_green", null]),
+    )?;
     if mastery.as_i64().unwrap_or(0) <= 0 {
         return Ok(false);
     }
@@ -236,7 +275,10 @@ fn plant_inner(bed: &MonoObject, seeds: &[MonoObject]) -> Result<bool, String> {
     let inv = read_handle(&pd, "inventory")?;
     let mut moved = 0;
     let mut seed_for_craft = None;
-    for s in seeds.iter().filter(|s| s.read_field("id").ok() == Some(json!(seed_id))) {
+    for s in seeds
+        .iter()
+        .filter(|s| s.read_field("id").ok() == Some(json!(seed_id)))
+    {
         if moved >= need {
             break;
         }
@@ -280,4 +322,3 @@ fn plant_inner(bed: &MonoObject, seeds: &[MonoObject]) -> Result<bool, String> {
     );
     Ok(started == json!(true))
 }
-

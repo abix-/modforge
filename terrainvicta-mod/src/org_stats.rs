@@ -66,12 +66,18 @@ fn list(obj: &MonoObject) -> Result<Vec<MonoObject>, String> {
 }
 
 fn name(obj: &MonoObject) -> String {
-    member(obj, "displayName").ok().and_then(|v| v.as_str().map(str::to_string)).unwrap_or_default()
+    member(obj, "displayName")
+        .ok()
+        .and_then(|v| v.as_str().map(str::to_string))
+        .unwrap_or_default()
 }
 
 fn stat_of(councilor: &MonoObject, stat: &str) -> Result<i64, String> {
     councilor
-        .invoke("GetAttribute", &json!([stat, true, true, true, false, false, false]))?
+        .invoke(
+            "GetAttribute",
+            &json!([stat, true, true, true, false, false, false]),
+        )?
         .as_i64()
         .ok_or_else(|| "GetAttribute: not a number".to_string())
 }
@@ -87,9 +93,14 @@ fn boost(who: &str, stat: &str, amount: i64) -> Result<Json, String> {
         .find(|c| name(c) == who)
         .ok_or_else(|| format!("no councilor {who}"))?;
     let orgs = member_object(&councilor, "activeOrgs")?.ok_or("no active orgs")?;
-    let org = list(&orgs)?.into_iter().next().ok_or_else(|| format!("{who} has no active org"))?;
+    let org = list(&orgs)?
+        .into_iter()
+        .next()
+        .ok_or_else(|| format!("{who} has no active org"))?;
     let field = stat.to_lowercase();
-    let org_before = member(&org, &field)?.as_i64().ok_or("org stat: not a number")?;
+    let org_before = member(&org, &field)?
+        .as_i64()
+        .ok_or("org stat: not a number")?;
     let before = stat_of(&councilor, stat)?;
     org.write_field(&field, &json!(org_before + amount))?;
     councilor.invoke("SetAttributesDirty", &json!([]))?;

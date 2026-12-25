@@ -73,8 +73,16 @@ impl ProceduralBoss {
             BossAffix::RiftBlink => "Rift-Stalker",
             BossAffix::Frenzied => "Frenzied",
         };
-        let hp_mult = if affixes.contains(&BossAffix::IronHide) { 1.45 } else { 1.0 };
-        let dmg_mult = if affixes.contains(&BossAffix::Frenzied) { 1.35 } else { 1.0 };
+        let hp_mult = if affixes.contains(&BossAffix::IronHide) {
+            1.45
+        } else {
+            1.0
+        };
+        let dmg_mult = if affixes.contains(&BossAffix::Frenzied) {
+            1.35
+        } else {
+            1.0
+        };
         let tier_scale = 1.0 + (boss_tier.saturating_sub(1) as f32) * 0.35;
 
         Self {
@@ -159,7 +167,8 @@ impl LineageBoard {
             return e.mutated_boss.clone();
         }
         if e.kills >= 2 || e.storm_exposures >= 2 || e.scars.len() >= 2 {
-            let boss = ProceduralBoss::generate(seed ^ actor_id, name, distance_m, storm_shifts.max(1));
+            let boss =
+                ProceduralBoss::generate(seed ^ actor_id, name, distance_m, storm_shifts.max(1));
             e.legend_title = Some(boss.name.clone());
             e.mutated_boss = Some(boss.clone());
             return Some(boss);
@@ -203,15 +212,20 @@ impl ThreeWayConflict {
         if self.rival_strength <= 0.01 {
             self.rival_strength = 0.65;
         }
-        let h = seed
-            .wrapping_mul(0x9E37_79B9_7F4A_7C15)
+        let h = seed.wrapping_mul(0x9E37_79B9_7F4A_7C15)
             ^ u64::from(day).wrapping_mul(0xBF58_476D_1CE4_E5B9);
         let defender = if h.is_multiple_of(2) {
             ConflictSide::RivalSyndicates
         } else {
             ConflictSide::PlayerCoalition
         };
-        let districts = ["North Plaza", "Substation Yard", "Riverfront Pier", "Old Quarry", "West Ridge"];
+        let districts = [
+            "North Plaza",
+            "Substation Yard",
+            "Riverfront Pier",
+            "Old Quarry",
+            "West Ridge",
+        ];
         let district = districts[(h as usize) % districts.len()].to_string();
         let skirmish = ChaosSkirmish {
             day,
@@ -250,10 +264,16 @@ mod tests {
         let mut lb = LineageBoard::default();
         lb.record_kill(42, "Raider Vance");
         lb.record_scar(42, "Raider Vance", "lightning burn");
-        assert!(lb.try_evolve_boss(7, 42, "Raider Vance", 180.0, 1).is_none());
+        assert!(
+            lb.try_evolve_boss(7, 42, "Raider Vance", 180.0, 1)
+                .is_none()
+        );
         lb.record_storm_exposure(42, "Raider Vance");
         lb.record_storm_exposure(42, "Raider Vance");
-        assert!(lb.try_evolve_boss(7, 42, "Raider Vance", 180.0, 1).is_some());
+        assert!(
+            lb.try_evolve_boss(7, 42, "Raider Vance", 180.0, 1)
+                .is_some()
+        );
 
         let mut tw = ThreeWayConflict::default();
         assert!(tw.step_day(7, 1, 0).is_none());

@@ -230,13 +230,21 @@ impl Replay {
     /// ones before were given before the save being played from, and the
     /// save already holds them.
     pub fn from_tick(&self, tick: u64) -> Vec<Given> {
-        self.given.iter().filter(|g| g.tick >= tick).copied().collect()
+        self.given
+            .iter()
+            .filter(|g| g.tick >= tick)
+            .copied()
+            .collect()
     }
 
     /// The acts still to do from `tick` on, each at its own tick, as
     /// `from_tick` gives the commands.
     pub fn done_from(&self, tick: u64) -> Vec<Done> {
-        self.done.iter().filter(|d| d.tick >= tick).copied().collect()
+        self.done
+            .iter()
+            .filter(|d| d.tick >= tick)
+            .copied()
+            .collect()
     }
 }
 
@@ -525,20 +533,30 @@ mod tests {
 
     #[test]
     fn a_replay_does_each_act_at_its_own_tick_and_an_old_one_has_none() {
-        let mut replay: Replay =
-            serde_json::from_str(r#"{"seed": 9, "given": []}"#).expect("a replay saved before acts loads");
+        let mut replay: Replay = serde_json::from_str(r#"{"seed": 9, "given": []}"#)
+            .expect("a replay saved before acts loads");
         assert!(replay.done.is_empty());
         replay.done = vec![
-            Done { tick: 100, who: 1, act: Act::UsePerson { whom: 2 } },
+            Done {
+                tick: 100,
+                who: 1,
+                act: Act::UsePerson { whom: 2 },
+            },
             Done {
                 tick: 160,
                 who: 1,
-                act: Act::Talk { to: 2, said: crate::actions::Said::Line { line: 7, key: 0 } },
+                act: Act::Talk {
+                    to: 2,
+                    said: crate::actions::Said::Line { line: 7, key: 0 },
+                },
             },
         ];
         let done = replay.done_from(101);
         assert_eq!(done.iter().map(|d| d.tick).collect::<Vec<_>>(), vec![160]);
         let saved = serde_json::to_string(&replay).expect("a replay saves");
-        assert_eq!(serde_json::from_str::<Replay>(&saved).expect("and loads"), replay);
+        assert_eq!(
+            serde_json::from_str::<Replay>(&saved).expect("and loads"),
+            replay
+        );
     }
 }

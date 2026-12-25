@@ -193,7 +193,6 @@ pub fn settlement_rung(
 }
 
 impl SurvivalStats {
-
     /// Move every need for `dt` seconds under `condition`: hunger and
     /// thirst drain; rest drains awake and refills asleep; safety
     /// drains with a threat in sight and refills otherwise, faster at
@@ -298,7 +297,11 @@ impl SurvivalStats {
         let Some(food) = def.food else {
             return Err(SurvivalError::NotFood(def.name.clone()));
         };
-        let share = if portion.is_finite() { portion.clamp(0.0, 1.0) } else { 0.0 };
+        let share = if portion.is_finite() {
+            portion.clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
         self.hunger = (self.hunger + food.hunger * share).min(FULL);
         self.thirst = (self.thirst + food.thirst * share).min(FULL);
         Ok(food.health * share)

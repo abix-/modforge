@@ -462,7 +462,10 @@ fn send_shutdown_op(port: u16) -> anyhow::Result<()> {
 
     // The whole request is fixed, so it is written out once, here.
     const BODY: &str = r#"{"op":"_shutdown"}"#;
-    const _: () = assert!(BODY.len() == 18, "Content-Length below is the body's length");
+    const _: () = assert!(
+        BODY.len() == 18,
+        "Content-Length below is the body's length"
+    );
     const REQUEST: &str = concat!(
         "POST /op HTTP/1.1\r\n",
         "Host: 127.0.0.1\r\n",

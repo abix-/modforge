@@ -80,7 +80,11 @@ impl PlantInstance {
 
     /// Deterministically roll a wild plant's age, size, orientation, and species
     /// from `(seed, tile, kind)` so no two plants in a town or forest are clones.
-    pub fn roll_wild(seed: u64, tile: (i32, i32), kind: PlantKind) -> (Self, f32, f32, f32, &'static str) {
+    pub fn roll_wild(
+        seed: u64,
+        tile: (i32, i32),
+        kind: PlantKind,
+    ) -> (Self, f32, f32, f32, &'static str) {
         let h = crate::ground::tile_hash(seed ^ 0x51A7_7EED, tile, 0x72EE);
         let u0 = ((h & 0xFFFF) as f32) / 65535.0;
         let u1 = (((h >> 16) & 0xFFFF) as f32) / 65535.0;
@@ -217,7 +221,13 @@ pub fn ripe(def: &CropDef, sown: f32, today: f32) -> bool {
 mod tests {
     use super::*;
 
-    const CROPS: [CropDef; 1] = [CropDef { seed: "carrot seed", food: "carrot", days: 3.0, gives: 4, seeds_back: 2 }];
+    const CROPS: [CropDef; 1] = [CropDef {
+        seed: "carrot seed",
+        food: "carrot",
+        days: 3.0,
+        gives: 4,
+        seeds_back: 2,
+    }];
 
     #[test]
     fn a_seed_sown_ripens_after_its_days() {
@@ -241,6 +251,9 @@ mod tests {
         assert!(s_mid[1] > s0[1]);
         assert!(s_end[1] > s_mid[1]);
         assert!(sapling.is_ripe(sapling.maturity_days));
-        assert_eq!(sapling.stage(sapling.maturity_days * 1.2), PlantStage::OldGrowth);
+        assert_eq!(
+            sapling.stage(sapling.maturity_days * 1.2),
+            PlantStage::OldGrowth
+        );
     }
 }

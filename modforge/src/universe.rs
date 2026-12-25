@@ -7,22 +7,22 @@
 //! macro shocks) through ONE `step_day` entrypoint. Zero orchestration
 //! duplicated in Bevy, UE5, or Unity hosts.
 
-pub mod harvest;
-pub mod farm;
-pub mod water;
-pub mod service;
-pub mod contest;
-pub mod work;
-pub mod trade;
-pub mod recovery;
 pub mod broadcast;
+pub mod contest;
+pub mod farm;
+pub mod harvest;
+pub mod recovery;
+pub mod service;
 pub mod site_upgrades;
+pub mod trade;
+pub mod water;
+pub mod work;
 pub use site_upgrades::Structural;
+pub mod access;
+pub mod autonomy;
 pub mod capacity;
 pub mod movement;
 pub mod space;
-pub mod access;
-pub mod autonomy;
 
 use serde::{Deserialize, Serialize};
 
@@ -30,7 +30,16 @@ use crate::agriculture::FarmGrid;
 use crate::airdrop_auction::AirdropAuction;
 use crate::alchemy::ChemLab;
 use crate::alchemy_brew::AlchemyMastery;
+use crate::alien_challenges::AlienChallenge;
 use crate::ammo_bench::AmmoPress;
+use crate::art_culture::CultureLedger;
+use crate::banking::BankingSystem;
+use crate::base_automation::BaseCircuit;
+use crate::base_build::BaseCompound;
+use crate::black_market::BlackMarketExchange;
+use crate::blueprint_tech::BlueprintLibrary;
+use crate::bounty_board::LegalAndBountyBoard;
+use crate::bounty_contracts::ContractBoard;
 use crate::bunker_aquarium::FishTank;
 use crate::bunker_armory::ArmoryLocker;
 use crate::bunker_cartography::CartographyTable;
@@ -52,41 +61,12 @@ use crate::bunker_water::WaterPurifier;
 use crate::bunker_workshop::AutoAssembler;
 use crate::camp_blueprint::CampNetwork;
 use crate::caravan_trade::HaulRig;
-use crate::companion_craft::CraftedCompanion;
-use crate::companion_squad::TacticalSquad;
-use crate::grapple_parkour::TraversalRig;
-use crate::leather_tailor::TailoredRig;
-use crate::monument_puzzle::MonumentPuzzle;
-use crate::pet_mount_craft::MountHarness;
-use crate::raid_breach::BreachSkill;
-use crate::resource_nodes::AutoQuarry;
-use crate::salvage_blueprint::BlueprintTable;
-use crate::salvage_recycler::RecyclerUnit;
-use crate::salvage_scuba::DiveRig;
-use crate::scavenge_detector::MetalDetector;
-use crate::show_stunts::ShowmanCareer;
-use crate::sign_beacon::SignalBeacon;
-use crate::skill_tree::SurvivorPerks;
-use crate::storm_forge::StormForge;
-use crate::storm_weather_vane::StormRadar;
-use crate::tool_mastery::ForgeMastery;
-use crate::trap_crafting::FieldTrap;
-use crate::trap_defense::DefenseUnit;
-use crate::vehicle_craft::CustomVehicle;
-use crate::weather_gear::SurvivalSuit;
-use crate::world_events_gen::DynamicEncounter;
-use crate::art_culture::CultureLedger;
-use crate::banking::BankingSystem;
-use crate::base_automation::BaseCircuit;
-use crate::base_build::BaseCompound;
-use crate::black_market::BlackMarketExchange;
-use crate::blueprint_tech::BlueprintLibrary;
-use crate::bounty_board::LegalAndBountyBoard;
-use crate::bounty_contracts::ContractBoard;
 use crate::causal_bus::{CausalBus, WorldImpulse};
 use crate::celebrity::FameLedger;
 use crate::chaos::{ChaosEvent, ChaosWorld};
 use crate::comms::RadioSpectrum;
+use crate::companion_craft::CraftedCompanion;
+use crate::companion_squad::TacticalSquad;
 use crate::contract_sim::LaborBoard;
 use crate::counterfeit::ForgeryRing;
 use crate::court_drama::SocialGraph;
@@ -107,51 +87,71 @@ use crate::family_life::HouseholdLedger;
 use crate::forensics::ForensicsLab;
 use crate::gambling::BettingExchange;
 use crate::gen_world::{KnowledgeLedger, RumorBoard, RumorKind};
+use crate::grapple_parkour::TraversalRig;
+use crate::home_hazards::HomeHazardBoard;
 use crate::insurance::InsuranceBureau;
 use crate::journalism::PressBureau;
 use crate::language::FluencyLedger;
+use crate::leather_tailor::TailoredRig;
 use crate::logistics::InfrastructureWorld;
 use crate::market_events::MacroEconomy;
 use crate::medical_sim::MedicalSystem;
 use crate::mercenary::MercenaryBoard;
 use crate::mining_sim::SubsurfaceMap;
+use crate::monument_puzzle::MonumentPuzzle;
+use crate::monument_puzzles_v2::MonumentCircuit;
+use crate::neighborhood_econ::NeighborhoodEconomy;
+use crate::npc_finances::NpcFinanceLedger;
+use crate::npc_memories_gossip::GossipNetwork;
 use crate::npc_memory_drama::DramaLedger;
+use crate::npc_vocation::VocationLedger;
+use crate::organizations::OrganizationLedger;
+use crate::pet_mount_craft::MountHarness;
 use crate::pet_taming::CompanionRoster;
 use crate::power_politics::CivicStabilityBoard;
 use crate::prison::PrisonSystem;
 use crate::property::PropertyLedger;
 use crate::radio_pirate::PirateBroadcastBoard;
+use crate::raid_breach::BreachSkill;
 use crate::relics::Relic;
 use crate::reputation::ReputationBoard;
+use crate::resource_nodes::AutoQuarry;
 use crate::robotics::RoboticsFleet;
+use crate::salvage_blueprint::BlueprintTable;
+use crate::salvage_recycler::RecyclerUnit;
+use crate::salvage_scuba::DiveRig;
 use crate::salvage_sim::SalvageBoard;
+use crate::scavenge_detector::MetalDetector;
 use crate::sewer_network::TunnelNetwork;
 use crate::shipping::FreightNetwork;
+use crate::show_production::ShowProduction;
+use crate::show_stunts::ShowmanCareer;
+use crate::sign_beacon::SignalBeacon;
+use crate::skill_tree::SurvivorPerks;
 use crate::smelting_sim::FurnaceState;
 use crate::smuggle_sub::MaritimeBoard;
 use crate::smuggling::SmugglingNetwork;
 use crate::society::{EspionageNetwork, MediaNetwork, UndergroundWorld, WorldChronicle};
 use crate::sports_league::SportsLeagueBoard;
 use crate::stealth::StealthLedger;
+use crate::storm_composer::StackedStorm;
+use crate::storm_forge::StormForge;
+use crate::storm_weather_vane::StormRadar;
+use crate::tactical_siege::SiegeSquad;
 use crate::territory::TerritoryBoard;
+use crate::tool_mastery::ForgeMastery;
 use crate::tourism::TourismBoard;
 use crate::trade_guild::GuildCharterBoard;
+use crate::trap_crafting::FieldTrap;
+use crate::trap_defense::DefenseUnit;
 use crate::treaty_sanctions::SanctionsBoard;
+use crate::vehicle_craft::CustomVehicle;
 use crate::vehicle_sim::VehicleFleet;
 use crate::wanted::WantedWorld;
 use crate::weather_control::WeatherControlGrid;
-use crate::neighborhood_econ::NeighborhoodEconomy;
 use crate::weather_ecology::WeatherEcology;
-use crate::npc_vocation::VocationLedger;
-use crate::npc_finances::NpcFinanceLedger;
-use crate::organizations::OrganizationLedger;
-use crate::npc_memories_gossip::GossipNetwork;
-use crate::monument_puzzles_v2::MonumentCircuit;
-use crate::storm_composer::StackedStorm;
-use crate::show_production::ShowProduction;
-use crate::home_hazards::HomeHazardBoard;
-use crate::alien_challenges::AlienChallenge;
-use crate::tactical_siege::SiegeSquad;
+use crate::weather_gear::SurvivalSuit;
+use crate::world_events_gen::DynamicEncounter;
 
 /// Summary emitted by one simulated day of the entire living universe.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -197,7 +197,6 @@ pub struct HouseholdDay<'a> {
     pub price: i64,
     pub relief: f32,
 }
-
 
 /// Symmetric rival bunker faction state (`Meta-N`): rival human bunkers independently
 /// research the show, breach the literal perimeter wall, and can suffer true extinction.
@@ -882,23 +881,36 @@ pub struct Succession {
 
 impl Succession {
     /// Move the incoming citizen's record once. An empty slot starts fresh.
-    pub fn take_personal<T>(records: &mut std::collections::BTreeMap<u64, T>,
-        household: u64, successor: Option<u64>) -> Option<T> {
+    pub fn take_personal<T>(
+        records: &mut std::collections::BTreeMap<u64, T>,
+        household: u64,
+        successor: Option<u64>,
+    ) -> Option<T> {
         let incoming = successor.and_then(|id| records.remove(&id));
         records.remove(&household);
         incoming
     }
 
-    pub fn choose<'a>(household: &str,
-        residents: impl Iterator<Item = (u64, Option<&'a str>, f32, f32)>) -> Self {
+    pub fn choose<'a>(
+        household: &str,
+        residents: impl Iterator<Item = (u64, Option<&'a str>, f32, f32)>,
+    ) -> Self {
         let mut eligible = 0;
-        let successor = residents.filter(|(_, faction, health, distance)| {
-            *faction == Some(household) && health.is_finite() && *health > 0.0
-                && distance.is_finite() && *distance >= 0.0
-        }).inspect(|_| eligible += 1)
+        let successor = residents
+            .filter(|(_, faction, health, distance)| {
+                *faction == Some(household)
+                    && health.is_finite()
+                    && *health > 0.0
+                    && distance.is_finite()
+                    && *distance >= 0.0
+            })
+            .inspect(|_| eligible += 1)
             .min_by(|a, b| a.3.total_cmp(&b.3).then_with(|| a.0.cmp(&b.0)))
             .map(|(id, ..)| id);
-        Self { eligible, successor }
+        Self {
+            eligible,
+            successor,
+        }
     }
 }
 
@@ -916,18 +928,28 @@ pub trait CitizenHistory {
 
 impl CitizenMove {
     pub fn apply(from: u64, to: u64, histories: &mut [&mut dyn CitizenHistory]) {
-        if from == to || from == 0 || to == 0 { return; }
-        for history in histories { history.relocate(Self { from, to }); }
+        if from == to || from == 0 || to == 0 {
+            return;
+        }
+        for history in histories {
+            history.relocate(Self { from, to });
+        }
     }
 
     fn remap(self, id: &mut u64) {
-        if *id == self.from { *id = self.to; }
+        if *id == self.from {
+            *id = self.to;
+        }
     }
 }
 
 impl CitizenHistory for crate::world_lifecycle::FacilityDeficitBoard {
     fn relocate(&mut self, change: CitizenMove) {
-        for id in self.entries.values_mut().filter_map(|entry| entry.resolved_by.as_mut()) {
+        for id in self
+            .entries
+            .values_mut()
+            .filter_map(|entry| entry.resolved_by.as_mut())
+        {
             change.remap(id);
         }
     }
@@ -935,9 +957,14 @@ impl CitizenHistory for crate::world_lifecycle::FacilityDeficitBoard {
 
 impl CitizenHistory for UniverseSim {
     fn relocate(&mut self, change: CitizenMove) {
-        let CitizenMove { from: original, to: replacement } = change;
+        let CitizenMove {
+            from: original,
+            to: replacement,
+        } = change;
         self.remove_indexed_actor(original);
-        for member in &mut self.squad.members { change.remap(&mut member.actor_id); }
+        for member in &mut self.squad.members {
+            change.remap(&mut member.actor_id);
+        }
         let from = crate::wanted::WantedWorld::resident_key(original);
         let to = crate::wanted::WantedWorld::resident_key(replacement);
         self.move_cases(&from, &to);
@@ -986,7 +1013,8 @@ impl CitizenHistory for UniverseSim {
         if let Some(skills) = self.actor_skills.remove(&original) {
             self.actor_skills.insert(replacement, skills);
         }
-        self.chem_lab.move_history(&ChemLab::citizen_key(original), replacement);
+        self.chem_lab
+            .move_history(&ChemLab::citizen_key(original), replacement);
         self.move_bids(change);
         self.move_workshop(change);
         self.move_friendships(original, replacement);
@@ -1005,7 +1033,9 @@ impl CitizenHistory for UniverseSim {
             change.remap(&mut memory.with_actor);
         }
         for favor in &mut board.favors {
-            if let Some(id) = &mut favor.completed_by { change.remap(id); }
+            if let Some(id) = &mut favor.completed_by {
+                change.remap(id);
+            }
             change.remap(&mut favor.requester_id);
         }
         for decor in &mut board.home_decor {
@@ -1016,14 +1046,22 @@ impl CitizenHistory for UniverseSim {
         }
         board.relocate_standing(original, replacement);
         for bond in &mut self.ecosystem.companions {
-            if let Some(id) = &mut bond.owner_id { change.remap(id); }
+            if let Some(id) = &mut bond.owner_id {
+                change.remap(id);
+            }
         }
         for delivery in &mut self.labor.deliveries {
-            if let Some(id) = &mut delivery.carrier { change.remap(id); }
-            if let Some(ids) = &mut delivery.candidates {
-                for id in ids { change.remap(id); }
+            if let Some(id) = &mut delivery.carrier {
+                change.remap(id);
             }
-            if let crate::contract_sim::DeliveryKind::FavorParcel { requester_id, .. } = &mut delivery.kind {
+            if let Some(ids) = &mut delivery.candidates {
+                for id in ids {
+                    change.remap(id);
+                }
+            }
+            if let crate::contract_sim::DeliveryKind::FavorParcel { requester_id, .. } =
+                &mut delivery.kind
+            {
                 change.remap(requester_id);
             }
         }
@@ -1051,35 +1089,58 @@ impl UniverseSim {
 
     /// A household keeps its wallet, property and debts. Personal proceeds,
     /// work in progress, skills and reservations follow the citizen.
-    pub fn change_representative<K>(&mut self, previous: trade::Representative, successor: Option<u64>,
-        offer: trade::AuctionOffer<'_>, orders: &mut work::WorkQueue<K>) {
+    pub fn change_representative<K>(
+        &mut self,
+        previous: trade::Representative,
+        successor: Option<u64>,
+        offer: trade::AuctionOffer<'_>,
+        orders: &mut work::WorkQueue<K>,
+    ) {
         self.release_claims(previous.citizen, successor, offer, orders);
         self.handoff_cases(previous.citizen, successor);
         let balances = &mut self.black_market.dirty_credits;
         if let Some(amount) = balances.remove("player") {
             let mut archive = format!("retired:{}", previous.citizen);
-            while balances.contains_key(&archive) { archive.push(':'); }
+            while balances.contains_key(&archive) {
+                archive.push(':');
+            }
             balances.insert(archive, amount);
         }
-        if let Some(id) = successor && let Some(amount) = balances.remove(&format!("actor_{id}")) {
+        if let Some(id) = successor
+            && let Some(amount) = balances.remove(&format!("actor_{id}"))
+        {
             balances.insert("player".into(), amount);
         }
         if let Some(citizen) = successor {
             if previous.citizen != previous.account && previous.citizen != citizen {
                 self.retire_worker(previous.citizen);
             }
-            self.bind_work(trade::Representative { citizen, ..previous }, orders);
+            self.bind_work(
+                trade::Representative {
+                    citizen,
+                    ..previous
+                },
+                orders,
+            );
         }
         // The outgoing skill set was active in perks. A living,
         // released citizen may still have the household's numeric ID.
-        self.perks = successor.and_then(|id| self.actor_skills.remove(&id)).unwrap_or_default();
+        self.perks = successor
+            .and_then(|id| self.actor_skills.remove(&id))
+            .unwrap_or_default();
     }
 
     /// A permanent departure ends personal reservations even if an old
     /// save uses the same number for this person and the household wallet.
-    fn release_claims<K>(&mut self, citizen: u64, successor: Option<u64>, offer: trade::AuctionOffer<'_>,
-        orders: &mut work::WorkQueue<K>) {
-        self.workshop_claims.handoff(&self.craft_engine.devices, citizen, successor);
+    fn release_claims<K>(
+        &mut self,
+        citizen: u64,
+        successor: Option<u64>,
+        offer: trade::AuctionOffer<'_>,
+        orders: &mut work::WorkQueue<K>,
+    ) {
+        self.workshop_claims
+            .handoff(&self.craft_engine.devices, citizen, successor);
         self.interrupt_worker(citizen, orders);
         self.release_bids(Some(citizen), offer);
     }
@@ -1089,10 +1150,17 @@ impl UniverseSim {
         self.labor.cancel_deliveries(id);
     }
 
-    pub fn depart_worker<K>(&mut self, id: u64, household: u64, offer: trade::AuctionOffer<'_>,
-        orders: &mut work::WorkQueue<K>) {
+    pub fn depart_worker<K>(
+        &mut self,
+        id: u64,
+        household: u64,
+        offer: trade::AuctionOffer<'_>,
+        orders: &mut work::WorkQueue<K>,
+    ) {
         self.release_claims(id, None, offer, orders);
-        if id != household { self.retire_worker(id); }
+        if id != household {
+            self.retire_worker(id);
+        }
     }
 
     /// Rebind on takeover and both restore paths. A restored household
@@ -1103,71 +1171,162 @@ impl UniverseSim {
     }
 
     pub fn lease_listing(&mut self, id: u64, tenant: &str, actor: u64, rent: i64) -> bool {
-        if !self.npc_finances.worker(actor).is_some_and(|a| a.represents(tenant)) { return false; }
-        let Some(deed) = self.properties.deeds.get_mut(&id) else { return false };
-        if deed.id != id || !deed.available_listing(&self.banks) || rent != deed.daily_rent.max(15) { return false; }
+        if !self
+            .npc_finances
+            .worker(actor)
+            .is_some_and(|a| a.represents(tenant))
+        {
+            return false;
+        }
+        let Some(deed) = self.properties.deeds.get_mut(&id) else {
+            return false;
+        };
+        if deed.id != id || !deed.available_listing(&self.banks) || rent != deed.daily_rent.max(15)
+        {
+            return false;
+        }
         let mut funds = crate::economy::Accounts {
-            ledger: &mut self.npc_finances, banks: &mut self.banks,
-            credits: &mut self.economy.faction_credits, household: Some((tenant, actor)),
+            ledger: &mut self.npc_finances,
+            banks: &mut self.banks,
+            credits: &mut self.economy.faction_credits,
+            household: Some((tenant, actor)),
             tills: &mut self.town_stock.shop_treasury,
         };
-        if !funds.pay(tenant, &deed.owner, rent) { return false; }
+        if !funds.pay(tenant, &deed.owner, rent) {
+            return false;
+        }
         self.properties.lease_to_tenant(id, tenant, rent)
     }
 
     pub fn can_pay_from_treasury(&self, treasury: &str, amount: i64) -> bool {
-        amount > 0 && self.town_stock.shop_treasury.get(treasury).copied().unwrap_or(0) >= amount
+        amount > 0
+            && self
+                .town_stock
+                .shop_treasury
+                .get(treasury)
+                .copied()
+                .unwrap_or(0)
+                >= amount
     }
 
     /// A fixed offer settles in full or leaves both balances unchanged.
     pub fn pay_from_treasury(&mut self, treasury: &str, actor: u64, amount: i64) -> bool {
-        let Some(funds) = self.town_stock.shop_treasury.get_mut(treasury) else { return false };
+        let Some(funds) = self.town_stock.shop_treasury.get_mut(treasury) else {
+            return false;
+        };
         self.npc_finances.pay_from(funds, actor, amount)
     }
 
     /// The daily wallet report needs only the household's share. Use the live
     /// census so a retired citizen or a successor cannot be billed twice.
-    fn settle_daily_care(&mut self, household: trade::Representative, treasury: &str,
-        price: i64, relief: f32) -> i64 {
-        let residents: Vec<u64> = self.chem_lab.toxicity.iter()
+    fn settle_daily_care(
+        &mut self,
+        household: trade::Representative,
+        treasury: &str,
+        price: i64,
+        relief: f32,
+    ) -> i64 {
+        let residents: Vec<u64> = self
+            .chem_lab
+            .toxicity
+            .iter()
             .filter(|(_, level)| **level >= 1.0)
             .filter_map(|(key, _)| key.strip_prefix("citizen:")?.parse::<u64>().ok())
-            .filter(|&id| id != household.account && id != household.citizen
-                && self.npc_finances.available_resident(id))
+            .filter(|&id| {
+                id != household.account
+                    && id != household.citizen
+                    && self.npc_finances.available_resident(id)
+            })
             .collect();
         for citizen in residents {
-            self.emergency_care(trade::Representative { account: citizen, citizen }, treasury, price, relief);
+            self.emergency_care(
+                trade::Representative {
+                    account: citizen,
+                    citizen,
+                },
+                treasury,
+                price,
+                relief,
+            );
         }
-        if self.npc_finances.household_id(Some(("player", household.account))).is_none() { return 0; }
+        if self
+            .npc_finances
+            .household_id(Some(("player", household.account)))
+            .is_none()
+        {
+            return 0;
+        }
         self.emergency_care(household, treasury, price, relief)
     }
 
     /// Emergency care keeps the original payment cap. A partial payment buys
     /// the same fraction of relief, and the clinic receives the actual debit.
-    fn emergency_care(&mut self, actor: trade::Representative, treasury: &str,
-        price: i64, relief: f32) -> i64 {
+    fn emergency_care(
+        &mut self,
+        actor: trade::Representative,
+        treasury: &str,
+        price: i64,
+        relief: f32,
+    ) -> i64 {
         let key = ChemLab::citizen_key(actor.citizen);
-        let Some(&level) = self.chem_lab.toxicity.get(&key) else { return 0 };
-        if level < 1.0 || price <= 0 || !relief.is_finite() || relief <= 0.0 { return 0; }
+        let Some(&level) = self.chem_lab.toxicity.get(&key) else {
+            return 0;
+        };
+        if level < 1.0 || price <= 0 || !relief.is_finite() || relief <= 0.0 {
+            return 0;
+        }
         let paid = self.npc_finances.cash_of(actor.account).min(price);
-        if paid <= 0 || !self.purchase(actor.account, paid, Some(treasury), None) { return 0; }
-        self.chem_lab.toxicity.insert(key, (level - relief * (paid as f32 / price as f32)).max(0.0));
+        if paid <= 0 || !self.purchase(actor.account, paid, Some(treasury), None) {
+            return 0;
+        }
+        self.chem_lab.toxicity.insert(
+            key,
+            (level - relief * (paid as f32 / price as f32)).max(0.0),
+        );
         paid
     }
 
-    pub fn can_purchase(&self, actor: u64, price: i64, till: Option<&str>, stock: Option<(&str, u32)>) -> bool {
-        self.npc_finances.can_purchase(&self.town_stock, actor, price, till, stock)
+    pub fn can_purchase(
+        &self,
+        actor: u64,
+        price: i64,
+        till: Option<&str>,
+        stock: Option<(&str, u32)>,
+    ) -> bool {
+        self.npc_finances
+            .can_purchase(&self.town_stock, actor, price, till, stock)
     }
 
-    pub fn purchase(&mut self, actor: u64, price: i64, till: Option<&str>, stock: Option<(&str, u32)>) -> bool {
-        self.purchase_if(actor, price, till, stock, || Some(())).is_some()
+    pub fn purchase(
+        &mut self,
+        actor: u64,
+        price: i64,
+        till: Option<&str>,
+        stock: Option<(&str, u32)>,
+    ) -> bool {
+        self.purchase_if(actor, price, till, stock, || Some(()))
+            .is_some()
     }
 
-    fn purchase_if<T>(&mut self, actor: u64, price: i64, till: Option<&str>, stock: Option<(&str, u32)>,
-        accept: impl FnOnce() -> Option<T>) -> Option<T> {
-        let result = self.npc_finances.purchase_if(&mut self.town_stock, actor, price, till, stock, accept)?;
+    fn purchase_if<T>(
+        &mut self,
+        actor: u64,
+        price: i64,
+        till: Option<&str>,
+        stock: Option<(&str, u32)>,
+        accept: impl FnOnce() -> Option<T>,
+    ) -> Option<T> {
+        let result = self.npc_finances.purchase_if(
+            &mut self.town_stock,
+            actor,
+            price,
+            till,
+            stock,
+            accept,
+        )?;
         if let Some((key, qty)) = stock {
-            self.town_stock.record_use(&mut self.economy.market, key, qty);
+            self.town_stock
+                .record_use(&mut self.economy.market, key, qty);
         }
         Some(result)
     }
@@ -1193,21 +1352,42 @@ impl UniverseSim {
         recipient: Option<(&str, u64)>,
     ) -> UniverseDayReport {
         // Standalone towns have no physical attendance observations.
-        let report = self.advance_day(seed, max_bunker_depth, storm_shifts, storm_active, recipient,
-            false, None);
+        let report = self.advance_day(
+            seed,
+            max_bunker_depth,
+            storm_shifts,
+            storm_active,
+            recipient,
+            false,
+            None,
+        );
         let _ = self.apply_pending_impulses(report.day);
         report
     }
 
     pub fn record_crop_loss(&mut self, day: u32, lost: u32) {
-        if lost == 0 { return; }
+        if lost == 0 {
+            return;
+        }
         self.causal.emit(WorldImpulse::CropWiped {
-            district: "town".into(), crop: "food".into(), severity: 0.7,
+            district: "town".into(),
+            crop: "food".into(),
+            severity: 0.7,
         });
-        self.economy.market.record_demand("food", lost.saturating_mul(10));
-        let _ = self.relief.spawn_wave("outer_farms", lost.saturating_mul(4), lost);
-        self.rumors.post(RumorKind::Shortage, "farms", "town", 0.85, day,
-            format!("Storm wiped out {lost} crop plots. Food supplies are short."));
+        self.economy
+            .market
+            .record_demand("food", lost.saturating_mul(10));
+        let _ = self
+            .relief
+            .spawn_wave("outer_farms", lost.saturating_mul(4), lost);
+        self.rumors.post(
+            RumorKind::Shortage,
+            "farms",
+            "town",
+            0.85,
+            day,
+            format!("Storm wiped out {lost} crop plots. Food supplies are short."),
+        );
     }
 
     /// Apply shared changes once, then hand this batch to the owning world
@@ -1219,7 +1399,9 @@ impl UniverseSim {
         batch.retain(|event| {
             match event {
                 WorldImpulse::RainConductedArc { .. } => {
-                    if !self.interrupt_utility(crate::power::UtilityKind::Power, None) { return false; }
+                    if !self.interrupt_utility(crate::power::UtilityKind::Power, None) {
+                        return false;
+                    }
                 }
                 WorldImpulse::CropWiped { crop, severity, .. } => {
                     let market = &mut self.economy.market;
@@ -1228,7 +1410,8 @@ impl UniverseSim {
                     if old > 0.0 && price > old {
                         market.prices.insert(crop.clone(), price);
                         self.causal.emit(WorldImpulse::PriceSpike {
-                            commodity: crop.clone(), ratio: price / old,
+                            commodity: crop.clone(),
+                            ratio: price / old,
                         });
                     }
                 }
@@ -1252,17 +1435,32 @@ impl UniverseSim {
     ) -> UniverseDayReport {
         let payer = terms.representative.account;
         let recipient = Some(("player", payer));
-        let mut report = self.advance_day(seed, max_bunker_depth, storm_shifts, storm_active,
-            recipient, true, collateral);
+        let mut report = self.advance_day(
+            seed,
+            max_bunker_depth,
+            storm_shifts,
+            storm_active,
+            recipient,
+            true,
+            collateral,
+        );
         if self.npc_finances.household_id(recipient).is_none() {
             report.payments.contract_failure = Some(crate::economy::PaymentFailure::Unresolved);
         } else if let Some(members) = terms.contracts {
-            match self.npc_finances.pay_contracts(payer, members, terms.daily_rate) {
+            match self
+                .npc_finances
+                .pay_contracts(payer, members, terms.daily_rate)
+            {
                 Ok(paid) => report.payments.contract_pay = paid,
                 Err(reason) => report.payments.contract_failure = Some(reason),
             }
         }
-        report.payments.care = self.settle_daily_care(terms.representative, terms.clinic, terms.price, terms.relief);
+        report.payments.care = self.settle_daily_care(
+            terms.representative,
+            terms.clinic,
+            terms.price,
+            terms.relief,
+        );
         report
     }
 
@@ -1280,7 +1478,8 @@ impl UniverseSim {
         // 1. Trade routes, dynamic market prices, cartels, loans, and production chains.
         self.factions.step_trade();
         self.economy.market.step_prices();
-        self.macro_econ.enforce_guild_floors(&mut self.economy.market);
+        self.macro_econ
+            .enforce_guild_floors(&mut self.economy.market);
         // Advance LOTJ Depth 4 multi-stage supply batches (`Extract -> Refine -> Assemble -> Retail`).
         for batch in &mut self.supply_batches {
             let _ = batch.advance_stage();
@@ -1296,9 +1495,14 @@ impl UniverseSim {
         let receipts = self.warehouse_sales(household_id, shifts.as_mut());
         let operating = self.operating_factories();
         let ledger = &mut self.npc_finances;
-        payments.payroll = self.orgs.step_pulse_with(&receipts, &mut self.economy.market.prices,
-            seed, |id| operating.contains(&id), |org, actor| assigned.get(&actor) == Some(&org),
-            shifts, |funds, actor, amount, salary| {
+        payments.payroll = self.orgs.step_pulse_with(
+            &receipts,
+            &mut self.economy.market.prices,
+            seed,
+            |id| operating.contains(&id),
+            |org, actor| assigned.get(&actor) == Some(&org),
+            shifts,
+            |funds, actor, amount, salary| {
                 if salary {
                     if !ledger.worker(actor).is_some_and(|a| a.owes_resident_wage()) {
                         return false;
@@ -1307,7 +1511,8 @@ impl UniverseSim {
                     return false;
                 }
                 ledger.pay_from(funds, actor, amount)
-            });
+            },
+        );
         self.wages.factories = factories;
         self.train_workers(&assigned);
         // LOTJ Real 1: Autonomous rival NPC orgs found, hire, claim parcels & wage media wars!
@@ -1322,11 +1527,20 @@ impl UniverseSim {
             seed,
         );
         // Publish a live procedural town/holonet news bulletin (LOTJ Depth 5).
-        if let Some(top_org) = self.orgs.orgs.values().filter(|o| o.daily_revenue > 0).max_by_key(|o| o.daily_revenue) {
+        if let Some(top_org) = self
+            .orgs
+            .orgs
+            .values()
+            .filter(|o| o.daily_revenue > 0)
+            .max_by_key(|o| o.daily_revenue)
+        {
             self.news_feed.publish(
                 seed,
                 "ECONOMY",
-                format!("{} leads town commerce (${}/day)", top_org.name, top_org.daily_revenue),
+                format!(
+                    "{} leads town commerce (${}/day)",
+                    top_org.name, top_org.daily_revenue
+                ),
                 format!(
                     "{} holds {} controlled parcel(s) with {} active members.",
                     top_org.name,
@@ -1352,18 +1566,27 @@ impl UniverseSim {
 
         // 3. Collect underground protection rackets & district taxes, cool wanted heat.
         for bill in &self.underground.rackets {
-            if bill.compliant && let Some(shop) = self.economy.enterprises.get_mut(&bill.enterprise_id)
-                && shop.active && shop.owner_faction != bill.syndicate {
-                crate::economy::pay_from(&mut self.economy.faction_credits, &mut shop.treasury,
-                    &bill.syndicate, bill.daily_cut);
+            if bill.compliant
+                && let Some(shop) = self.economy.enterprises.get_mut(&bill.enterprise_id)
+                && shop.active
+                && shop.owner_faction != bill.syndicate
+            {
+                crate::economy::pay_from(
+                    &mut self.economy.faction_credits,
+                    &mut shop.treasury,
+                    &bill.syndicate,
+                    bill.daily_cut,
+                );
             }
         }
         for (society, owner, tax) in self.territory.tax_bills(0.12) {
             crate::economy::transfer(&mut self.economy.faction_credits, society, owner, tax);
         }
         self.stealth.cool_down(0.4);
-        self.neighborhoods.step_day(if storm_active { 0.4 } else { 0.0 });
-        self.weather_ecology.step_day(if storm_active { 0.8 } else { 0.25 }, 0.15);
+        self.neighborhoods
+            .step_day(if storm_active { 0.4 } else { 0.0 });
+        self.weather_ecology
+            .step_day(if storm_active { 0.8 } else { 0.25 }, 0.15);
         self.gossip_net.spread_hop();
         self.home_hazards.tick(24.0);
         let interest_rates: std::collections::BTreeMap<u64, f32> = self
@@ -1386,11 +1609,15 @@ impl UniverseSim {
             utility_mult,
         );
         payments.interest = household.interest;
-        if let Some(notice) = household.notice { payments.property_notices.push(notice); }
+        if let Some(notice) = household.notice {
+            payments.property_notices.push(notice);
+        }
         if let Some((due, paid)) = household.utilities {
             payments.property = -paid;
             let remaining = due - paid;
-            payments.property_notices.push(format!("Home utilities: ${paid} paid of ${due}. Balance ${remaining}."));
+            payments.property_notices.push(format!(
+                "Home utilities: ${paid} paid of ${due}. Balance ${remaining}."
+            ));
         }
         if storm_shifts > 0 {
             self.last_stacked_storm = Some(StackedStorm::roll(seed, storm_shifts));
@@ -1398,10 +1625,27 @@ impl UniverseSim {
 
         // 4. Advance espionage sleeper agents & counter-intel sweeps.
         let day = self.factions.day + 1;
-        let caught_spies = self.espionage.step_day(seed, day, &mut self.knowledge, &mut self.factions.governments);
+        let caught_spies = self.espionage.step_day(
+            seed,
+            day,
+            &mut self.knowledge,
+            &mut self.factions.governments,
+        );
         for spy in &caught_spies {
-            self.chronicle.record(day, "spy_caught", &[spy.as_str()], format!("Sleeper agent {spy} exposed."));
-            self.rumors.post(RumorKind::Crime, spy, "town", 0.75, day, format!("Rumor: sleeper {spy} was caught."));
+            self.chronicle.record(
+                day,
+                "spy_caught",
+                &[spy.as_str()],
+                format!("Sleeper agent {spy} exposed."),
+            );
+            self.rumors.post(
+                RumorKind::Crime,
+                spy,
+                "town",
+                0.75,
+                day,
+                format!("Rumor: sleeper {spy} was caught."),
+            );
         }
 
         // 5. Advance outbound caravans, wall scouts & smuggling expeditions.
@@ -1413,34 +1657,56 @@ impl UniverseSim {
 
         // 6. Advance living food web (poaching collapse -> starving predator raids),
         //    prison sentences, and political elections/referendums.
-        let raiding_predators = self.ecosystem.step_day(if storm_active { 0.15 } else { 0.0 });
+        let raiding_predators = self
+            .ecosystem
+            .step_day(if storm_active { 0.15 } else { 0.0 });
         for released in self.prison.step_day() {
-            self.chronicle
-                .record(day, "prison_release", &[released.as_str()], format!("{released} released from detention."));
+            self.chronicle.record(
+                day,
+                "prison_release",
+                &[released.as_str()],
+                format!("{released} released from detention."),
+            );
         }
         for outcome in self.elections.step_day(&mut self.factions.governments) {
             self.chronicle.record(day, "politics", &[], outcome);
         }
         let before = recipient.map(|(_, actor)| self.npc_finances.cash_of(actor));
         let rent_mult = self.civic_rent_multiplier();
-        let (_, foreclosed) = self.properties.settle_day_with_multiplier(&mut crate::economy::Accounts {
-            ledger: &mut self.npc_finances, banks: &mut self.banks,
-            credits: &mut self.economy.faction_credits, household: recipient,
-            tills: &mut self.town_stock.shop_treasury,
-        }, &mut payments.property_notices, rent_mult);
+        let (_, foreclosed) = self.properties.settle_day_with_multiplier(
+            &mut crate::economy::Accounts {
+                ledger: &mut self.npc_finances,
+                banks: &mut self.banks,
+                credits: &mut self.economy.faction_credits,
+                household: recipient,
+                tills: &mut self.town_stock.shop_treasury,
+            },
+            &mut payments.property_notices,
+            rent_mult,
+        );
         if let (Some((_, actor)), Some(opening)) = (recipient, before) {
-            payments.property = payments.property.saturating_add(self.npc_finances.cash_of(actor) - opening);
+            payments.property = payments
+                .property
+                .saturating_add(self.npc_finances.cash_of(actor) - opening);
         }
         self.orgs.reconcile_deeds(&self.properties);
         for deed_id in foreclosed {
-            self.chronicle
-                .record(day, "foreclosure", &[], format!("Property deed #{deed_id} foreclosed."));
+            self.chronicle.record(
+                day,
+                "foreclosure",
+                &[],
+                format!("Property deed #{deed_id} foreclosed."),
+            );
         }
         let _ = self.insurance.step_day(&mut self.economy.faction_credits);
         let (_, mutinies) = self.mercenaries.step_day(&mut self.economy.faction_credits);
         for mid in mutinies {
-            self.chronicle
-                .record(day, "mutiny", &[], format!("Unpaid mercenary contract #{mid} mutinied."));
+            self.chronicle.record(
+                day,
+                "mutiny",
+                &[],
+                format!("Unpaid mercenary contract #{mid} mutinied."),
+            );
         }
         let _ = self.cults.step_day();
         let alive_crops_before = self.farms.plots.values().filter(|p| p.alive).count();
@@ -1467,8 +1733,14 @@ impl UniverseSim {
                 "Panic: bank vault insolvent - depositors rushing to withdraw!",
             );
         }
-        let safety = if storm_active || any_insolvent { 0.2 } else { 0.85 };
-        let _ = self.tourism.step_day(safety, &mut self.economy.faction_credits);
+        let safety = if storm_active || any_insolvent {
+            0.2
+        } else {
+            0.85
+        };
+        let _ = self
+            .tourism
+            .step_day(safety, &mut self.economy.faction_credits);
         for (recv, item, qty) in self.freight.step_day() {
             self.factions.supply_from_delivery(&recv, &item, qty);
         }
@@ -1476,16 +1748,31 @@ impl UniverseSim {
         self.robotics.step_day(0.15);
         let opening = recipient.map(|(_, id)| self.npc_finances.cash_of(id));
         let mut accounts = crate::economy::Accounts {
-            ledger: &mut self.npc_finances, banks: &mut self.banks, household: recipient,
-            credits: &mut self.economy.faction_credits, tills: &mut self.town_stock.shop_treasury,
+            ledger: &mut self.npc_finances,
+            banks: &mut self.banks,
+            household: recipient,
+            credits: &mut self.economy.faction_credits,
+            tills: &mut self.town_stock.shop_treasury,
         };
         self.patents.settle(|tech, payer, owner, due| {
-            if payer == "Main St Hardware" && owner == "player" && !self.prototypes.iter()
-                .any(|p| p.custom_name == tech && household_id == Some(p.designer_actor_id)) {
+            if payer == "Main St Hardware"
+                && owner == "player"
+                && !self
+                    .prototypes
+                    .iter()
+                    .any(|p| p.custom_name == tech && household_id == Some(p.designer_actor_id))
+            {
                 return 0;
             }
-            let paid = accounts.balance(payer).unwrap_or(0).clamp(0, i64::from(due));
-            if accounts.pay(payer, owner, paid) { paid as u32 } else { 0 }
+            let paid = accounts
+                .balance(payer)
+                .unwrap_or(0)
+                .clamp(0, i64::from(due));
+            if accounts.pay(payer, owner, paid) {
+                paid as u32
+            } else {
+                0
+            }
         });
         if let (Some((_, id)), Some(before)) = (recipient, opening) {
             payments.royalties = self.npc_finances.cash_of(id) - before;
@@ -1504,23 +1791,44 @@ impl UniverseSim {
             });
             // Causal chain: forensics cold-case solve -> active wanted warrant!
             self.wanted.log_cctv(&society, &suspect, true, false, 3);
-            self.chronicle
-                .record(day, "forensics_solved", &[suspect.as_str()], format!("Forensics linked {suspect} to a cold case in {society}."));
+            self.chronicle.record(
+                day,
+                "forensics_solved",
+                &[suspect.as_str()],
+                format!("Forensics linked {suspect} to a cold case in {society}."),
+            );
         }
-        let drug_rep = self.drugs.step_day_with_sales(0.35, |dealer, gross, net, tax| {
-            let district = &dealer.district;
-            let credits = &mut self.economy.faction_credits;
-            let Some(total) = credits.get(district).copied().unwrap_or(0).checked_add(tax) else { return false };
-            if tax > 0 && district.is_empty() { return false; }
-            let commission = gross - tax - net;
-            harvest::Funding::Treasury("market").settle(&mut self.banks, &mut self.town_stock, gross.into(), || {
-                if !self.black_market.credit(&[(&dealer.employer, net.into()), (&dealer.name, commission.into())]) {
+        let drug_rep = self
+            .drugs
+            .step_day_with_sales(0.35, |dealer, gross, net, tax| {
+                let district = &dealer.district;
+                let credits = &mut self.economy.faction_credits;
+                let Some(total) = credits.get(district).copied().unwrap_or(0).checked_add(tax)
+                else {
+                    return false;
+                };
+                if tax > 0 && district.is_empty() {
                     return false;
                 }
-                if tax > 0 { credits.insert(district.clone(), total); }
-                true
-            })
-        });
+                let commission = gross - tax - net;
+                harvest::Funding::Treasury("market").settle(
+                    &mut self.banks,
+                    &mut self.town_stock,
+                    gross.into(),
+                    || {
+                        if !self.black_market.credit(&[
+                            (&dealer.employer, net.into()),
+                            (&dealer.name, commission.into()),
+                        ]) {
+                            return false;
+                        }
+                        if tax > 0 {
+                            credits.insert(district.clone(), total);
+                        }
+                        true
+                    },
+                )
+            });
         for lab_id in drug_rep.raided_labs {
             if let Some(lab) = self.drugs.labs.get(&lab_id) {
                 self.causal.emit(WorldImpulse::LabRaided {
@@ -1529,7 +1837,11 @@ impl UniverseSim {
                     substance: lab.substance.clone(),
                 });
                 // Causal chain: lab raid -> press investigation + chem-residue forensics + rumor!
-                let _ = self.press.open_investigation("town_press", &lab.owner, format!("lab_raid_{lab_id}"));
+                let _ = self.press.open_investigation(
+                    "town_press",
+                    &lab.owner,
+                    format!("lab_raid_{lab_id}"),
+                );
                 let _ = self.forensics.record_scene(
                     &lab.district,
                     &lab.owner,
@@ -1541,11 +1853,18 @@ impl UniverseSim {
                     &lab.district,
                     0.9,
                     day,
-                    format!("Law raided clandestine {} lab in {}!", lab.substance, lab.district),
+                    format!(
+                        "Law raided clandestine {} lab in {}!",
+                        lab.substance, lab.district
+                    ),
                 );
             }
-            self.chronicle
-                .record(day, "drug_raid", &[], format!("Law enforcement raided clandestine lab #{lab_id}."));
+            self.chronicle.record(
+                day,
+                "drug_raid",
+                &[],
+                format!("Law enforcement raided clandestine lab #{lab_id}."),
+            );
         }
         // Causal chain: addicted actors in withdrawal commit desperate petty crimes -> witness + forensics!
         let withdrawing: Vec<(String, String)> = self
@@ -1566,10 +1885,17 @@ impl UniverseSim {
                 "town",
                 &actor,
                 1,
-                vec![crate::wanted::ClueKind::Face, crate::wanted::ClueKind::Clothing],
+                vec![
+                    crate::wanted::ClueKind::Face,
+                    crate::wanted::ClueKind::Clothing,
+                ],
                 6.0,
             );
-            let _ = self.forensics.record_scene("town", &actor, vec![crate::forensics::TraceKind::BootPrint]);
+            let _ = self.forensics.record_scene(
+                "town",
+                &actor,
+                vec![crate::forensics::TraceKind::BootPrint],
+            );
         }
         // Causal chain: non-human species biology logically generates poacher contracts -> black market demand!
         let alien_species: Vec<String> = self
@@ -1591,10 +1917,16 @@ impl UniverseSim {
         if storm_active {
             self.base_circuit.strike_emp(60.0);
         }
-        let _ = self.base_circuit.tick(3600.0, if storm_active { 0.1 } else { 0.7 });
+        let _ = self
+            .base_circuit
+            .tick(3600.0, if storm_active { 0.1 } else { 0.7 });
         for rev_district in self.stability.step_day() {
-            self.chronicle
-                .record(day, "revolution", &[], format!("Civic revolution erupted in {rev_district}!"));
+            self.chronicle.record(
+                day,
+                "revolution",
+                &[],
+                format!("Civic revolution erupted in {rev_district}!"),
+            );
         }
         for id in self.black_market.advance() {
             // Personal winners collect with their inventory present.
@@ -1603,9 +1935,16 @@ impl UniverseSim {
 
         // 7. Advance symmetric living factions & generative Chaos.
         let faction_events = self.factions.step_day(seed);
-        let chaos_events = self.chaos.step_day(seed, max_bunker_depth, storm_shifts, &mut self.factions);
+        let chaos_events =
+            self.chaos
+                .step_day(seed, max_bunker_depth, storm_shifts, &mut self.factions);
         for cev in &chaos_events {
-            if let ChaosEvent::Incursion { phenomenon_name, target_faction, .. } = cev {
+            if let ChaosEvent::Incursion {
+                phenomenon_name,
+                target_faction,
+                ..
+            } = cev
+            {
                 self.chronicle.record(
                     self.factions.day,
                     "chaos_incursion",
@@ -1630,22 +1969,42 @@ impl UniverseSim {
     /// Unified N-th degree symmetric daily parity tick (`Econ-N`, `Law-N`, `Social-N`,
     /// `Bio-N`, `Culture-N`, `Meta-N`) operating strictly on `ActorId` and faction state
     /// with zero `is_player` privilege and ~0.00 ms/frame overhead.
-    pub fn step_nth_degree_parity_day(&mut self, day: u32, storm_active: bool, seed: u64) -> NthDegreeDayReport {
-        if !storm_active { self.ecosystem.produce_farm_day(); }
+    pub fn step_nth_degree_parity_day(
+        &mut self,
+        day: u32,
+        storm_active: bool,
+        seed: u64,
+    ) -> NthDegreeDayReport {
+        if !storm_active {
+            self.ecosystem.produce_farm_day();
+        }
         self.step_parity_with_herd(day, storm_active, seed, storm_active)
     }
 
     /// Spatial hosts settle farm output on their own completed-day clock.
-    pub fn step_parity_with_herd(&mut self, day: u32, storm_active: bool, seed: u64,
-        livestock_sheltered: bool) -> NthDegreeDayReport {
+    pub fn step_parity_with_herd(
+        &mut self,
+        day: u32,
+        storm_active: bool,
+        seed: u64,
+        livestock_sheltered: bool,
+    ) -> NthDegreeDayReport {
         let orgs_active = self.orgs.orgs.len();
 
         let cold_cases_traced = self.forensics.scenes.len();
 
         let rumors_propagated = self.rumors.rumors.len().min(6);
-        self.civic_legitimacy = (self.civic_legitimacy + if storm_active { -0.02 } else { 0.01 }).clamp(0.1, 1.0);
+        self.civic_legitimacy =
+            (self.civic_legitimacy + if storm_active { -0.02 } else { 0.01 }).clamp(0.1, 1.0);
         let new_slang = if day > 0 && day % 3 == 0 {
-            const ROOTS: [&str; 6] = ["sol-drift", "cobble-run", "grid-hum", "storm-glass", "plaza-gold", "bunker-deep"];
+            const ROOTS: [&str; 6] = [
+                "sol-drift",
+                "cobble-run",
+                "grid-hum",
+                "storm-glass",
+                "plaza-gold",
+                "bunker-deep",
+            ];
             let pick = ROOTS[((seed.wrapping_add(day as u64)) as usize) % ROOTS.len()].to_string();
             if !self.slang_terms.contains(&pick) {
                 self.slang_terms.push(pick.clone());
@@ -1686,11 +2045,15 @@ impl UniverseSim {
                     day,
                     "extinction",
                     &[rb.faction.as_str()],
-                    format!("Rival faction {} suffered total extinction (0 living members).", rb.faction),
+                    format!(
+                        "Rival faction {} suffered total extinction (0 living members).",
+                        rb.faction
+                    ),
                 );
                 continue;
             }
-            rb.show_research = (rb.show_research + 0.08 * (rb.living_members as f32).min(4.0) * 0.5).min(1.0);
+            rb.show_research =
+                (rb.show_research + 0.08 * (rb.living_members as f32).min(4.0) * 0.5).min(1.0);
             if rb.show_research >= 1.0 && !rb.wall_breached {
                 rb.wall_breached = true;
                 rival_wall_breaches += 1;
@@ -1711,7 +2074,9 @@ impl UniverseSim {
                 let entry = self
                     .faction_bunkers
                     .entry(rb.faction.clone())
-                    .or_insert_with(|| crate::bunker::BunkerComplex::new(rb.faction.clone(), [0.0, 0.0]));
+                    .or_insert_with(|| {
+                        crate::bunker::BunkerComplex::new(rb.faction.clone(), [0.0, 0.0])
+                    });
                 entry.dark_mode = !rb.wall_breached;
             }
         }
@@ -1790,7 +2155,11 @@ impl UniverseSim {
     }
 
     /// Atomically transfer an indexed item to `to_actor_id` with reverse indexes maintained.
-    pub fn transfer_indexed_item(&mut self, item: crate::ram_index::ItemKey, to_actor_id: u64) -> bool {
+    pub fn transfer_indexed_item(
+        &mut self,
+        item: crate::ram_index::ItemKey,
+        to_actor_id: u64,
+    ) -> bool {
         let Some(&owner) = self.world_index.actor_keys.get(&to_actor_id) else {
             return false;
         };
@@ -1805,9 +2174,13 @@ impl UniverseSim {
         summary: impl Into<String>,
     ) -> Option<crate::ram_index::MemoryKey> {
         let owner = *self.world_index.actor_keys.get(&actor_id)?;
-        self.world_index
-            .index
-            .insert_memory(owner, IndexedMemory { tick, summary: summary.into() })
+        self.world_index.index.insert_memory(
+            owner,
+            IndexedMemory {
+                tick,
+                summary: summary.into(),
+            },
+        )
     }
 
     /// Remove an actor and cascade-clean all owned items and memories (0 dangling FKs).
@@ -1865,34 +2238,76 @@ mod tests {
     #[test]
     fn one_day_posts_one_org_pulse_and_only_funded_royalties() {
         let mut uni = UniverseSim::default();
-        uni.factions.add_faction(FactionState::new("player", true, false));
-        uni.npc_finances.enroll(1, "bank", None, 42, 0, 0.8, Vec::new());
-        uni.npc_finances.accounts.get_mut(&1).unwrap().player_controlled = true;
-        uni.orgs.found(42, crate::organizations::OrgKind::Company, "town", 1, None, 8000, &mut uni.economy.market.prices);
+        uni.factions
+            .add_faction(FactionState::new("player", true, false));
+        uni.npc_finances
+            .enroll(1, "bank", None, 42, 0, 0.8, Vec::new());
+        uni.npc_finances
+            .accounts
+            .get_mut(&1)
+            .unwrap()
+            .player_controlled = true;
+        uni.orgs.found(
+            42,
+            crate::organizations::OrgKind::Company,
+            "town",
+            1,
+            None,
+            8000,
+            &mut uni.economy.market.prices,
+        );
         let mut expected = uni.orgs.clone();
-        let wages = expected.step_pulse(&uni.properties, &mut uni.economy.market.prices.clone(), 4242);
+        let wages = expected.step_pulse(
+            &uni.properties,
+            &mut uni.economy.market.prices.clone(),
+            4242,
+        );
         uni.patents.register_patent("design", "player", 250, false);
         let _ = uni.patents.license("design", "shop");
         uni.economy.faction_credits.insert("shop".into(), 37);
         let report = uni.step_day_with_payouts(4242, 1, 0, false, Some(("player", 1)));
         assert_eq!(report.payments.payroll.get(&1), wages.get(&1));
         assert_eq!(report.payments.royalties, 37);
-        assert_eq!(uni.npc_finances.cash_of(1), 42 + wages.get(&1).copied().unwrap_or(0) + 37);
+        assert_eq!(
+            uni.npc_finances.cash_of(1),
+            42 + wages.get(&1).copied().unwrap_or(0) + 37
+        );
     }
 
     #[test]
     fn living_universe_runs_30_autonomous_days_with_zero_player_input() {
         let mut uni = UniverseSim::default();
-        uni.factions.add_faction(FactionState::new("player", true, false));
-        uni.factions.add_faction(FactionState::new("bunker_east", false, false));
-        uni.factions.add_faction(FactionState::new("alien_network", false, true));
+        uni.factions
+            .add_faction(FactionState::new("player", true, false));
+        uni.factions
+            .add_faction(FactionState::new("bunker_east", false, false));
+        uni.factions
+            .add_faction(FactionState::new("alien_network", false, true));
         let (_, town_gov) = generate_government(101, "town", "settlers", "human", false);
         uni.factions.governments.insert("town".into(), town_gov);
-        let _ = generate_supply_network(&mut uni.economy, 101, "bunker_east", "town", "human", &["grain", "scrap"], 2, false);
+        let _ = generate_supply_network(
+            &mut uni.economy,
+            101,
+            "bunker_east",
+            "town",
+            "human",
+            &["grain", "scrap"],
+            2,
+            false,
+        );
         let web = synthesize_ecosystem(101, "valley", 0.5);
         uni.ecosystem.seed_from_web(&web);
-        uni.expeditions.dispatch("bunker_east", "Scout", ExpeditionKind::ScoutWall, "alien_network", 3, 0.2, 15);
-        uni.espionage.plant_sleeper("bunker_east", "alien_network", "Mole");
+        uni.expeditions.dispatch(
+            "bunker_east",
+            "Scout",
+            ExpeditionKind::ScoutWall,
+            "alien_network",
+            3,
+            0.2,
+            15,
+        );
+        uni.espionage
+            .plant_sleeper("bunker_east", "alien_network", "Mole");
 
         let mut total_chaos = 0usize;
         for d in 0..30u64 {
@@ -1900,9 +2315,18 @@ mod tests {
             total_chaos += rep.chaos_events.len();
         }
         assert_eq!(uni.factions.day, 30);
-        assert!(total_chaos > 0, "Chaos awakens and acts autonomously over 30 days");
-        assert!(uni.knowledge.knows_alien_show("bunker_east"), "rival bunker discovers the alien show autonomously");
-        assert!(!uni.chronicle.entries.is_empty(), "living universe writes its own history book");
+        assert!(
+            total_chaos > 0,
+            "Chaos awakens and acts autonomously over 30 days"
+        );
+        assert!(
+            uni.knowledge.knows_alien_show("bunker_east"),
+            "rival bunker discovers the alien show autonomously"
+        );
+        assert!(
+            !uni.chronicle.entries.is_empty(),
+            "living universe writes its own history book"
+        );
     }
 
     #[test]
@@ -1948,13 +2372,19 @@ mod tests {
         assert!(uni.transfer_indexed_item(i1, 2));
         assert_eq!(uni.world_index.index.items_of(a1).len(), 0);
         assert_eq!(uni.world_index.index.items_of(a2).len(), 1);
-        assert_eq!(uni.world_index.index.items_in_batch("batch_copper_7").len(), 1);
+        assert_eq!(
+            uni.world_index.index.items_in_batch("batch_copper_7").len(),
+            1
+        );
         assert!(uni.assert_world_fk_integrity().is_ok());
 
         // Cascade delete Actor #2 cleans owned item and reverse batch index with 0 dangling FKs.
         assert!(uni.remove_indexed_actor(2));
         assert_eq!(uni.world_index.index.item_count(), 0);
-        assert_eq!(uni.world_index.index.items_in_batch("batch_copper_7").len(), 0);
+        assert_eq!(
+            uni.world_index.index.items_in_batch("batch_copper_7").len(),
+            0
+        );
         assert!(uni.assert_world_fk_integrity().is_ok());
     }
 

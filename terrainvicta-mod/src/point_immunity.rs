@@ -71,7 +71,10 @@ pub fn install() {
     ) {
         Ok(hook) => {
             HOOK_REGISTRY.register(hook);
-            log(LogLevel::Info, "terrainvicta-mod: control point immunity (Purge, Coup, Enthrall, Terrorize) armed");
+            log(
+                LogLevel::Info,
+                "terrainvicta-mod: control point immunity (Purge, Coup, Enthrall, Terrorize) armed",
+            );
         }
         Err(e) => log(
             LogLevel::Warn,
@@ -87,15 +90,23 @@ fn member(obj: &MonoObject, name: &str) -> Result<Json, String> {
 }
 
 fn text(obj: &MonoObject, name: &str) -> String {
-    member(obj, name).ok().and_then(|v| v.as_str().map(str::to_string)).unwrap_or_default()
+    member(obj, name)
+        .ok()
+        .and_then(|v| v.as_str().map(str::to_string))
+        .unwrap_or_default()
 }
 
 fn is_player(faction: Option<&MonoObject>) -> bool {
-    faction.is_some_and(|f| member(f, "isActivePlayer").ok().and_then(|v| v.as_bool()) == Some(true))
+    faction
+        .is_some_and(|f| member(f, "isActivePlayer").ok().and_then(|v| v.as_bool()) == Some(true))
 }
 
 /// Whether to block this change, and a description for the log.
-fn blocked(nation: &MonoObject, args: &[Json], new_owner: Option<&MonoObject>) -> Result<Option<String>, String> {
+fn blocked(
+    nation: &MonoObject,
+    args: &[Json],
+    new_owner: Option<&MonoObject>,
+) -> Result<Option<String>, String> {
     let cause = args.get(1).and_then(Json::as_i64).unwrap_or(-1);
     if !BLOCKED.contains(&cause) {
         return Ok(None);
@@ -103,8 +114,13 @@ fn blocked(nation: &MonoObject, args: &[Json], new_owner: Option<&MonoObject>) -
     if is_player(new_owner) {
         return Ok(None);
     }
-    let index = args.first().and_then(Json::as_i64).ok_or("no control point index")?;
-    let Some(point) = json_handle(&nation.invoke("GetControlPoint", &json!([index]))?).map(owned_object) else {
+    let index = args
+        .first()
+        .and_then(Json::as_i64)
+        .ok_or("no control point index")?;
+    let Some(point) =
+        json_handle(&nation.invoke("GetControlPoint", &json!([index]))?).map(owned_object)
+    else {
         return Ok(None);
     };
     let owner = json_handle(&member(&point, "faction")?).map(owned_object);
@@ -115,7 +131,9 @@ fn blocked(nation: &MonoObject, args: &[Json], new_owner: Option<&MonoObject>) -
         "{} kept: {} by {} blocked",
         text(&point, "displayName"),
         cause_name(cause),
-        new_owner.map(|f| text(f, "displayName")).unwrap_or_else(|| "nobody".into()),
+        new_owner
+            .map(|f| text(f, "displayName"))
+            .unwrap_or_else(|| "nobody".into()),
     )))
 }
 
@@ -126,7 +144,9 @@ extern "C" fn on_change_owner(instance: *const c_void, args: *const c_char) -> i
     let text_args = if args.is_null() {
         String::new()
     } else {
-        unsafe { CStr::from_ptr(args) }.to_string_lossy().into_owned()
+        unsafe { CStr::from_ptr(args) }
+            .to_string_lossy()
+            .into_owned()
     };
     let args: Vec<Json> = match serde_json::from_str::<Json>(&text_args) {
         Ok(Json::Array(a)) => a,
@@ -141,11 +161,17 @@ extern "C" fn on_change_owner(instance: *const c_void, args: *const c_char) -> i
         }
         Ok(None) => {
             // Going ahead: note the cause for SetFaction's loss log.
-            PENDING_CAUSE.store(args.get(1).and_then(Json::as_i64).unwrap_or(-1), Ordering::Relaxed);
+            PENDING_CAUSE.store(
+                args.get(1).and_then(Json::as_i64).unwrap_or(-1),
+                Ordering::Relaxed,
+            );
             0
         }
         Err(e) => {
-            log(LogLevel::Warn, &format!("terrainvicta-mod: control point immunity: {e}"));
+            log(
+                LogLevel::Warn,
+                &format!("terrainvicta-mod: control point immunity: {e}"),
+            );
             0
         }
     }
@@ -174,7 +200,9 @@ fn install_loss_log() {
         Ok(hook) => HOOK_REGISTRY.register(hook),
         Err(e) => log(
             LogLevel::Warn,
-            &format!("terrainvicta-mod: control point loss log (RemoveControlPointFromNation) failed: {e}"),
+            &format!(
+                "terrainvicta-mod: control point loss log (RemoveControlPointFromNation) failed: {e}"
+            ),
         ),
     }
 }
@@ -202,7 +230,9 @@ extern "C" fn on_set_faction(instance: *const c_void, args: *const c_char) -> i3
     let text_args = if args.is_null() {
         String::new()
     } else {
-        unsafe { CStr::from_ptr(args) }.to_string_lossy().into_owned()
+        unsafe { CStr::from_ptr(args) }
+            .to_string_lossy()
+            .into_owned()
     };
     let new_owner = match serde_json::from_str::<Json>(&text_args) {
         Ok(Json::Array(a)) => a.first().and_then(json_handle).map(owned_object),
@@ -215,7 +245,10 @@ extern "C" fn on_set_faction(instance: *const c_void, args: *const c_char) -> i3
                 "terrainvicta-mod: LOST {}: cause {}, to {}",
                 where_is(&point),
                 cause_name(cause),
-                new_owner.as_ref().map(|f| text(f, "displayName")).unwrap_or_else(|| "nobody".into()),
+                new_owner
+                    .as_ref()
+                    .map(|f| text(f, "displayName"))
+                    .unwrap_or_else(|| "nobody".into()),
             ),
         );
     }

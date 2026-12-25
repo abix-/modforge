@@ -102,7 +102,12 @@ impl VehicleFleet {
     }
 
     /// Strip a vehicle at an underground chop shop for laundered credits + scrap.
-    pub fn chop_shop(&mut self, vehicle_id: u64, fence: &mut FenceNetwork, contraband_outlawed: bool) -> Option<(u32, u32)> {
+    pub fn chop_shop(
+        &mut self,
+        vehicle_id: u64,
+        fence: &mut FenceNetwork,
+        contraband_outlawed: bool,
+    ) -> Option<(u32, u32)> {
         let v = self.vehicles.remove(&vehicle_id)?;
         let payout = fence.fence_goods(v.value_credits, contraband_outlawed);
         let scrap = (v.condition / 10.0).round() as u32;
@@ -121,10 +126,19 @@ mod tests {
         let mut fence = FenceNetwork::default();
         let car = fleet.register("mustang", "town", Some("settlers"), 2, 600);
         assert!(fleet.load_trunk(car, "ammo", 20));
-        assert!(!fleet.hotwire(car, "player", 1, true, &mut fw), "skill too low");
-        assert!(fleet.hotwire(car, "player", 2, true, &mut fw), "hotwire succeeds");
+        assert!(
+            !fleet.hotwire(car, "player", 1, true, &mut fw),
+            "skill too low"
+        );
+        assert!(
+            fleet.hotwire(car, "player", 2, true, &mut fw),
+            "hotwire succeeds"
+        );
         assert!(fleet.vehicles[&car].stolen);
-        assert!(!fw.crimes.is_empty(), "alarmed/witnessed car theft triggers law");
+        assert!(
+            !fw.crimes.is_empty(),
+            "alarmed/witnessed car theft triggers law"
+        );
         let (paid, scrap) = fleet.chop_shop(car, &mut fence, false).unwrap();
         assert!(paid > 0 && scrap == 10);
     }

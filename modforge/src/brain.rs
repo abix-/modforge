@@ -82,27 +82,39 @@ pub struct Perception<'a> {
 pub trait GameFacts {
     /// Some worlds require actual shelter before sleep, even if a bed
     /// marker is within reach through a wall.
-    fn requires_shelter(&self) -> bool { false }
+    fn requires_shelter(&self) -> bool {
+        false
+    }
 
     /// In worlds where hunger and thirst kill but exhaustion does not,
     /// finish a critical supply trip before resting.
-    fn supplies_before_sleep(&self) -> bool { false }
+    fn supplies_before_sleep(&self) -> bool {
+        false
+    }
 
     /// A reachable venue that currently offers a service for this person.
     /// Report the person's current position when already in service range.
     /// The host applies the effect, which can happen on a later tick.
-    fn service(&self) -> Option<(Need, Vec3)> { None }
+    fn service(&self) -> Option<(Need, Vec3)> {
+        None
+    }
 
     /// For a reserved order the host supplies the actual standing position,
     /// reporting current feet once the activity can be performed here.
-    fn standing_order(&self) -> bool { false }
+    fn standing_order(&self) -> bool {
+        false
+    }
 
     /// Reuse the same shelter trip for exposure without inventing a storm.
-    fn needs_cover(&self) -> bool { self.storm_coming() }
+    fn needs_cover(&self) -> bool {
+        self.storm_coming()
+    }
 
     /// A forecast offers cover as an instinct. Only confirmed danger
     /// requires the walker to take and keep a reachable refuge.
-    fn cover_required(&self) -> bool { false }
+    fn cover_required(&self) -> bool {
+        false
+    }
     /// The storm is coming or here: hide or die.
     fn storm_coming(&self) -> bool {
         false
@@ -333,7 +345,9 @@ pub fn learned(t: &mut Think, offered: &[Choice]) -> usize {
     // A scheduled rest must win over the same optional errands it
     // interrupts. Finish a snack or drink in hand before settling down.
     if scheduled_rest(t, &Target::None)
-        && let Some(index) = offered.iter().position(|c| matches!(c, Choice::EatCarried | Choice::GoToNeed))
+        && let Some(index) = offered
+            .iter()
+            .position(|c| matches!(c, Choice::EatCarried | Choice::GoToNeed))
     {
         return index;
     }
@@ -341,8 +355,13 @@ pub fn learned(t: &mut Think, offered: &[Choice]) -> usize {
     // Keep danger and all actual solutions, regardless of whether there
     // was a work assignment. A learned preference for wandering cannot
     // displace a drink, a reachable source, or an available trade.
-    if critical && let Some(last) = offered.iter().rposition(|choice|
-        matches!(choice, Choice::EatCarried | Choice::GoToNeed | Choice::Trade))
+    if critical
+        && let Some(last) = offered.iter().rposition(|choice| {
+            matches!(
+                choice,
+                Choice::EatCarried | Choice::GoToNeed | Choice::Trade
+            )
+        })
     {
         return t.p.memory.learned.pick(&situation(t.p), &offered[..=last]);
     }
@@ -387,14 +406,19 @@ pub fn hide(t: &mut Think, target: &Target) -> Status {
 /// A remembered source that can be used without taking a step. Check
 /// range before looking up stock or tracing the approach through walls.
 pub fn nearby_supply(
-    memory: &Memory, here: Vec3, need: Need,
-    worth: &dyn Fn(&Known, Need) -> f32, standable: &dyn Fn(Vec3) -> bool,
+    memory: &Memory,
+    here: Vec3,
+    need: Need,
+    worth: &dyn Fn(&Known, Need) -> f32,
+    standable: &dyn Fn(Vec3) -> bool,
 ) -> Option<u64> {
     let mut best = None;
     let mut distance = REACH * REACH;
     for known in &memory.known {
         let d = here.distance_squared(known.position);
-        if d > distance || !known.believed_to_hold() || worth(known, need) <= 0.0
+        if d > distance
+            || !known.believed_to_hold()
+            || worth(known, need) <= 0.0
             || !standable(known.position)
         {
             continue;
@@ -406,9 +430,13 @@ pub fn nearby_supply(
 }
 
 fn supply_at_hand(p: &Perception) -> Option<Do> {
-    if p.needs.hunger.min(p.needs.thirst) >= NEED_LINE { return None; }
+    if p.needs.hunger.min(p.needs.thirst) >= NEED_LINE {
+        return None;
+    }
     for need in supply_needs(&p.needs) {
-        if carries(p, need) { return Some(Do::EatCarried { need }); }
+        if carries(p, need) {
+            return Some(Do::EatCarried { need });
+        }
         if let Some(key) = nearby_supply(p.memory, p.position, need, p.worth, p.standable) {
             return Some(Do::Eat { key, need });
         }
@@ -553,9 +581,12 @@ pub fn enter_eat_carried(t: &mut Think, _: &Target) -> Option<Target> {
 
 /// Shops, travel and shelter all follow the survival system's need order.
 pub fn supply_needs(needs: &SurvivalStats) -> impl Iterator<Item = Need> + use<> {
-    needs.needs_worst_first().into_iter().filter_map(|(need, level)| {
-        (matches!(need, Need::Hunger | Need::Thirst) && level < NEED_LINE).then_some(need)
-    })
+    needs
+        .needs_worst_first()
+        .into_iter()
+        .filter_map(|(need, level)| {
+            (matches!(need, Need::Hunger | Need::Thirst) && level < NEED_LINE).then_some(need)
+        })
 }
 
 fn carries(p: &Perception, need: Need) -> bool {
@@ -598,7 +629,13 @@ pub fn scheduled_rest(t: &mut Think, _: &Target) -> bool {
     sleeps_tonight(t.p)
         && threat(t.p).is_none()
         && !t.p.game.needs_cover()
-        && matches!(t.destination(), Some(Target::Thing { need: Some(Need::Rest), .. }))
+        && matches!(
+            t.destination(),
+            Some(Target::Thing {
+                need: Some(Need::Rest),
+                ..
+            })
+        )
 }
 
 /// Every decision and interruption must agree on the priority of sleep.
@@ -626,7 +663,9 @@ fn needs_now(p: &Perception) -> Vec<(Need, f32)> {
 /// Check routes only for choices that can improve on a reachable one.
 /// Preserve the caller's tie rule and leave the observation intact.
 fn best_reachable<'a, T>(
-    p: &Perception, choices: impl Iterator<Item = (&'a Known, T, f32)>, prefer_last: bool,
+    p: &Perception,
+    choices: impl Iterator<Item = (&'a Known, T, f32)>,
+    prefer_last: bool,
 ) -> Option<(&'a Known, T)> {
     let mut best = None;
     let mut score = f32::NEG_INFINITY;
@@ -649,7 +688,9 @@ fn need_target(p: &Perception) -> Option<Target> {
             let urgent = level < NEED_CRITICAL && matches!(need, Need::Hunger | Need::Thirst);
             // A venue is another way to meet the same need. Don't walk
             // across town past a known, usable tap to get a drink.
-            let service = p.game.service()
+            let service = p
+                .game
+                .service()
                 .filter(|&(offered, at)| offered == need && (at == p.position || (p.standable)(at)))
                 .map(|(_, at)| at);
             // Anyone who has a home sleeps at their OWN home instead of dogpiling
@@ -680,7 +721,8 @@ fn need_target(p: &Perception) -> Option<Target> {
                 .good_for(need, p.worth)
                 .map(|(known, gives)| {
                     (
-                        known, (),
+                        known,
+                        (),
                         gives - known.position.distance(p.position) / METRES_PER_POINT * walk_cost,
                     )
                 })
@@ -688,10 +730,16 @@ fn need_target(p: &Perception) -> Option<Target> {
                 // starvation. Keep distance in the ranking and check the route.
                 .filter(|(_, _, score)| urgent || *score > 0.0);
             let source = best_reachable(p, choices, true);
-            if let Some(at) = service && source.is_none_or(|(known, _)|
-                p.position.distance_squared(at) <= p.position.distance_squared(known.position))
+            if let Some(at) = service
+                && source.is_none_or(|(known, _)| {
+                    p.position.distance_squared(at) <= p.position.distance_squared(known.position)
+                })
             {
-                return Some(Target::Service { at, need, before: p.needs.get(need) });
+                return Some(Target::Service {
+                    at,
+                    need,
+                    before: p.needs.get(need),
+                });
             }
             let (known, ()) = source?;
             Some(Target::Thing {
@@ -714,28 +762,35 @@ pub fn enter_need(t: &mut Think, _: &Target) -> Option<Target> {
 /// drinking.
 pub fn worse_need(t: &mut Think, target: &Target) -> bool {
     let serving = match *target {
-        Target::Thing { need: Some(need), .. } | Target::Service { need, .. }
+        Target::Thing {
+            need: Some(need), ..
+        }
+        | Target::Service { need, .. }
         | Target::Trader { need, .. } => need,
         _ => return false,
     };
-    if t.p.game.supplies_before_sleep()
-        && t.p.needs.hunger.min(t.p.needs.thirst) < NEED_CRITICAL
-    {
+    if t.p.game.supplies_before_sleep() && t.p.needs.hunger.min(t.p.needs.thirst) < NEED_CRITICAL {
         // Stay on a useful trip even if a more urgent supply is unavailable.
         // Use carried provisions immediately if they became available en route.
-        return urgent_supply_choice(t).is_some_and(|(need, choice)|
-            need != serving || choice == Choice::EatCarried);
+        return urgent_supply_choice(t)
+            .is_some_and(|(need, choice)| need != serving || choice == Choice::EatCarried);
     }
     let needs = needs_now(t.p);
     let (worst, lowest) = needs[0];
-    if worst == serving || lowest >= NEED_CRITICAL
-        || needs.iter().any(|&(n, value)| n == serving && value <= lowest)
+    if worst == serving
+        || lowest >= NEED_CRITICAL
+        || needs
+            .iter()
+            .any(|&(n, value)| n == serving && value <= lowest)
     {
         return false;
     }
     // A dry town must not interrupt every step toward food, or vice
     // versa. Change supply trips only when the other need has an answer.
-    if matches!((serving, worst), (Need::Thirst, Need::Hunger) | (Need::Hunger, Need::Thirst)) {
+    if matches!(
+        (serving, worst),
+        (Need::Thirst, Need::Hunger) | (Need::Hunger, Need::Thirst)
+    ) {
         let p = t.p;
         return (worst == Need::Thirst && p.carries_drink)
             || (worst == Need::Hunger && p.carries_food)
@@ -754,7 +809,9 @@ fn urgent_supply_choice(t: &Think) -> Option<(Need, Choice)> {
         return None;
     }
     for need in supply_needs(&p.needs) {
-        if p.needs.get(need) >= NEED_CRITICAL { break; }
+        if p.needs.get(need) >= NEED_CRITICAL {
+            break;
+        }
         if carries(p, need) {
             return Some((need, Choice::EatCarried));
         }
@@ -803,8 +860,17 @@ pub fn enter_trade(t: &mut Think, _: &Target) -> Option<Target> {
 /// The saved point is where the seller was first seen. A buyer can only
 /// follow a current offer from that same person for that same need.
 fn seller_position(t: &mut Think, target: &Target) -> Option<Vec3> {
-    let Target::Trader { who, need, .. } = *target else { return None };
-    let Target::Trader { who: seen, at, need: offered } = enter_trade(t, target)? else { return None };
+    let Target::Trader { who, need, .. } = *target else {
+        return None;
+    };
+    let Target::Trader {
+        who: seen,
+        at,
+        need: offered,
+    } = enter_trade(t, target)?
+    else {
+        return None;
+    };
     (seen == who && offered == need).then_some(at)
 }
 
@@ -898,7 +964,10 @@ pub fn going(t: &mut Think, target: &Target) -> Status {
 /// A trip started with a positive offer. Recheck it before each use.
 /// Sources have no item list, but a tap can still have run dry.
 fn holds_for(p: &Perception, key: u64, need: Need) -> bool {
-    p.memory.known.iter().any(|k| k.key == key && k.believed_to_hold() && (p.worth)(k, need) > 0.0)
+    p.memory
+        .known
+        .iter()
+        .any(|k| k.key == key && k.believed_to_hold() && (p.worth)(k, need) > 0.0)
 }
 
 /// At the thing, for the need that sent them, until that need is met
@@ -934,7 +1003,11 @@ pub fn use_it(t: &mut Think, target: &Target) -> Status {
             };
             if now >= FED || !holds_for(p, key, need) {
                 t.act(vec![], None);
-                return if now >= FED { Status::Succeeded } else { Status::Failed };
+                return if now >= FED {
+                    Status::Succeeded
+                } else {
+                    Status::Failed
+                };
             }
             t.act(vec![], Some(Do::Eat { key, need }));
             Status::Running
@@ -1028,7 +1101,8 @@ pub fn enter_supply(t: &mut Think, _: &Target) -> Option<Target> {
 /// what is inside can be carried home.
 fn supply_best(p: &Perception) -> Option<Target> {
     let (store, _) = p.game.store()?;
-    let choices = p.game
+    let choices = p
+        .game
         .bunker_short()
         .iter()
         .filter(|&&need| {
@@ -1052,12 +1126,11 @@ fn supply_best(p: &Perception) -> Option<Target> {
                     )
                 })
         });
-    best_reachable(p, choices, true)
-        .map(|(k, need)| Target::Thing {
-            key: k.key,
-            at: k.position,
-            need: Some(need),
-        })
+    best_reachable(p, choices, true).map(|(k, need)| Target::Thing {
+        key: k.key,
+        at: k.position,
+        need: Some(need),
+    })
 }
 
 /// The nearest known box not yet looked inside, other than their store, a
@@ -1065,8 +1138,14 @@ fn supply_best(p: &Perception) -> Option<Target> {
 /// each tier above the first (topside todo Tier 5).
 fn unopened<'a>(p: &Perception<'a>) -> Option<&'a Known> {
     let store = p.game.store().map(|(key, _)| key);
-    let far = |k: &Known| k.position.distance(p.position) - p.game.tier_at(k.position).saturating_sub(1) as f32 * TIER_PULL;
-    let choices = p.memory.known.iter()
+    let far = |k: &Known| {
+        k.position.distance(p.position)
+            - p.game.tier_at(k.position).saturating_sub(1) as f32 * TIER_PULL
+    };
+    let choices = p
+        .memory
+        .known
+        .iter()
         .filter(|k| k.checked_at.is_none() && Some(k.key) != store)
         .map(|k| (k, (), -far(k)));
     best_reachable(p, choices, false).map(|(k, ())| k)
@@ -1082,7 +1161,9 @@ pub fn enter_haul(t: &mut Think, _: &Target) -> Option<Target> {
     let nowhere_to_look = supply_best(p).is_none() && unopened(p).is_none();
     let food = p.game.carries_for_bunker() && (!short || p.bags_full || nowhere_to_look);
     let water = p.game.carried_litres() > 0.0
-        && (!p.game.bunker_short().contains(&Need::Thirst) || p.game.water_room() <= 0.0 || nowhere_to_look);
+        && (!p.game.bunker_short().contains(&Need::Thirst)
+            || p.game.water_room() <= 0.0
+            || nowhere_to_look);
     (food || water).then_some(Target::Thing {
         key: store,
         at,
@@ -1125,7 +1206,10 @@ pub fn enter_look(t: &mut Think, _: &Target) -> Option<Target> {
 }
 
 fn nearest_unchecked<'a>(p: &Perception<'a>, reach: f32) -> Option<&'a Known> {
-    let choices = p.memory.known.iter()
+    let choices = p
+        .memory
+        .known
+        .iter()
         .filter(|k| k.checked_at.is_none())
         .filter_map(|k| {
             let d = k.position.distance_squared(p.position);
@@ -1142,7 +1226,6 @@ pub fn enter_unchecked(t: &mut Think, _: &Target) -> Option<Target> {
         need: None,
     })
 }
-
 
 /// Food and water are out there to be found; rest and safety are not
 /// found by walking off.
@@ -1222,12 +1305,20 @@ pub fn enter_wander(t: &mut Think, _: &Target) -> Option<Target> {
 
 /// Asked to go somewhere: there.
 pub fn enter_asked(t: &mut Think, _: &Target) -> Option<Target> {
-    t.p.asked.map(|at| if t.p.game.standing_order() { Target::Standing(at) } else { Target::Point(at) })
+    t.p.asked.map(|at| {
+        if t.p.game.standing_order() {
+            Target::Standing(at)
+        } else {
+            Target::Point(at)
+        }
+    })
 }
 
 /// Where they were asked to be: wait there, as long as they are asked.
 pub fn wait(t: &mut Think, target: &Target) -> Status {
-    if let Target::Standing(at) = *target && at != t.p.position {
+    if let Target::Standing(at) = *target
+        && at != t.p.position
+    {
         return going(t, target);
     }
     t.act(vec![], None);
@@ -1238,7 +1329,9 @@ pub fn wait(t: &mut Think, target: &Target) -> Status {
 pub fn not_asked(t: &mut Think, target: &Target) -> bool {
     match (t.p.asked, target) {
         (Some(asked), Target::Standing(at)) => !t.p.game.standing_order() || asked != *at,
-        (Some(asked), Target::Point(at)) => t.p.game.standing_order() || asked.distance(*at) > REACH,
+        (Some(asked), Target::Point(at)) => {
+            t.p.game.standing_order() || asked.distance(*at) > REACH
+        }
         _ => true,
     }
 }
@@ -1300,7 +1393,9 @@ pub fn pressing(t: &mut Think, _: &Target) -> bool {
     let p = t.p;
     p.needs.worst_need().1 < NEED_LINE
         || (p.game.store().is_some()
-            && (!p.game.bunker_short().is_empty() || p.game.carries_for_bunker() || p.game.carried_litres() > 0.0))
+            && (!p.game.bunker_short().is_empty()
+                || p.game.carries_for_bunker()
+                || p.game.carried_litres() > 0.0))
 }
 
 // Reaction.
@@ -1353,7 +1448,15 @@ pub fn reaction_ticks(
     personality: &Personality,
     ticks_per_sec: f32,
 ) -> u64 {
-    reaction_ticks_scaled(asleep, fighting, false, rest, personality, 1.0, ticks_per_sec)
+    reaction_ticks_scaled(
+        asleep,
+        fighting,
+        false,
+        rest,
+        personality,
+        1.0,
+        ticks_per_sec,
+    )
 }
 
 // Steering.
@@ -1477,9 +1580,23 @@ pub fn errand(
 /// Flee, break off, fight: a threat in sight or just remembered.
 pub fn fighting_states(s: &mut Vec<StateDef<Brain>>) {
     let first = s.len();
-    s.push(choice(state("flee", Some(ROOT), Some(enter_flee), Some(flee)), Choice::Flee));
-    s.push(choice(state("break off", Some(ROOT), Some(enter_break_off), Some(break_off)), Choice::BreakOff));
-    let mut fight = choice(state("fight", Some(ROOT), Some(enter_combat), Some(fight)), Choice::Fight);
+    s.push(choice(
+        state("flee", Some(ROOT), Some(enter_flee), Some(flee)),
+        Choice::Flee,
+    ));
+    s.push(choice(
+        state(
+            "break off",
+            Some(ROOT),
+            Some(enter_break_off),
+            Some(break_off),
+        ),
+        Choice::BreakOff,
+    ));
+    let mut fight = choice(
+        state("fight", Some(ROOT), Some(enter_combat), Some(fight)),
+        Choice::Fight,
+    );
     fight.transitions.push(when(hurt, ROOT));
     fight.transitions.push(when(past_leash, ROOT));
     s.push(fight);
@@ -1494,7 +1611,12 @@ pub fn fighting_states(s: &mut Vec<StateDef<Brain>>) {
 /// Eat or drink what they carry.
 pub fn eat_carried_state(s: &mut Vec<StateDef<Brain>>) {
     s.push(choice(
-        state("eat what they carry", Some(ROOT), Some(enter_eat_carried), Some(eat_carried)),
+        state(
+            "eat what they carry",
+            Some(ROOT),
+            Some(enter_eat_carried),
+            Some(eat_carried),
+        ),
         Choice::EatCarried,
     ));
 }
@@ -1504,7 +1626,10 @@ pub fn eat_carried_state(s: &mut Vec<StateDef<Brain>>) {
 // Bunker hauling uses a separate errand and must continue even when fed.
 fn supplied_on_way(t: &mut Think, target: &Target) -> bool {
     let need = match *target {
-        Target::Thing { need: Some(need), .. } | Target::Trader { need, .. } => need,
+        Target::Thing {
+            need: Some(need), ..
+        }
+        | Target::Trader { need, .. } => need,
         _ => return false,
     };
     matches!(need, Need::Hunger | Need::Thirst) && t.p.needs.get(need) >= NEED_LINE
@@ -1521,7 +1646,14 @@ pub fn need_states(s: &mut Vec<StateDef<Brain>>) {
 
 /// Trade for a need with someone carrying extra of it.
 pub fn trade_states(s: &mut Vec<StateDef<Brain>>) {
-    let trade = errand(s, "trade for a need", ROOT, enter_trade, "trading", trade_with);
+    let trade = errand(
+        s,
+        "trade for a need",
+        ROOT,
+        enter_trade,
+        "trading",
+        trade_with,
+    );
     s[trade].choice = Some(Choice::Trade);
     s[trade + 1].transitions.push(when(supplied_on_way, ROOT));
     s[trade].transitions.push(when(danger, ROOT));
@@ -1544,22 +1676,35 @@ pub fn asked_states(s: &mut Vec<StateDef<Brain>>) {
 /// nearest unchecked thing, else head out.
 pub fn look_states(s: &mut Vec<StateDef<Brain>>) {
     let look = s.len();
-    let mut parent = choice(state("look", Some(ROOT), Some(enter_look), None), Choice::Look);
+    let mut parent = choice(
+        state("look", Some(ROOT), Some(enter_look), None),
+        Choice::Look,
+    );
     parent.transitions.push(when(danger, ROOT));
     parent.transitions.push(when(asked_now, ROOT));
     parent.transitions.push(when(critical_supply, ROOT));
     parent.transitions.push(when(scheduled_rest, ROOT));
     s.push(parent);
     errand(s, "look at", look, enter_unchecked, "checking", check);
-    let mut head_out = state("head out", Some(look), Some(enter_head_out_need), Some(going));
+    let mut head_out = state(
+        "head out",
+        Some(look),
+        Some(enter_head_out_need),
+        Some(going),
+    );
     head_out.transitions.push(when(knows_better, ROOT));
     s.push(head_out);
 }
 
 /// Nothing presses: stand, or stroll.
 pub fn wander_state(s: &mut Vec<StateDef<Brain>>) {
-    let mut wander = choice(state("wander", Some(ROOT), Some(enter_wander), Some(wander)), Choice::Wander);
-    wander.transitions.push(when(|_, target| matches!(target, Target::None), ROOT));
+    let mut wander = choice(
+        state("wander", Some(ROOT), Some(enter_wander), Some(wander)),
+        Choice::Wander,
+    );
+    wander
+        .transitions
+        .push(when(|_, target| matches!(target, Target::None), ROOT));
     wander.transitions.push(when(danger, ROOT));
     wander.transitions.push(when(pressing, ROOT));
     wander.transitions.push(when(scheduled_rest, ROOT));
@@ -1632,12 +1777,28 @@ mod tests {
         let mut memory = Memory::default();
         memory.see(1, "home", Vec3::ZERO, 1);
         let personality = Personality::default();
-        let worth = |k: &crate::memory::Known, n: Need| if k.kind == "home" && n == Need::Rest { 100.0 } else { 0.0 };
+        let worth = |k: &crate::memory::Known, n: Need| {
+            if k.kind == "home" && n == Need::Rest {
+                100.0
+            } else {
+                0.0
+            }
+        };
         let mut p = perception(&memory, &personality);
         p.worth = &worth;
         p.night = true;
         assert!(sleeps_tonight(&p));
-        assert!(matches!(need_target(&p), Some(Target::Thing { key: 1, need: Some(Need::Rest), .. })), "rested, still home to sleep");
+        assert!(
+            matches!(
+                need_target(&p),
+                Some(Target::Thing {
+                    key: 1,
+                    need: Some(Need::Rest),
+                    ..
+                })
+            ),
+            "rested, still home to sleep"
+        );
         p.behaviour = Behaviour::Guard;
         assert!(!sleeps_tonight(&p), "a guard holds its post");
         p.behaviour = Behaviour::Hunter;
@@ -1645,7 +1806,10 @@ mod tests {
         assert!(!sleeps_tonight(&p), "asked somewhere");
         p.asked = None;
         p.night = false;
-        assert!(need_target(&p).is_none(), "morning: rested, nothing sends them home");
+        assert!(
+            need_target(&p).is_none(),
+            "morning: rested, nothing sends them home"
+        );
     }
 
     #[test]
@@ -1845,7 +2009,10 @@ mod tests {
         let mut p = perception(&memory, &personality);
         let east = |at: Vec3| at.x > 0.0;
         p.standable = &east;
-        let short = Bunker { short: vec![Need::Hunger], ..Bunker::default() };
+        let short = Bunker {
+            short: vec![Need::Hunger],
+            ..Bunker::default()
+        };
         p.game = &short;
         let mut picked = 0;
         for seed in 0..40 {
@@ -2013,7 +2180,12 @@ mod tests {
         let mut t = Think::new(&p, &mut roll);
         assert_eq!(take(&mut t, &fetch), Status::Running);
         assert_eq!(t.do_now, Some(Do::Fill { key: 7 }), "filling");
-        let full = Bunker { store: empty.store, short: empty.short.clone(), carried_litres: 10.0, water_room: 0.0 };
+        let full = Bunker {
+            store: empty.store,
+            short: empty.short.clone(),
+            carried_litres: 10.0,
+            water_room: 0.0,
+        };
         p.game = &full;
         let mut t = Think::new(&p, &mut roll);
         assert_eq!(take(&mut t, &fetch), Status::Succeeded, "full");
@@ -2026,7 +2198,11 @@ mod tests {
         let mut t = Think::new(&p, &mut roll);
         assert_eq!(stock(&mut t, &home), Status::Running);
         assert_eq!(t.do_now, Some(Do::Pour { key: 99 }), "pouring");
-        let poured = Bunker { store: full.store, short: full.short.clone(), ..Bunker::default() };
+        let poured = Bunker {
+            store: full.store,
+            short: full.short.clone(),
+            ..Bunker::default()
+        };
         p.game = &poured;
         let mut t = Think::new(&p, &mut roll);
         assert_eq!(stock(&mut t, &home), Status::Succeeded, "poured");
@@ -2046,20 +2222,35 @@ mod tests {
         p.needs.thirst = 10.0;
         p.worth = &|_, n| if n == Need::Thirst { 50.0 } else { 0.0 };
         p.standable = &|at| at.x > 5.0;
-        assert!(matches!(need_target(&p), Some(Target::Thing { key: 2, .. })));
+        assert!(matches!(
+            need_target(&p),
+            Some(Target::Thing { key: 2, .. })
+        ));
         assert_eq!(unopened(&p).unwrap().key, 2);
         let mut search = Roll::new(1);
-        assert!(matches!(enter_unchecked(&mut Think::new(&p, &mut search), &Target::None),
-            Some(Target::Thing { key: 2, .. })));
+        assert!(matches!(
+            enter_unchecked(&mut Think::new(&p, &mut search), &Target::None),
+            Some(Target::Thing { key: 2, .. })
+        ));
         p.standable = &|_| false;
         assert_eq!(need_target(&p), None);
         assert!(unopened(&p).is_none());
         assert!(enter_unchecked(&mut Think::new(&p, &mut search), &Target::None).is_none());
-        let target = Target::Thing { key: 3, at: Vec3::ZERO, need: Some(Need::Thirst) };
+        let target = Target::Thing {
+            key: 3,
+            at: Vec3::ZERO,
+            need: Some(Need::Thirst),
+        };
         let mut roll = Roll::new(1);
-        assert_eq!(use_it(&mut Think::new(&p, &mut roll), &target), Status::Failed);
+        assert_eq!(
+            use_it(&mut Think::new(&p, &mut roll), &target),
+            Status::Failed
+        );
         p.needs.thirst = FED;
-        assert_eq!(use_it(&mut Think::new(&p, &mut roll), &target), Status::Succeeded);
+        assert_eq!(
+            use_it(&mut Think::new(&p, &mut roll), &target),
+            Status::Succeeded
+        );
     }
 
     #[test]

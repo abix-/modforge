@@ -377,10 +377,13 @@ pub fn group_nearby(parts: &[PartDef], radius: f32, min: usize, max: usize) -> V
         }
         let n = members.len() as f32;
         // Their middle on the ground and their lowest point, in one pass.
-        let (sx, sz, base_y) = members.iter().fold((0.0f32, 0.0f32, f32::MAX), |(sx, sz, y), &j| {
-            let at = parts[j].offset;
-            (sx + at.x, sz + at.z, y.min(at.y))
-        });
+        let (sx, sz, base_y) =
+            members
+                .iter()
+                .fold((0.0f32, 0.0f32, f32::MAX), |(sx, sz, y), &j| {
+                    let at = parts[j].offset;
+                    (sx + at.x, sz + at.z, y.min(at.y))
+                });
         let (cx, cz) = (sx / n, sz / n);
         // Each moved to the group's own frame, and taken.
         let mut group = Vec::with_capacity(members.len());
@@ -1208,18 +1211,32 @@ pub fn tile_plan_at(def: &StructureDef, level: f32) -> Vec<TileRun> {
     // simultaneously hides a partition whenever both halves have a door.
     // A second pass checks the full two-tile approach to framed doors:
     // a one-tile slit can vanish after navigation mesh erosion.
-    fn door_groups(tiles: &Tiles, doorways: &[((i32, i32), (i32, i32))], wide: bool) -> (usize, usize) {
-        let open = |t| tiles.get(&t)
-            .is_some_and(|(k, _, _)| matches!(k, TileKind::Floor | TileKind::Door));
-        let fits = |(x, z)| open((x, z)) && (!wide ||
-            (open((x + 1, z)) && open((x, z + 1)) && open((x + 1, z + 1))));
+    fn door_groups(
+        tiles: &Tiles,
+        doorways: &[((i32, i32), (i32, i32))],
+        wide: bool,
+    ) -> (usize, usize) {
+        let open = |t| {
+            tiles
+                .get(&t)
+                .is_some_and(|(k, _, _)| matches!(k, TileKind::Floor | TileKind::Door))
+        };
+        let fits = |(x, z)| {
+            open((x, z))
+                && (!wide || (open((x + 1, z)) && open((x, z + 1)) && open((x + 1, z + 1))))
+        };
         let mut seen = rustc_hash::FxHashSet::default();
         let mut todo = Vec::new();
         let mut groups = 0;
         for &((x, z), (dx, dz)) in doorways {
             // A wide doorway can be approached from either side of the wall.
-            for start in [(x, z), (x - dx, z - dz)].into_iter().take(if wide { 2 } else { 1 }) {
-                if !fits(start) || !seen.insert(start) { continue; }
+            for start in [(x, z), (x - dx, z - dz)]
+                .into_iter()
+                .take(if wide { 2 } else { 1 })
+            {
+                if !fits(start) || !seen.insert(start) {
+                    continue;
+                }
                 groups += 1;
                 todo.push(start);
                 while let Some((x, z)) = todo.pop() {
@@ -1232,8 +1249,13 @@ pub fn tile_plan_at(def: &StructureDef, level: f32) -> Vec<TileRun> {
                 }
             }
         }
-        let sealed = if wide { 0 } else {
-            tiles.iter().filter(|(t, (k, _, _))| *k == TileKind::Floor && !seen.contains(*t)).count()
+        let sealed = if wide {
+            0
+        } else {
+            tiles
+                .iter()
+                .filter(|(t, (k, _, _))| *k == TileKind::Floor && !seen.contains(*t))
+                .count()
         };
         (groups, sealed)
     }
@@ -1985,7 +2007,11 @@ impl WindowState {
             self.board_hp -= dmg;
             if self.board_hp <= 0.0 {
                 self.boards = self.boards.saturating_sub(1);
-                self.board_hp = if self.boards > 0 { Self::DEFAULT_BOARD_HP } else { 0.0 };
+                self.board_hp = if self.boards > 0 {
+                    Self::DEFAULT_BOARD_HP
+                } else {
+                    0.0
+                };
                 WindowHitOutcome::BoardBroken
             } else {
                 WindowHitOutcome::BoardDamaged
@@ -2859,7 +2885,15 @@ pub fn expected_overlap(a_model: &str, b_model: &str) -> bool {
     fn is_flora(m: &str) -> bool {
         matches!(
             m,
-            "tree" | "pine tree" | "ornamental tree" | "oak" | "birch" | "bush" | "berry bush" | "rock" | "boulder"
+            "tree"
+                | "pine tree"
+                | "ornamental tree"
+                | "oak"
+                | "birch"
+                | "bush"
+                | "berry bush"
+                | "rock"
+                | "boulder"
         )
     }
     (is_surface(a_model) && is_tabletop(b_model))
@@ -2918,7 +2952,8 @@ impl OwnerBuildingStyle {
                     Some("park bench"),
                     Some("baking bench"),
                 )
-            } else if occ.contains("mechanic") || occ.contains("hardware") || occ.contains("smith") {
+            } else if occ.contains("mechanic") || occ.contains("hardware") || occ.contains("smith")
+            {
                 (
                     "Mechanic Workshop",
                     [0.64, 0.68, 0.72],
@@ -3052,8 +3087,10 @@ impl StructureDef {
     pub fn to_modular_pieces(&self, default_grade: u8) -> Vec<ModularPieceSpec> {
         const CELL: f32 = 3.0;
         let mut out: Vec<ModularPieceSpec> = Vec::new();
-        let mut seen_cells: std::collections::BTreeSet<(i32, i32, u32, u8)> = std::collections::BTreeSet::new();
-        let mut seen_edges: std::collections::BTreeSet<(i32, i32, u32, u8)> = std::collections::BTreeSet::new();
+        let mut seen_cells: std::collections::BTreeSet<(i32, i32, u32, u8)> =
+            std::collections::BTreeSet::new();
+        let mut seen_edges: std::collections::BTreeSet<(i32, i32, u32, u8)> =
+            std::collections::BTreeSet::new();
 
         for room in &self.rooms {
             let level = (room.origin.y / 3.0).round().max(0.0) as u32;
@@ -3070,7 +3107,14 @@ impl StructureDef {
                         } else {
                             ModularPieceKind::Floor
                         };
-                        out.push(ModularPieceSpec { kind, cell_x: cx, cell_z: cz, level, edge: 0, grade: default_grade });
+                        out.push(ModularPieceSpec {
+                            kind,
+                            cell_x: cx,
+                            cell_z: cz,
+                            level,
+                            edge: 0,
+                            grade: default_grade,
+                        });
                     }
                     if room.ceiling && seen_cells.insert((cx, cz, level, 1)) {
                         out.push(ModularPieceSpec {
@@ -3102,23 +3146,67 @@ impl StructureDef {
             for cx in min_cx..=max_cx {
                 // North edge (min_cz, side 0) & South edge (max_cz, side 2)
                 if seen_edges.insert((cx, min_cz, level, 0)) {
-                    let k = if cx == mid_cx { opening_kind_for(Side::North) } else { ModularPieceKind::Wall };
-                    out.push(ModularPieceSpec { kind: k, cell_x: cx, cell_z: min_cz, level, edge: 0, grade: default_grade });
+                    let k = if cx == mid_cx {
+                        opening_kind_for(Side::North)
+                    } else {
+                        ModularPieceKind::Wall
+                    };
+                    out.push(ModularPieceSpec {
+                        kind: k,
+                        cell_x: cx,
+                        cell_z: min_cz,
+                        level,
+                        edge: 0,
+                        grade: default_grade,
+                    });
                 }
                 if seen_edges.insert((cx, max_cz, level, 2)) {
-                    let k = if cx == mid_cx { opening_kind_for(Side::South) } else { ModularPieceKind::Wall };
-                    out.push(ModularPieceSpec { kind: k, cell_x: cx, cell_z: max_cz, level, edge: 2, grade: default_grade });
+                    let k = if cx == mid_cx {
+                        opening_kind_for(Side::South)
+                    } else {
+                        ModularPieceKind::Wall
+                    };
+                    out.push(ModularPieceSpec {
+                        kind: k,
+                        cell_x: cx,
+                        cell_z: max_cz,
+                        level,
+                        edge: 2,
+                        grade: default_grade,
+                    });
                 }
             }
             for cz in min_cz..=max_cz {
                 // East edge (max_cx, side 1) & West edge (min_cx, side 3)
                 if seen_edges.insert((max_cx, cz, level, 1)) {
-                    let k = if cz == mid_cz { opening_kind_for(Side::East) } else { ModularPieceKind::Wall };
-                    out.push(ModularPieceSpec { kind: k, cell_x: max_cx, cell_z: cz, level, edge: 1, grade: default_grade });
+                    let k = if cz == mid_cz {
+                        opening_kind_for(Side::East)
+                    } else {
+                        ModularPieceKind::Wall
+                    };
+                    out.push(ModularPieceSpec {
+                        kind: k,
+                        cell_x: max_cx,
+                        cell_z: cz,
+                        level,
+                        edge: 1,
+                        grade: default_grade,
+                    });
                 }
                 if seen_edges.insert((min_cx, cz, level, 3)) {
-                    let k = if cz == mid_cz { opening_kind_for(Side::West) } else { ModularPieceKind::Wall };
-                    out.push(ModularPieceSpec { kind: k, cell_x: min_cx, cell_z: cz, level, edge: 3, grade: default_grade });
+                    let k = if cz == mid_cz {
+                        opening_kind_for(Side::West)
+                    } else {
+                        ModularPieceKind::Wall
+                    };
+                    out.push(ModularPieceSpec {
+                        kind: k,
+                        cell_x: min_cx,
+                        cell_z: cz,
+                        level,
+                        edge: 3,
+                        grade: default_grade,
+                    });
                 }
             }
         }
@@ -3189,25 +3277,42 @@ mod tests {
             origin: Vec3::ZERO,
             interior: Vec3::new(6.0, 3.0, 6.0),
             wall_thickness: 0.2,
-            openings: [Side::North, Side::South].map(|side| Opening {
-                side, offset: 0.0, width: DOOR_BLOCK, sill: 0.0, door: true,
-            }).to_vec(),
+            openings: [Side::North, Side::South]
+                .map(|side| Opening {
+                    side,
+                    offset: 0.0,
+                    width: DOOR_BLOCK,
+                    sill: 0.0,
+                    door: true,
+                })
+                .to_vec(),
             floor: true,
             ceiling: true,
         };
         for (width, accepted) in [(6.0, false), (5.0, false), (4.0, true)] {
             let def = StructureDef {
                 name: "through room".into(),
-                wall_color: [0.5; 3], floor_color: [0.3; 3],
-                rooms: vec![room.clone()], stairs: vec![], hatches: vec![],
+                wall_color: [0.5; 3],
+                floor_color: [0.3; 3],
+                rooms: vec![room.clone()],
+                stairs: vec![],
+                hatches: vec![],
                 furniture: vec![SolidDef {
                     center: Vec3::new(-3.0 + width / 2.0, 0.5, 0.5),
                     size: Vec3::new(width, 1.0, 1.0),
-                    color: [0.5; 3], model: None, yaw: 0.0,
+                    color: [0.5; 3],
+                    model: None,
+                    yaw: 0.0,
                 }],
-                lights: vec![], parts: vec![],
+                lights: vec![],
+                parts: vec![],
             };
-            assert_eq!(tile_plan(&def).iter().any(|r| r.kind == TileKind::Furniture), accepted);
+            assert_eq!(
+                tile_plan(&def)
+                    .iter()
+                    .any(|r| r.kind == TileKind::Furniture),
+                accepted
+            );
         }
     }
 
@@ -3673,9 +3778,15 @@ mod tests {
     #[test]
     fn placement_zones_and_expected_overlap_contract() {
         assert_eq!(placement_zone_for("yard fence"), PlacementZone::ExteriorLot);
-        assert_eq!(placement_zone_for("for sale sign"), PlacementZone::ExteriorLot);
+        assert_eq!(
+            placement_zone_for("for sale sign"),
+            PlacementZone::ExteriorLot
+        );
         assert_eq!(placement_zone_for("park bench"), PlacementZone::ExteriorLot);
-        assert_eq!(placement_zone_for("store awning"), PlacementZone::WallFacade);
+        assert_eq!(
+            placement_zone_for("store awning"),
+            PlacementZone::WallFacade
+        );
         assert_eq!(placement_zone_for("bed"), PlacementZone::Interior);
         assert_eq!(placement_zone_for("pine"), PlacementZone::Wilderness);
         assert_eq!(placement_zone_for("wall wood"), PlacementZone::Structural);
@@ -3700,10 +3811,16 @@ mod tests {
         let room_sz = Vec2::new(6.0, 6.0);
         // Furniture against the north wall (-z) should face south (+z => yaw = 0).
         let north_yaw = inward_wall_yaw(Vec2::new(0.0, -2.5), room_sz, 0);
-        assert!(north_yaw.abs() < 1e-4, "north wall should face +Z, got {north_yaw}");
+        assert!(
+            north_yaw.abs() < 1e-4,
+            "north wall should face +Z, got {north_yaw}"
+        );
         // Furniture against the east wall (+x) should face west (-x => yaw = -PI/2).
         let east_yaw = inward_wall_yaw(Vec2::new(2.5, 0.0), room_sz, 0);
-        assert!((east_yaw + std::f32::consts::FRAC_PI_2).abs() < 1e-4, "east wall should face -X, got {east_yaw}");
+        assert!(
+            (east_yaw + std::f32::consts::FRAC_PI_2).abs() < 1e-4,
+            "east wall should face -X, got {east_yaw}"
+        );
 
         let def = StructureDef {
             name: "yaw_test".to_string(),
@@ -3734,7 +3851,11 @@ mod tests {
             let f = &rot.furniture[0];
             let expected = inward_wall_yaw(Vec2::new(0.0, -2.5), room_sz, q);
             let diff = (f.yaw - expected).sin().abs();
-            assert!(diff < 1e-4, "quarter {q}: yaw {} != expected {expected}", f.yaw);
+            assert!(
+                diff < 1e-4,
+                "quarter {q}: yaw {} != expected {expected}",
+                f.yaw
+            );
         }
     }
 }

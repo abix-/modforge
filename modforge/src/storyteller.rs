@@ -800,7 +800,10 @@ pub fn say(ways: &[String], slots: &[(&str, &str)], seed: u64, salt: u64) -> Opt
         .filter(|way| slots_of(way).all(|slot| slots.iter().any(|(name, _)| *name == slot)))
         .collect();
     let most = fillable.iter().map(|way| slots_of(way).count()).max()?;
-    let fillable: Vec<&String> = fillable.into_iter().filter(|way| slots_of(way).count() == most).collect();
+    let fillable: Vec<&String> = fillable
+        .into_iter()
+        .filter(|way| slots_of(way).count() == most)
+        .collect();
     let way = fillable[crate::roll::salted_index(seed, salt, fillable.len() as u64) as usize];
     let mut words = way.clone();
     for (name, value) in slots {
@@ -2561,7 +2564,10 @@ mod tests {
             .collect();
         // Only the way that says the most of what is known: the landmark.
         assert_eq!(all.len(), 1, "{all:?}");
-        assert!(all.iter().all(|said| said.contains("radio tower")), "{all:?}");
+        assert!(
+            all.iter().all(|said| said.contains("radio tower")),
+            "{all:?}"
+        );
     }
 
     #[test]

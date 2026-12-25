@@ -23,7 +23,9 @@ pub struct VehicleDef {
 }
 
 impl VehicleDef {
-    pub fn needs_fuel(&self) -> bool { self.per_can > 0.0 }
+    pub fn needs_fuel(&self) -> bool {
+        self.per_can > 0.0
+    }
 
     pub fn operable(&self, broken: bool, fuel: f32) -> bool {
         !broken && (!self.needs_fuel() || fuel > 0.0)
@@ -32,11 +34,17 @@ impl VehicleDef {
     /// Pedal vehicles move only with a rider. Their old saved tank value
     /// is irrelevant, including saves written after a garage visit.
     pub fn drive_fuel(&self, fuel: f32, seconds: f32) -> f32 {
-        if self.needs_fuel() { burn(fuel, seconds, true) } else { fuel }
+        if self.needs_fuel() {
+            burn(fuel, seconds, true)
+        } else {
+            fuel
+        }
     }
 
     pub fn service_fuel(&self, fuel: f32, seconds: f32) -> f32 {
-        if !self.needs_fuel() { return fuel; }
+        if !self.needs_fuel() {
+            return fuel;
+        }
         fuel.max((fuel + seconds).min(self.tank))
     }
 }
@@ -53,7 +61,9 @@ pub fn fill(def: &VehicleDef, fuel: f32) -> f32 {
 
 /// Whether the vehicle breaks down in this game minute driven.
 pub fn breaks(def: &VehicleDef, seed: u64, vehicle: u64, minute: u64) -> bool {
-    let mut h = seed ^ vehicle.wrapping_mul(0x9e37_79b9_7f4a_7c15) ^ minute.wrapping_mul(0xbf58_476d_1ce4_e5b9);
+    let mut h = seed
+        ^ vehicle.wrapping_mul(0x9e37_79b9_7f4a_7c15)
+        ^ minute.wrapping_mul(0xbf58_476d_1ce4_e5b9);
     h ^= h >> 31;
     h = h.wrapping_mul(0x94d0_49bb_1331_11eb);
     h ^= h >> 29;
@@ -85,9 +95,21 @@ impl VehicleKind {
 
     pub const fn body(self) -> VehicleBody {
         match self {
-            Self::Car => VehicleBody { half_extents: [1.95, 0.72, 0.88], turn_rate_rad_s: 3.4, accel_m_s2: 14.0 },
-            Self::Truck => VehicleBody { half_extents: [2.25, 0.82, 0.96], turn_rate_rad_s: 2.6, accel_m_s2: 10.0 },
-            Self::Bike => VehicleBody { half_extents: [0.85, 0.55, 0.30], turn_rate_rad_s: 5.2, accel_m_s2: 16.0 },
+            Self::Car => VehicleBody {
+                half_extents: [1.95, 0.72, 0.88],
+                turn_rate_rad_s: 3.4,
+                accel_m_s2: 14.0,
+            },
+            Self::Truck => VehicleBody {
+                half_extents: [2.25, 0.82, 0.96],
+                turn_rate_rad_s: 2.6,
+                accel_m_s2: 10.0,
+            },
+            Self::Bike => VehicleBody {
+                half_extents: [0.85, 0.55, 0.30],
+                turn_rate_rad_s: 5.2,
+                accel_m_s2: 16.0,
+            },
         }
     }
 }
@@ -112,7 +134,11 @@ pub fn steer_vehicle_step(
     turn_rate_rad_s: f32,
     dt: f32,
 ) -> (f32, [f32; 2]) {
-    let yaw = if current_yaw.is_finite() { current_yaw } else { 0.0 };
+    let yaw = if current_yaw.is_finite() {
+        current_yaw
+    } else {
+        0.0
+    };
     let len_sq = desired_move[0] * desired_move[0] + desired_move[1] * desired_move[1];
     if !len_sq.is_finite()
         || len_sq <= 1e-6
@@ -155,7 +181,11 @@ pub fn step_lane_segment(
     turn_rate_rad_s: f32,
     dt: f32,
 ) -> LaneStepResult {
-    let yaw = if current_yaw.is_finite() { current_yaw } else { 0.0 };
+    let yaw = if current_yaw.is_finite() {
+        current_yaw
+    } else {
+        0.0
+    };
     let to_end = [seg_end[0] - cur[0], seg_end[1] - cur[1]];
     let dist_end = (to_end[0] * to_end[0] + to_end[1] * to_end[1]).sqrt();
     let seg = [seg_end[0] - seg_start[0], seg_end[1] - seg_start[1]];
@@ -202,7 +232,13 @@ mod tests {
 
     #[test]
     fn fuel_burns_only_driven_and_breakdowns_follow_the_risk() {
-        let def = VehicleDef { speed: 3.0, tank: 600.0, per_can: 200.0, seats: 2, breakdown: 0.1 };
+        let def = VehicleDef {
+            speed: 3.0,
+            tank: 600.0,
+            per_can: 200.0,
+            seats: 2,
+            breakdown: 0.1,
+        };
         assert_eq!(burn(10.0, 1.0, false), 10.0);
         assert_eq!(burn(10.0, 1.0, true), 9.0);
         assert_eq!(burn(0.5, 1.0, true), 0.0);
@@ -218,7 +254,9 @@ mod tests {
         assert_eq!(VehicleKind::from_index(1), VehicleKind::Truck);
         assert_eq!(VehicleKind::from_index(2), VehicleKind::Bike);
         assert_eq!(VehicleKind::from_index(99), VehicleKind::Car);
-        assert!(VehicleKind::Truck.body().half_extents[0] > VehicleKind::Car.body().half_extents[0]);
+        assert!(
+            VehicleKind::Truck.body().half_extents[0] > VehicleKind::Car.body().half_extents[0]
+        );
         assert!(VehicleKind::Bike.body().turn_rate_rad_s > VehicleKind::Car.body().turn_rate_rad_s);
     }
 
@@ -235,7 +273,10 @@ mod tests {
         // Shortest arc across +PI / -PI boundary.
         let near_pi = std::f32::consts::PI - 0.05;
         let (yaw_wrap, _) = steer_vehicle_step(near_pi, [-1.0, -0.2], 8.0, 3.0, 0.1);
-        assert!(yaw_wrap < 0.0, "expected shortest-arc wrap past +PI, got {yaw_wrap}");
+        assert!(
+            yaw_wrap < 0.0,
+            "expected shortest-arc wrap past +PI, got {yaw_wrap}"
+        );
     }
 
     #[test]

@@ -74,7 +74,10 @@ fn main() -> ExitCode {
             ExitCode::SUCCESS
         }
         Ok(r) => {
-            eprintln!("{op}: {}", r.error.unwrap_or_else(|| "failed, no error given".into()));
+            eprintln!(
+                "{op}: {}",
+                r.error.unwrap_or_else(|| "failed, no error given".into())
+            );
             ExitCode::FAILURE
         }
         Err(e) => {

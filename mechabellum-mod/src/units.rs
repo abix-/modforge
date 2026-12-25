@@ -22,7 +22,10 @@ static SIZES: Mutex<Option<HashMap<i64, (i32, i32)>>> = Mutex::new(None);
 
 /// "{40, 20}" -> (40, 20).
 fn size(text: &str) -> Option<(i32, i32)> {
-    let mut it = text.trim_matches(|c| c == '{' || c == '}').split(',').map(|s| s.trim().parse::<i32>().ok());
+    let mut it = text
+        .trim_matches(|c| c == '{' || c == '}')
+        .split(',')
+        .map(|s| s.trim().parse::<i32>().ok());
     Some((it.next()??, it.next()??))
 }
 
@@ -36,11 +39,16 @@ fn call(o: &MonoObject, method: &str) -> Result<Json, String> {
 
 /// FPoint is fixed point: RawValue / 2^32.
 fn fixed(v: &Json) -> f64 {
-    v.get("RawValue").and_then(Json::as_i64).map(|r| r as f64 / 4_294_967_296.0).unwrap_or(0.0)
+    v.get("RawValue")
+        .and_then(Json::as_i64)
+        .map(|r| r as f64 / 4_294_967_296.0)
+        .unwrap_or(0.0)
 }
 
 fn int(o: &MonoObject, field: &str) -> Result<i64, String> {
-    o.read_field(field)?.as_i64().ok_or_else(|| format!("{field} is not a number"))
+    o.read_field(field)?
+        .as_i64()
+        .ok_or_else(|| format!("{field} is not a number"))
 }
 
 /// The live Config, a Unity object (GRSingletonMonoStatic<Config>).
@@ -78,8 +86,12 @@ fn read_all() -> Result<HashMap<i64, UnitStats>, String> {
     let card_list = object(call(&container, "get_cardDatas")?).ok_or("no cardDatas")?;
     let mut out = HashMap::new();
     for i in 0..card_list.list_len_or_zero()? {
-        let Some(card) = object(card_list.invoke("get_Item", &json!([i]))?) else { continue };
-        let Some(mech) = mechs.get(&int(&card, "mechID")?) else { continue };
+        let Some(card) = object(card_list.invoke("get_Item", &json!([i]))?) else {
+            continue;
+        };
+        let Some(mech) = mechs.get(&int(&card, "mechID")?) else {
+            continue;
+        };
         let id = int(&card, "id")?;
         if let Some(s) = card.read_field("cardBaseSize")?.as_str().and_then(size) {
             SIZES.lock().get_or_insert_with(HashMap::new).insert(id, s);
@@ -97,8 +109,12 @@ fn read_all() -> Result<HashMap<i64, UnitStats>, String> {
         // Some mechs have no main skill (id 0, not in the table), and
         // get_Item on a missing key throws.
         let skill_id = int(mech, "mainSkillID")?;
-        let has_skill = skill_dic.invoke("ContainsKey", &json!([skill_id]))?.as_bool() == Some(true);
-        if has_skill && let Some(skill) = object(skill_dic.invoke("get_Item", &json!([skill_id]))?) {
+        let has_skill = skill_dic
+            .invoke("ContainsKey", &json!([skill_id]))?
+            .as_bool()
+            == Some(true);
+        if has_skill && let Some(skill) = object(skill_dic.invoke("get_Item", &json!([skill_id]))?)
+        {
             u.range = fixed(&call(&skill, "GetAttackRange")?);
             u.attack_interval = fixed(&call(&skill, "GetAttackInterval")?);
             u.splash = fixed(&call(&skill, "GetSplashRange")?);
@@ -117,13 +133,19 @@ pub fn unit(card_id: i64) -> Result<UnitStats, String> {
     if g.is_none() {
         *g = Some(read_all()?);
     }
-    g.as_ref().and_then(|m| m.get(&card_id).cloned()).ok_or_else(|| format!("no card {card_id}"))
+    g.as_ref()
+        .and_then(|m| m.get(&card_id).cloned())
+        .ok_or_else(|| format!("no card {card_id}"))
 }
 
 /// A card's footprint on the deploy field. Main thread only.
 pub fn card_size(card_id: i64) -> Result<(i32, i32), String> {
     unit(card_id)?;
-    SIZES.lock().as_ref().and_then(|m| m.get(&card_id).copied()).ok_or_else(|| format!("no size for card {card_id}"))
+    SIZES
+        .lock()
+        .as_ref()
+        .and_then(|m| m.get(&card_id).copied())
+        .ok_or_else(|| format!("no size for card {card_id}"))
 }
 
 pub fn install() {

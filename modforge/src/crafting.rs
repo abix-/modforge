@@ -13,16 +13,30 @@ use crate::ram_index::DefStore;
 #[derive(Clone, Copy, Debug)]
 pub enum BatchInput {
     None,
-    Farm { milk: u32, eggs: u32 },
+    Farm {
+        milk: u32,
+        eggs: u32,
+    },
     Stock(&'static str, u32),
     Carried(&'static str, u32),
-    Brew { ingredient: &'static str, litres: u32, profile: crate::drug_economy::ChemVector },
+    Brew {
+        ingredient: &'static str,
+        litres: u32,
+        profile: crate::drug_economy::ChemVector,
+    },
 }
 
 impl BatchInput {
     pub fn farm_order(self) -> Option<crate::ecosystem::FarmSupply> {
-        let Self::Farm { milk, eggs } = self else { return None };
-        Some(crate::ecosystem::FarmSupply { milk, eggs, wool: 0, river_fish: 0 })
+        let Self::Farm { milk, eggs } = self else {
+            return None;
+        };
+        Some(crate::ecosystem::FarmSupply {
+            milk,
+            eggs,
+            wool: 0,
+            river_fish: 0,
+        })
     }
 }
 
@@ -61,17 +75,39 @@ pub struct Activity<K> {
 
 impl<K> Activity<K> {
     pub fn busy(jobs: &[Self], citizen: u64, site: [i32; 3]) -> bool {
-        jobs.iter().any(|job| job.citizen == citizen || job.site == site)
+        jobs.iter()
+            .any(|job| job.citizen == citizen || job.site == site)
     }
 
-    pub fn start(recipe: K, citizen: u64, account: u64, site: [i32; 3], price: i64, now: u64, ticks: u64) -> Self {
-        Self { recipe, citizen, account, site, price, due: now.saturating_add(ticks), last_tick: now,
-            served_at: None, served_payer: None }
+    pub fn start(
+        recipe: K,
+        citizen: u64,
+        account: u64,
+        site: [i32; 3],
+        price: i64,
+        now: u64,
+        ticks: u64,
+    ) -> Self {
+        Self {
+            recipe,
+            citizen,
+            account,
+            site,
+            price,
+            due: now.saturating_add(ticks),
+            last_tick: now,
+            served_at: None,
+            served_payer: None,
+        }
     }
 
     pub(crate) fn bill_to(&mut self, account: u64) {
-        if self.account == account { return; }
-        if self.served_at.is_some() { self.served_payer.get_or_insert(self.account); }
+        if self.account == account {
+            return;
+        }
+        if self.served_at.is_some() {
+            self.served_payer.get_or_insert(self.account);
+        }
         self.account = account;
     }
 
@@ -86,28 +122,48 @@ impl<K> Activity<K> {
 
 /// Stage all stacks together. A rejected order leaves the caller's bag intact.
 pub fn fill_order(
-    staged: Inventory, items: &ItemRegistry, goods: &[(&str, u32)], tick: u64,
+    staged: Inventory,
+    items: &ItemRegistry,
+    goods: &[(&str, u32)],
+    tick: u64,
 ) -> Result<Inventory, String> {
-    fill_from(staged, items, goods, tick, crate::world_lifecycle::ResolutionPath::Scavenge)
+    fill_from(
+        staged,
+        items,
+        goods,
+        tick,
+        crate::world_lifecycle::ResolutionPath::Scavenge,
+    )
 }
 
 pub fn fill_from(
-    staged: Inventory, items: &ItemRegistry, goods: &[(&str, u32)], tick: u64,
+    staged: Inventory,
+    items: &ItemRegistry,
+    goods: &[(&str, u32)],
+    tick: u64,
     via: crate::world_lifecycle::ResolutionPath,
 ) -> Result<Inventory, String> {
     fill_labelled(staged, items, goods, tick, via, None)
 }
 
 fn fill_labelled(
-    mut staged: Inventory, items: &ItemRegistry, goods: &[(&str, u32)], tick: u64,
-    via: crate::world_lifecycle::ResolutionPath, label: Option<item::Note>,
+    mut staged: Inventory,
+    items: &ItemRegistry,
+    goods: &[(&str, u32)],
+    tick: u64,
+    via: crate::world_lifecycle::ResolutionPath,
+    label: Option<item::Note>,
 ) -> Result<Inventory, String> {
     for &(id, qty) in goods {
-        let def = items.def(id).ok_or_else(|| format!("Missing item definition for {id}."))?;
+        let def = items
+            .def(id)
+            .ok_or_else(|| format!("Missing item definition for {id}."))?;
         let mut stack = item::create(def, qty, &[], tick as f32, tick).acquired_by(via);
         stack.note = label.clone();
         if staged.add(stack, def.max_stack).is_some() {
-            return Err(format!("Make room for {id} in [Tab], then try again. Nothing was taken."));
+            return Err(format!(
+                "Make room for {id} in [Tab], then try again. Nothing was taken."
+            ));
         }
     }
     Ok(staged)
@@ -115,17 +171,35 @@ fn fill_labelled(
 
 impl ActivitySpec {
     pub const fn service(ticks: u64, fee: i64, treasury: &'static str) -> Self {
-        Self { serving: None, device: None, radius: None, ticks, input: BatchInput::None, goods: &[], shelf: None, fee, treasury }
+        Self {
+            serving: None,
+            device: None,
+            radius: None,
+            ticks,
+            input: BatchInput::None,
+            goods: &[],
+            shelf: None,
+            fee,
+            treasury,
+        }
     }
 
     pub fn powered(&self, town: &crate::universe::UniverseSim) -> bool {
-        self.device.is_none_or(|device| town.municipal_grid.is_device_powered(device))
+        self.device
+            .is_none_or(|device| town.municipal_grid.is_device_powered(device))
     }
 
     /// Leaving an attended activity cancels it, even if the actor returns before the deadline.
-    pub fn advance<K>(&self, job: &mut Activity<K>, now: u64, town: &crate::universe::UniverseSim,
-        distance_squared: Option<f32>) -> bool {
-        if let Some(radius) = self.radius && !distance_squared.is_some_and(|d| d <= radius * radius) {
+    pub fn advance<K>(
+        &self,
+        job: &mut Activity<K>,
+        now: u64,
+        town: &crate::universe::UniverseSim,
+        distance_squared: Option<f32>,
+    ) -> bool {
+        if let Some(radius) = self.radius
+            && !distance_squared.is_some_and(|d| d <= radius * radius)
+        {
             return false;
         }
         job.advance(now, self.powered(town));
@@ -134,41 +208,80 @@ impl ActivitySpec {
 
     /// Optional self-service runs only for a useful portion that fits now.
     /// Urgent needs, medical emergencies and assigned work take precedence.
-    pub fn wants_portion(&self, town: &crate::universe::UniverseSim, account: u64,
-        hp: &crate::combat::Health, needs: &crate::survival::SurvivalStats,
-        bag: &Inventory, belt: Option<&Inventory>, items: &ItemRegistry, tick: u64, site: [i32; 3]) -> bool {
-        if self.serving.is_none() || hp.is_dead() || hp.body.bleeding > 0.0
-            || self.goods.iter().any(|(id, _)| bag.count_with(belt, id) > 0) {
+    pub fn wants_portion(
+        &self,
+        town: &crate::universe::UniverseSim,
+        account: u64,
+        hp: &crate::combat::Health,
+        needs: &crate::survival::SurvivalStats,
+        bag: &Inventory,
+        belt: Option<&Inventory>,
+        items: &ItemRegistry,
+        tick: u64,
+        site: [i32; 3],
+    ) -> bool {
+        if self.serving.is_none()
+            || hp.is_dead()
+            || hp.body.bleeding > 0.0
+            || self
+                .goods
+                .iter()
+                .any(|(id, _)| bag.count_with(belt, id) > 0)
+        {
             return false;
         }
         let useful = match self.input {
-            BatchInput::Brew { ingredient, .. } =>
-                hp.fraction() < 0.75 && bag.count_with(None, ingredient) > 0,
-            BatchInput::Farm { .. } => needs.fraction(crate::survival::Need::Hunger) < 0.60
-                && !std::iter::once(bag).chain(belt).any(|pack|
-                    pack.slots.iter().flatten().any(|s| crate::universe::trade::answers(items, s, crate::survival::Need::Hunger))),
+            BatchInput::Brew { ingredient, .. } => {
+                hp.fraction() < 0.75 && bag.count_with(None, ingredient) > 0
+            }
+            BatchInput::Farm { .. } => {
+                needs.fraction(crate::survival::Need::Hunger) < 0.60
+                    && !std::iter::once(bag).chain(belt).any(|pack| {
+                        pack.slots.iter().flatten().any(|s| {
+                            crate::universe::trade::answers(items, s, crate::survival::Need::Hunger)
+                        })
+                    })
+            }
             _ => false,
         };
-        useful && self.prepare(town, account, self.fee, bag, items, tick, site).is_ok()
+        useful
+            && self
+                .prepare(town, account, self.fee, bag, items, tick, site)
+                .is_ok()
     }
 
     /// Preview and completion use identical checks. Do not hold a cloned bag
     /// across ticks: it would erase anything picked up while the station ran.
     pub fn prepare(
-        &self, town: &crate::universe::UniverseSim, account: u64, price: i64,
-        bag: &Inventory, items: &ItemRegistry, tick: u64, site: [i32; 3],
+        &self,
+        town: &crate::universe::UniverseSim,
+        account: u64,
+        price: i64,
+        bag: &Inventory,
+        items: &ItemRegistry,
+        tick: u64,
+        site: [i32; 3],
     ) -> Result<Inventory, String> {
-        self.stage(town, account, price, bag, items, tick, site).map(|(inventory, _)| inventory)
+        self.stage(town, account, price, bag, items, tick, site)
+            .map(|(inventory, _)| inventory)
     }
 
-    fn stage(&self, town: &crate::universe::UniverseSim, account: u64, price: i64,
-        bag: &Inventory, items: &ItemRegistry, tick: u64, site: [i32; 3],
+    fn stage(
+        &self,
+        town: &crate::universe::UniverseSim,
+        account: u64,
+        price: i64,
+        bag: &Inventory,
+        items: &ItemRegistry,
+        tick: u64,
+        site: [i32; 3],
     ) -> Result<(Inventory, Option<crate::alchemy_brew::AlchemyMastery>), String> {
         if !self.powered(town) {
             return Err("No power at this station.".into());
         }
         if let Some((key, qty)) = self.shelf
-            && town.town_stock.stock_of(key).checked_add(qty).is_none() {
+            && town.town_stock.stock_of(key).checked_add(qty).is_none()
+        {
             return Err("No room on the shelf.".into());
         }
         if !town.can_purchase(account, price, Some(self.treasury), None) {
@@ -176,66 +289,120 @@ impl ActivitySpec {
         }
         let mut staged = bag.clone();
         if let Some(order) = self.input.farm_order()
-            && !town.ecosystem.farm_supply.can_supply(&order) {
-            return Err(format!("Farm supply needs {} milk and {} eggs.", order.milk, order.eggs));
+            && !town.ecosystem.farm_supply.can_supply(&order)
+        {
+            return Err(format!(
+                "Farm supply needs {} milk and {} eggs.",
+                order.milk, order.eggs
+            ));
         }
         match self.input {
-            BatchInput::Stock(key, qty) if town.town_stock.stock_of(key) < qty =>
-                return Err("Out of stock. Wait for a delivery.".into()),
-            BatchInput::Brew { ingredient, litres, .. } => {
+            BatchInput::Stock(key, qty) if town.town_stock.stock_of(key) < qty => {
+                return Err("Out of stock. Wait for a delivery.".into());
+            }
+            BatchInput::Brew {
+                ingredient, litres, ..
+            } => {
                 if !staged.take_with(None, ingredient, 1) {
                     return Err(format!("Bring 1 {ingredient}."));
                 }
-                if litres == 0 || crate::fluid::take_personal_water(&mut staged, items, litres as f32) < litres as f32 {
+                if litres == 0
+                    || crate::fluid::take_personal_water(&mut staged, items, litres as f32)
+                        < litres as f32
+                {
                     return Err(format!("Bring {litres} L of water. You keep the bottle."));
                 }
             }
-            BatchInput::Carried(id, qty) if !staged.take_with(None, id, qty) =>
-                return Err(format!("Bring {qty}x {id}.")),
+            BatchInput::Carried(id, qty) if !staged.take_with(None, id, qty) => {
+                return Err(format!("Bring {qty}x {id}."));
+            }
             _ => {}
         }
-        let (mastery, brew) = if let BatchInput::Brew { ingredient, profile, .. } = self.input {
+        let (mastery, brew) = if let BatchInput::Brew {
+            ingredient,
+            profile,
+            ..
+        } = self.input
+        {
             let mut next = town.alchemy_mastery.clone();
-            let batch = crate::alchemy_brew::synthesize_brew(&[(ingredient, profile)], &mut next, 1)
-                .ok_or("Could not finish the brew.")?;
+            let batch =
+                crate::alchemy_brew::synthesize_brew(&[(ingredient, profile)], &mut next, 1)
+                    .ok_or("Could not finish the brew.")?;
             (Some(next), Some(batch))
-        } else { (None, None) };
-        let label = self.serving.map(|kind|
-            crate::universe::work::Serving::label(kind, account, tick, site, brew.as_ref()));
-        let filled = fill_labelled(staged, items, self.goods, tick, crate::world_lifecycle::ResolutionPath::Craft, label)?;
+        } else {
+            (None, None)
+        };
+        let label = self.serving.map(|kind| {
+            crate::universe::work::Serving::label(kind, account, tick, site, brew.as_ref())
+        });
+        let filled = fill_labelled(
+            staged,
+            items,
+            self.goods,
+            tick,
+            crate::world_lifecycle::ResolutionPath::Craft,
+            label,
+        )?;
         Ok((filled, mastery))
     }
 
     /// Settle inputs, payment and all outputs together at the powered deadline.
     /// A missing item, changed balance or full pack cancels without a debit.
     pub fn settle<K>(
-        &self, job: &Activity<K>, now: u64, town: &mut crate::universe::UniverseSim,
-        bag: &mut Inventory, items: &ItemRegistry,
+        &self,
+        job: &Activity<K>,
+        now: u64,
+        town: &mut crate::universe::UniverseSim,
+        bag: &mut Inventory,
+        items: &ItemRegistry,
         name: &str,
     ) -> Result<(), String> {
-        if now < job.due { return Err("Still processing.".into()); }
-        let origin = self.serving.map_or(job.site, |kind|
-            crate::universe::work::Serving::origin(&town.supply_history, kind, job.site));
-        let (filled, mastery) = self.stage(town, job.account, job.price, bag, items, now, origin)?;
+        if now < job.due {
+            return Err("Still processing.".into());
+        }
+        let origin = self.serving.map_or(job.site, |kind| {
+            crate::universe::work::Serving::origin(&town.supply_history, kind, job.site)
+        });
+        let (filled, mastery) =
+            self.stage(town, job.account, job.price, bag, items, now, origin)?;
         let stock = match self.input {
             BatchInput::Stock(key, qty) => Some((key, qty)),
             _ => None,
         };
         // Preparation checked price, till and supplies under this exclusive borrow.
-        let pay = |town: &mut crate::universe::UniverseSim| town.purchase(job.account, job.price, Some(self.treasury), stock);
+        let pay = |town: &mut crate::universe::UniverseSim| {
+            town.purchase(job.account, job.price, Some(self.treasury), stock)
+        };
         if let Some(order) = self.input.farm_order() {
-            crate::universe::farm::FarmUse { site: job.site, citizen: job.citizen, name }
-                .commit(town, &order, now, pay)?;
+            crate::universe::farm::FarmUse {
+                site: job.site,
+                citizen: job.citizen,
+                name,
+            }
+            .commit(town, &order, now, pay)?;
         } else if !pay(town) {
             return Err("Payment or stock unavailable.".into());
         }
         *bag = filled;
-        if let Some(next) = mastery { town.alchemy_mastery = next; }
-        if let Some(kind) = self.serving {
-            let portions = self.goods.iter().fold(0u32, |n, (_, qty)| n.saturating_add(*qty));
-            crate::universe::work::Serving::prepared(&mut town.supply_history, kind, job, name, portions);
+        if let Some(next) = mastery {
+            town.alchemy_mastery = next;
         }
-        if let Some((key, qty)) = self.shelf { town.town_stock.add_stock(key, qty); }
+        if let Some(kind) = self.serving {
+            let portions = self
+                .goods
+                .iter()
+                .fold(0u32, |n, (_, qty)| n.saturating_add(*qty));
+            crate::universe::work::Serving::prepared(
+                &mut town.supply_history,
+                kind,
+                job,
+                name,
+                portions,
+            );
+        }
+        if let Some((key, qty)) = self.shelf {
+            town.town_stock.add_stock(key, qty);
+        }
         Ok(())
     }
 }
@@ -378,15 +545,33 @@ pub fn required_source(
 
 /// A worker without permission to drop output needs guaranteed pack space.
 /// Count slots freed by the same recipe and never assume a quality merge.
-pub(crate) fn fits_after_crafting(recipe: &RecipeDef, pack: &Inventory, belt: &Inventory,
-    items: &ItemRegistry) -> bool {
-    let Some(output) = items.def(&recipe.output.0) else { return false };
-    if output.max_stack == 0 || recipe.output.1 == 0 { return false; }
-    let Some(plan) = input_plan(recipe, [pack, belt].into_iter(), items) else { return false };
+pub(crate) fn fits_after_crafting(
+    recipe: &RecipeDef,
+    pack: &Inventory,
+    belt: &Inventory,
+    items: &ItemRegistry,
+) -> bool {
+    let Some(output) = items.def(&recipe.output.0) else {
+        return false;
+    };
+    if output.max_stack == 0 || recipe.output.1 == 0 {
+        return false;
+    }
+    let Some(plan) = input_plan(recipe, [pack, belt].into_iter(), items) else {
+        return false;
+    };
     let needed = recipe.output.1.div_ceil(output.max_stack) as usize;
-    pack.slots.iter().enumerate().filter(|(slot, stack)|
-        stack.as_ref().is_none_or(|s| plan.reserved(0, *slot) == s.count))
-        .take(needed).count() == needed
+    pack.slots
+        .iter()
+        .enumerate()
+        .filter(|(slot, stack)| {
+            stack
+                .as_ref()
+                .is_none_or(|s| plan.reserved(0, *slot) == s.count)
+        })
+        .take(needed)
+        .count()
+        == needed
 }
 
 // Exact inputs take precedence over categories. The shared allocation
@@ -434,7 +619,10 @@ pub fn craft_into(
     let mut made = prepare_output(recipe, items, layers, quality_odds, tick as f32, tick)?;
     made.made_day = day;
     plan.spend(std::iter::once(&mut *pack).chain(storage.iter_mut().map(|bag| &mut **bag)));
-    Some(Crafted { overflow: pack.add(made, limit), last_source })
+    Some(Crafted {
+        overflow: pack.add(made, limit),
+        last_source,
+    })
 }
 
 /// Execute a recipe: remove inputs from inventory, create the output
@@ -496,7 +684,9 @@ fn prepare_output(
         let (kind, temperature_c) = match recipe.station {
             StationKind::Furnace => (crate::craft_engine::ProcessKind::HeatSmelt, 1100.0),
             StationKind::Stove => (crate::craft_engine::ProcessKind::HeatSmelt, 210.0),
-            StationKind::ChemistryTable => (crate::craft_engine::ProcessKind::FermentDistill, 120.0),
+            StationKind::ChemistryTable => {
+                (crate::craft_engine::ProcessKind::FermentDistill, 120.0)
+            }
             _ => (crate::craft_engine::ProcessKind::ShapeMachine, 80.0),
         };
         let params = crate::craft_engine::ProcessParams {
@@ -636,12 +826,32 @@ mod tests {
         let recipe = recipes.def("craft knife").unwrap();
         let mut pack = Inventory::new(1);
         pack.slots[0] = storage.remove(0, 2);
-        let result = craft_into(recipe, &mut pack, &mut [&mut storage], &items, &Default::default(), &[], 7.0, 42).unwrap();
+        let result = craft_into(
+            recipe,
+            &mut pack,
+            &mut [&mut storage],
+            &items,
+            &Default::default(),
+            &[],
+            7.0,
+            42,
+        )
+        .unwrap();
         assert!(result.overflow.is_none());
         assert_eq!(pack.count_of("knife"), 1);
         assert_eq!(pack.slots[0].as_ref().unwrap().made_day, 7.0);
         assert_eq!(storage.count_of("scrap"), 7);
-        let full = craft_into(recipe, &mut pack, &mut [&mut storage], &items, &Default::default(), &[], 7.0, 43).unwrap();
+        let full = craft_into(
+            recipe,
+            &mut pack,
+            &mut [&mut storage],
+            &items,
+            &Default::default(),
+            &[],
+            7.0,
+            43,
+        )
+        .unwrap();
         assert_eq!(full.overflow.unwrap().item, "knife");
         assert_eq!(storage.count_of("scrap"), 4);
         assert_eq!((pack.slots.len(), storage.slots.len()), (1, 5));
@@ -653,7 +863,18 @@ mod tests {
         let mut recipe = recipes.def("craft knife").unwrap().clone();
         recipe.inputs.push(("scrap".into(), 8));
         assert!(!can_craft(&recipe, &pack, &items));
-        assert!(craft(&recipe, &mut pack, &items, &Default::default(), &[], 0.0, 42).is_none());
+        assert!(
+            craft(
+                &recipe,
+                &mut pack,
+                &items,
+                &Default::default(),
+                &[],
+                0.0,
+                42
+            )
+            .is_none()
+        );
         assert_eq!(pack.count_of("scrap"), 10);
     }
 
@@ -672,14 +893,34 @@ mod tests {
         let (items, recipes, _) = setup();
         let recipe = recipes.def("craft knife").unwrap();
         let mut empty = Inventory::new(5);
-        assert!(craft(recipe, &mut empty, &items, &Default::default(), &[], 1.0, 42).is_none());
+        assert!(
+            craft(
+                recipe,
+                &mut empty,
+                &items,
+                &Default::default(),
+                &[],
+                1.0,
+                42
+            )
+            .is_none()
+        );
     }
 
     #[test]
     fn craft_rolls_quality_on_output() {
         let (items, recipes, mut inv) = setup();
         let recipe = recipes.def("craft knife").unwrap();
-        let result = craft(recipe, &mut inv, &items, &Default::default(), &[1000], 1.0, 42).unwrap();
+        let result = craft(
+            recipe,
+            &mut inv,
+            &items,
+            &Default::default(),
+            &[1000],
+            1.0,
+            42,
+        )
+        .unwrap();
         assert!(result.quality.is_some());
     }
 

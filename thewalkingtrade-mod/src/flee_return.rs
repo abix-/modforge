@@ -27,7 +27,8 @@ use unityforge::hook::{HOOK_REGISTRY, HookCtx, patch_prefix_ctx};
 
 use crate::ctx_object;
 use unityforge::mono::{
-    LogLevel, MonoObject, invoke_static, json_handle, keep_through_reload, log, owned_object, take_kept,
+    LogLevel, MonoObject, invoke_static, json_handle, keep_through_reload, log, owned_object,
+    take_kept,
 };
 
 /// Saved job clone per hire instance id. The MonoObject keeps the
@@ -73,12 +74,18 @@ const HANDOFF: &str = "twt_flee_return_saved";
 /// list for the next generation, so a hire who fled before the reload
 /// still comes back healed to that job.
 fn hand_over_saved() {
-    let saved: Vec<(i64, MonoObject)> = SAVED.lock().map(|mut s| s.drain().collect()).unwrap_or_default();
+    let saved: Vec<(i64, MonoObject)> = SAVED
+        .lock()
+        .map(|mut s| s.drain().collect())
+        .unwrap_or_default();
     let mut kept = Vec::new();
     for (id, job) in saved {
         match keep_through_reload(job) {
             Ok(h) => kept.push(json!([id, h])),
-            Err(e) => log(LogLevel::Warn, &format!("thewalkingtrade-mod: flee: saved job dropped: {e}")),
+            Err(e) => log(
+                LogLevel::Warn,
+                &format!("thewalkingtrade-mod: flee: saved job dropped: {e}"),
+            ),
         }
     }
     if !kept.is_empty() {
@@ -88,7 +95,9 @@ fn hand_over_saved() {
 
 /// The saved jobs a previous generation handed over, if any.
 fn take_over_saved() {
-    let Some(list) = modforge::handoff::take(HANDOFF) else { return };
+    let Some(list) = modforge::handoff::take(HANDOFF) else {
+        return;
+    };
     let mut n = 0;
     if let Ok(mut saved) = SAVED.lock() {
         for pair in list.as_array().into_iter().flatten() {
@@ -98,7 +107,10 @@ fn take_over_saved() {
             }
         }
     }
-    log(LogLevel::Info, &format!("thewalkingtrade-mod: flee: took over {n} saved job(s)"));
+    log(
+        LogLevel::Info,
+        &format!("thewalkingtrade-mod: flee: took over {n} saved job(s)"),
+    );
 }
 
 fn instance_id(staff: &MonoObject) -> Result<i64, String> {
@@ -118,9 +130,14 @@ fn name_of(staff: &MonoObject) -> String {
 
 extern "C" fn on_flee(ctx: *const c_void) -> i32 {
     let _m = modforge::counters::measure("twt: hook: flee");
-    let Some(staff) = ctx_object(ctx) else { return 0 };
+    let Some(staff) = ctx_object(ctx) else {
+        return 0;
+    };
     if let Err(e) = save_job(&staff) {
-        log(LogLevel::Warn, &format!("thewalkingtrade-mod: flee: save job: {e}"));
+        log(
+            LogLevel::Warn,
+            &format!("thewalkingtrade-mod: flee: save job: {e}"),
+        );
     }
     // Never skip: the hire still flees.
     0
@@ -157,7 +174,9 @@ fn is_fled_job(job: &MonoObject) -> Result<bool, String> {
 
 extern "C" fn on_despawn(ctx: *const c_void) -> i32 {
     let _m = modforge::counters::measure("twt: hook: hire despawn");
-    let Some(staff) = ctx_object(ctx) else { return 0 };
+    let Some(staff) = ctx_object(ctx) else {
+        return 0;
+    };
     match return_to_work(&staff) {
         Ok(true) => 1,
         Ok(false) => 0,
@@ -176,13 +195,17 @@ fn return_to_work(staff: &MonoObject) -> Result<bool, String> {
         return Ok(false);
     }
     let job = staff.invoke("get_Job", &json!([]))?;
-    let Some(jh) = json_handle(&job) else { return Ok(false) };
+    let Some(jh) = json_handle(&job) else {
+        return Ok(false);
+    };
     if !is_fled_job(&owned_object(jh))? {
         // Despawned for another reason (fired, day end): forget it.
         SAVED.lock().unwrap().remove(&id);
         return Ok(false);
     }
-    let Some(saved) = SAVED.lock().unwrap().remove(&id) else { return Ok(false) };
+    let Some(saved) = SAVED.lock().unwrap().remove(&id) else {
+        return Ok(false);
+    };
 
     let dmg = staff.read_field("_damageable")?;
     let dh = json_handle(&dmg).ok_or("hire has no _damageable")?;

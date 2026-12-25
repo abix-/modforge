@@ -44,7 +44,13 @@ impl Skills {
 pub fn lean_odds(odds: &[u64], mastery: f32, lean: f32) -> Vec<u64> {
     odds.iter()
         .enumerate()
-        .map(|(tier, weight)| if tier == 0 { *weight } else { (*weight as f32 * (1.0 + mastery * lean * tier as f32)).round() as u64 })
+        .map(|(tier, weight)| {
+            if tier == 0 {
+                *weight
+            } else {
+                (*weight as f32 * (1.0 + mastery * lean * tier as f32)).round() as u64
+            }
+        })
         .collect()
 }
 

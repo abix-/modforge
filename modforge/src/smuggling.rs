@@ -198,19 +198,31 @@ impl SmugglingNetwork {
             format!("actor_{}", stop.driver_id)
         };
         match action {
-            StopAction::SubmitInspection => {
-                self.inspect_cargo(&stop.checkpoint_id, &actor_key, &stop.cargo, stop.conceal_rating, 0)
-            }
-            StopAction::OfferBribe(amount) => {
-                self.inspect_cargo(&stop.checkpoint_id, &actor_key, &stop.cargo, stop.conceal_rating, amount)
-            }
+            StopAction::SubmitInspection => self.inspect_cargo(
+                &stop.checkpoint_id,
+                &actor_key,
+                &stop.cargo,
+                stop.conceal_rating,
+                0,
+            ),
+            StopAction::OfferBribe(amount) => self.inspect_cargo(
+                &stop.checkpoint_id,
+                &actor_key,
+                &stop.cargo,
+                stop.conceal_rating,
+                amount,
+            ),
             StopAction::PresentForgedManifest => {
                 self.issue_forged_manifest(&actor_key);
-                self.inspect_cargo(&stop.checkpoint_id, &actor_key, &stop.cargo, stop.conceal_rating, 0)
+                self.inspect_cargo(
+                    &stop.checkpoint_id,
+                    &actor_key,
+                    &stop.cargo,
+                    stop.conceal_rating,
+                    0,
+                )
             }
-            StopAction::FleeCheckpoint => InspectionOutcome::Confiscated {
-                seized: Vec::new(),
-            },
+            StopAction::FleeCheckpoint => InspectionOutcome::Confiscated { seized: Vec::new() },
         }
     }
 }

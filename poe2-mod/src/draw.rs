@@ -512,7 +512,12 @@ pub const ATLAS_FONT: Rgb = 0xFFFFFF;
 pub const MAP_GROUPS: &[MapGroup] = &[
     MapGroup {
         name: "Lineage Maps",
-        maps: &["Derelict Mansion", "Sacred Reservoir", "Sealed Vault", "The Jade Isles"],
+        maps: &[
+            "Derelict Mansion",
+            "Sacred Reservoir",
+            "Sealed Vault",
+            "The Jade Isles",
+        ],
         font: rgb(0.0, 0.0, 0.0),
         background: rgb(0.0, 181.0 / 255.0, 33.0 / 255.0),
     },
@@ -699,7 +704,9 @@ pub struct AtlasRoute<'a> {
 
 fn has_content(content: &[String], text: &str) -> bool {
     let text = text.to_ascii_lowercase();
-    content.iter().any(|c| c.to_ascii_lowercase().contains(&text))
+    content
+        .iter()
+        .any(|c| c.to_ascii_lowercase().contains(&text))
 }
 
 /// MatchesCategory over the groups in order: the font and background
@@ -740,9 +747,7 @@ pub fn atlas_border(biome: u8, content: &[String]) -> Option<Rgb> {
 /// MostColorfulColor: the colour with more chroma, the brighter one on
 /// a tie; a route's colour from its group.
 pub fn most_colorful(font: Rgb, background: Rgb) -> Rgb {
-    let parts = |c: Rgb| {
-        [(c >> 16) & 0xFF, (c >> 8) & 0xFF, c & 0xFF].map(|v| v as f32 / 255.0)
-    };
+    let parts = |c: Rgb| [(c >> 16) & 0xFF, (c >> 8) & 0xFF, c & 0xFF].map(|v| v as f32 / 255.0);
     let chroma = |c: Rgb| {
         let p = parts(c);
         p.iter().copied().fold(0.0, f32::max) - p.iter().copied().fold(1.0, f32::min)
@@ -1165,14 +1170,20 @@ mod tests {
         assert_eq!(most_colorful(0x000000, 0xDB00E0), 0xDB00E0);
         // Lineage comes before Corrupted Nexus, which comes before Good.
         let nexus = ["Corruption".to_string(), "Powerful Map Boss".to_string()];
-        assert_eq!(atlas_group("Sealed Vault", &nexus).1, rgb(0.0, 181.0 / 255.0, 33.0 / 255.0));
+        assert_eq!(
+            atlas_group("Sealed Vault", &nexus).1,
+            rgb(0.0, 181.0 / 255.0, 33.0 / 255.0)
+        );
         assert_eq!(atlas_group("Creek", &nexus).0, CORRUPTED_NEXUS);
         assert_eq!(atlas_group("Creek", &[]).0, 0xFFFF00);
         assert_eq!(atlas_group("Nowhere", &[]), (ATLAS_FONT, ATLAS_BACKGROUND));
         // Border: beacon over corruption over ritual over biome.
         let both = ["Vaal Beacon".to_string(), "Corruption".to_string()];
         assert_eq!(atlas_border(2, &both), Some(VAAL_BEACON_BORDER));
-        assert_eq!(atlas_border(2, &["Ritual Altars".to_string()]), Some(RITUAL_BORDER));
+        assert_eq!(
+            atlas_border(2, &["Ritual Altars".to_string()]),
+            Some(RITUAL_BORDER)
+        );
         assert_eq!(atlas_border(2, &[]), Some(rgb(0.0, 0.923, 0.335)));
         assert_eq!(atlas_border(99, &[]), None);
         assert_eq!(atlas_scale((1920.0, 1080.0)), 0.5);
@@ -1208,23 +1219,46 @@ mod tests {
         // Line, two path dots, entry dot; border, background, name,
         // content line; route name box and text. Creek is done: hidden.
         assert_eq!(shapes.len(), 10, "{shapes:#?}");
-        assert!(matches!(shapes[0], Shape::Line { width: 3, color: 0xDB00E0, .. }));
-        let Shape::Circle { color, .. } = &shapes[3] else { panic!() };
+        assert!(matches!(
+            shapes[0],
+            Shape::Line {
+                width: 3,
+                color: 0xDB00E0,
+                ..
+            }
+        ));
+        let Shape::Circle { color, .. } = &shapes[3] else {
+            panic!()
+        };
         assert_eq!(*color, ENTRY_DOT);
         // The name sits at centre - size / 2 + AnchorNudge: 4 chars of 8.
-        let Shape::Text { at, text, color } = &shapes[6] else { panic!() };
+        let Shape::Text { at, text, color } = &shapes[6] else {
+            panic!()
+        };
         assert_eq!((text.as_str(), *color), ("Mesa", 0x000000));
         assert_eq!(*at, [500.0 - 16.0 - 8.5, 300.0 - 8.0 + 45.0]);
-        let Shape::Rect { at: bg, color, .. } = &shapes[5] else { panic!() };
+        let Shape::Rect { at: bg, color, .. } = &shapes[5] else {
+            panic!()
+        };
         assert_eq!((*bg, *color), ([at[0] - 2.5, at[1] - 1.0], 0xDB00E0));
-        let Shape::Text { text, at: line, .. } = &shapes[7] else { panic!() };
+        let Shape::Text { text, at: line, .. } = &shapes[7] else {
+            panic!()
+        };
         assert_eq!(text, "Breach");
         assert_eq!(line[1], at[1] + FONT + 2.0);
-        let Shape::Text { text, at: label, .. } = &shapes[9] else { panic!() };
+        let Shape::Text {
+            text, at: label, ..
+        } = &shapes[9]
+        else {
+            panic!()
+        };
         assert_eq!(text, "Mesa (1)");
         assert_eq!(*label, [450.0 - 32.0, 300.0 - 8.0]);
         // Off the screen: no label.
-        let far = AtlasNode { centre: [5000.0, 300.0], ..nodes.into_iter().next().unwrap() };
+        let far = AtlasNode {
+            centre: [5000.0, 300.0],
+            ..nodes.into_iter().next().unwrap()
+        };
         assert!(atlas(&[far], &[], (1920.0, 1080.0)).is_empty());
     }
 }

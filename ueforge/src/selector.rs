@@ -204,7 +204,9 @@ fn resolve_addr(orig: &str, hex: &str) -> Result<&'static UObject, String> {
         return Err("addr is null".to_string());
     }
     if !ue::uobject::is_live(addr as usize) {
-        return Err(format!("'{orig}' is not a live object (freed, or never one)"));
+        return Err(format!(
+            "'{orig}' is not a live object (freed, or never one)"
+        ));
     }
     // SAFETY: is_live found this address in GObjects.
     Ok(unsafe { &*(addr as *const UObject) })

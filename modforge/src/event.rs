@@ -183,7 +183,12 @@ fn usual_cost() -> u32 {
 }
 
 fn usual_warnings() -> Vec<Warning> {
-    vec![Warning::None, Warning::Sound, Warning::Sky, Warning::Broadcast]
+    vec![
+        Warning::None,
+        Warning::Sound,
+        Warning::Sky,
+        Warning::Broadcast,
+    ]
 }
 
 fn usual_weight() -> u32 {
@@ -323,7 +328,9 @@ impl Director {
     /// The budget to spend in episode `episode`: more when the show is
     /// dull, less when the star is near dead (a dead star is no show).
     pub fn budget(&self, def: &DirectorDef, episode: u32) -> f32 {
-        (def.budget + def.per_episode * episode as f32) * (0.5 + self.boredom) * (1.0 - 0.6 * self.tension)
+        (def.budget + def.per_episode * episode as f32)
+            * (0.5 + self.boredom)
+            * (1.0 - 0.6 * self.tension)
     }
 
     /// How likely `event` is now, against its own weight: trouble when
@@ -334,14 +341,23 @@ impl Director {
             Mood::Gift => 0.4 + self.tension,
             Mood::Strange => 0.6,
         };
-        let seen = self.recent.iter().filter(|(_, g)| *g == event.group).count()
+        let seen = self
+            .recent
+            .iter()
+            .filter(|(_, g)| *g == event.group)
+            .count()
             + self.recent.iter().filter(|(n, _)| *n == event.name).count() * 2;
         f64::from(event.weight) * f64::from(mood.max(0.05)) / (1.0 + seen as f64)
     }
 
     /// Remember `event` was sent, keeping the last `remembers`.
     pub fn sent(&mut self, events: &EventsDef, event: &Event) {
-        let group = events.kinds.iter().find(|k| k.name == event.name).map(|k| k.group.clone()).unwrap_or_default();
+        let group = events
+            .kinds
+            .iter()
+            .find(|k| k.name == event.name)
+            .map(|k| k.group.clone())
+            .unwrap_or_default();
         self.recent.push((event.name.clone(), group));
         while self.recent.len() > events.director.remembers {
             self.recent.remove(0);
@@ -360,14 +376,23 @@ fn share(seed: u64, salt: u64) -> f32 {
 /// The second the next event comes, `from` the last one: a gap within
 /// `pace`, a game day being `day_secs`, rolled from `seed`.
 pub fn next_at(pace: &EventPace, from: f32, day_secs: f32, seed: u64) -> f32 {
-    let (lo, hi) = (pace.gap_days.0.min(pace.gap_days.1), pace.gap_days.0.max(pace.gap_days.1));
+    let (lo, hi) = (
+        pace.gap_days.0.min(pace.gap_days.1),
+        pace.gap_days.0.max(pace.gap_days.1),
+    );
     from + (lo + (hi - lo) * share(seed, 0xE7E7_0100)) * day_secs
 }
 
 /// The director's choice of the next event in episode `episode`, every
 /// layer rolled from `seed`; `night` says whether night twists can come.
 /// None when no event can.
-pub fn choose(events: &EventsDef, director: &Director, episode: u32, night: bool, seed: u64) -> Option<Event> {
+pub fn choose(
+    events: &EventsDef,
+    director: &Director,
+    episode: u32,
+    night: bool,
+    seed: u64,
+) -> Option<Event> {
     let can: Vec<(&EventDef, f64)> = events
         .kinds
         .iter()
@@ -398,15 +423,26 @@ pub fn choose(events: &EventsDef, director: &Director, episode: u32, night: bool
         None => (first, None),
         Some(second) => {
             let trouble = |e: &EventDef| e.mood == Mood::Trouble;
-            let first_wins = if director.viewers < LOW_RATINGS && trouble(first) != trouble(second) {
+            let first_wins = if director.viewers < LOW_RATINGS && trouble(first) != trouble(second)
+            {
                 trouble(first)
             } else {
                 share(seed, 0xE7E7_0220) <= director.viewers.max(0.5)
             };
-            if first_wins { (first, Some(second)) } else { (second, Some(first)) }
+            if first_wins {
+                (first, Some(second))
+            } else {
+                (second, Some(first))
+            }
         }
     };
-    let mut event = layer(events, base, director.budget(&events.director, episode), night, seed);
+    let mut event = layer(
+        events,
+        base,
+        director.budget(&events.director, episode),
+        night,
+        seed,
+    );
     event.voted_down = other.map(|e| e.name.clone());
     Some(event)
 }
@@ -424,7 +460,11 @@ pub fn layer(events: &EventsDef, base: &EventDef, budget: f32, night: bool, seed
         .filter(|t| night || !t.night)
         .collect();
     for k in 0..2u64 {
-        let free: Vec<&TwistDef> = can.iter().copied().filter(|t| !twists.iter().any(|h| h.name == t.name)).collect();
+        let free: Vec<&TwistDef> = can
+            .iter()
+            .copied()
+            .filter(|t| !twists.iter().any(|h| h.name == t.name))
+            .collect();
         // One in two for the first twist, one in four for the second.
         if free.is_empty() || roll(seed, 0xE7E7_0300 + k, 2 << k) != 0 {
             break;
@@ -475,7 +515,12 @@ pub fn layer(events: &EventsDef, base: &EventDef, budget: f32, night: bool, seed
             Does::Spoil | Does::Storm(_) | Does::Home(_) | Does::Aliens(_) => {}
         }
     }
-    let at = |k: u64| base.places.get(roll(seed, 0xE7E7_0500 + k, base.places.len() as u64) as usize).copied().unwrap_or(Place::Town);
+    let at = |k: u64| {
+        base.places
+            .get(roll(seed, 0xE7E7_0500 + k, base.places.len() as u64) as usize)
+            .copied()
+            .unwrap_or(Place::Town)
+    };
     let mut places = vec![at(0)];
     if twice {
         places.push(at(1));
@@ -547,8 +592,13 @@ mod tests {
         let all = events(vec![def("early", 0), def("late", 3)]);
         let director = Director::default();
         for n in 0..20 {
-            assert_eq!(choose(&all, &director, 0, false, n).map(|e| e.name), Some("early".to_string()));
+            assert_eq!(
+                choose(&all, &director, 0, false, n).map(|e| e.name),
+                Some("early".to_string())
+            );
         }
-        assert!((0..50).any(|n| choose(&all, &director, 3, false, n).is_some_and(|e| e.name == "late")));
+        assert!(
+            (0..50).any(|n| choose(&all, &director, 3, false, n).is_some_and(|e| e.name == "late"))
+        );
     }
 }

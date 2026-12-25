@@ -157,7 +157,12 @@ impl FurnaceState {
                         tooling: crate::craft_engine::ToolingTier::GridLatheKiln,
                         ventilated: true,
                     };
-                    let _ = crate::craft_engine::run_process(&[ore_sample], smelt_params, 0, heat as u32);
+                    let _ = crate::craft_engine::run_process(
+                        &[ore_sample],
+                        smelt_params,
+                        0,
+                        heat as u32,
+                    );
                     *self.outputs.entry(rec.output_item.clone()).or_default() += rec.output_qty;
                     produced.push((rec.output_item.clone(), rec.output_qty));
                 }

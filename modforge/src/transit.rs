@@ -27,10 +27,22 @@ impl Default for TownTram {
     fn default() -> Self {
         Self {
             stops: vec![
-                TramStop { name: "North Plaza Stop".into(), pos: [0.0, -34.0] },
-                TramStop { name: "Bakery Corner Stop".into(), pos: [34.0, 0.0] },
-                TramStop { name: "South Market Stop".into(), pos: [0.0, 34.0] },
-                TramStop { name: "Town Hall West Stop".into(), pos: [-34.0, 0.0] },
+                TramStop {
+                    name: "North Plaza Stop".into(),
+                    pos: [0.0, -34.0],
+                },
+                TramStop {
+                    name: "Bakery Corner Stop".into(),
+                    pos: [34.0, 0.0],
+                },
+                TramStop {
+                    name: "South Market Stop".into(),
+                    pos: [0.0, 34.0],
+                },
+                TramStop {
+                    name: "Town Hall West Stop".into(),
+                    pos: [-34.0, 0.0],
+                },
             ],
             current_stop: 0,
             segment_t: 0.0,
@@ -173,16 +185,37 @@ impl Default for TransitNetwork {
             tram: TownTram::default(),
             regional_train: RegionalTrain::default(),
             rowboats: vec![
-                RiverRowboat { id: 1, pos: [162.0, 22.0], yaw: 0.0, rider_actor_id: None },
-                RiverRowboat { id: 2, pos: [162.0, 30.0], yaw: 0.0, rider_actor_id: None },
-                RiverRowboat { id: 3, pos: [162.0, 38.0], yaw: 0.0, rider_actor_id: None },
+                RiverRowboat {
+                    id: 1,
+                    pos: [162.0, 22.0],
+                    yaw: 0.0,
+                    rider_actor_id: None,
+                },
+                RiverRowboat {
+                    id: 2,
+                    pos: [162.0, 30.0],
+                    yaw: 0.0,
+                    rider_actor_id: None,
+                },
+                RiverRowboat {
+                    id: 3,
+                    pos: [162.0, 38.0],
+                    yaw: 0.0,
+                    rider_actor_id: None,
+                },
             ],
         }
     }
 }
 
 impl TransitNetwork {
-    pub fn step(&mut self, dt: f32, day_index: u32, hour_of_day: f32, tram_powered: bool) -> Option<u32> {
+    pub fn step(
+        &mut self,
+        dt: f32,
+        day_index: u32,
+        hour_of_day: f32,
+        tram_powered: bool,
+    ) -> Option<u32> {
         self.tram.step(dt, tram_powered);
         self.regional_train.step(day_index, hour_of_day, dt)
     }

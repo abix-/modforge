@@ -53,7 +53,11 @@ pub fn install() {
     }
     for (name, sig, imm) in [
         ("cleaner_dispose_policy_level", POLICY_SIG, POLICY_IMM),
-        ("cleaner_dispose_valid_work_level", VALID_WORK_SIG, VALID_WORK_IMM),
+        (
+            "cleaner_dispose_valid_work_level",
+            VALID_WORK_SIG,
+            VALID_WORK_IMM,
+        ),
     ] {
         match patch_level(name, sig, imm) {
             Ok(addr) => log(
@@ -83,16 +87,23 @@ fn patch_level(name: &'static str, sig: &str, imm: usize) -> Result<usize, Strin
 /// level 3 perk box to 2 each time it opens, before it draws.
 extern "C" fn on_window_enable(ctx: *const c_void) -> i32 {
     let _m = modforge::counters::measure("twt: hook: cleaner window open");
-    let Some(view) = ctx_object(ctx) else { return 0 };
+    let Some(view) = ctx_object(ctx) else {
+        return 0;
+    };
     if let Err(e) = lower_window(&view) {
-        log(LogLevel::Warn, &format!("thewalkingtrade-mod: cleaner window: {e}"));
+        log(
+            LogLevel::Warn,
+            &format!("thewalkingtrade-mod: cleaner window: {e}"),
+        );
     }
     0
 }
 
 fn lower_window(view: &MonoObject) -> Result<(), String> {
     let arr = view.read_field("_perksSettingsContainers")?;
-    let Some(ah) = json_handle(&arr) else { return Ok(()) };
+    let Some(ah) = json_handle(&arr) else {
+        return Ok(());
+    };
     let boxes = owned_object(ah);
     // Same getters, same order, as the client's count_of.
     let n = boxes
@@ -102,7 +113,9 @@ fn lower_window(view: &MonoObject) -> Result<(), String> {
         .unwrap_or(0);
     for i in 0..n {
         let item = boxes.invoke("get_Item", &json!([i]))?;
-        let Some(ch) = json_handle(&item) else { continue };
+        let Some(ch) = json_handle(&item) else {
+            continue;
+        };
         let c = owned_object(ch);
         if c.read_field("LevelRequirement")?.as_i64() == Some(3) {
             c.write_field("LevelRequirement", &json!(NEW_LEVEL))?;

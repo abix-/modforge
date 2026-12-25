@@ -106,7 +106,9 @@ impl Fortification {
             Fortification::Airlock => 8.0,
             Fortification::SensorGrid => 10.0,
             Fortification::EmpShield => 4.0,
-            Fortification::GeothermalTap | Fortification::LightningRod | Fortification::CapacitorBank => 0.0,
+            Fortification::GeothermalTap
+            | Fortification::LightningRod
+            | Fortification::CapacitorBank => 0.0,
         }
     }
 
@@ -194,7 +196,11 @@ impl Default for BunkerComplex {
 impl BunkerComplex {
     /// Start a bunker with its entry room on subterranean floor 1 (`depth = 1`).
     pub fn new(owner: impl Into<String>, origin: [f32; 2]) -> Self {
-        let entry = RoomCoord { x: 0, z: 0, depth: 1 };
+        let entry = RoomCoord {
+            x: 0,
+            z: 0,
+            depth: 1,
+        };
         let mut rooms = BTreeMap::new();
         rooms.insert(
             entry,
@@ -224,18 +230,33 @@ impl BunkerComplex {
         let material_units = if vertical { 40 * d * d } else { 20 * d };
         let power_draw_kw = 2.0 + (d as f32) * 1.5;
         let ventilation_draw = (d as f32).powf(1.3);
-        DigCost { material_units, power_draw_kw, ventilation_draw, stratum: Stratum::at_depth(d) }
+        DigCost {
+            material_units,
+            power_draw_kw,
+            ventilation_draw,
+            stratum: Stratum::at_depth(d),
+        }
     }
 
     /// Excavate a horizontal wing adjacent to `from` on the same floor (Bunker 1a).
-    pub fn dig_horizontal(&mut self, from: RoomCoord, dx: i32, dz: i32, kind: WingKind) -> Result<DigCost, String> {
+    pub fn dig_horizontal(
+        &mut self,
+        from: RoomCoord,
+        dx: i32,
+        dz: i32,
+        kind: WingKind,
+    ) -> Result<DigCost, String> {
         if dx.abs() + dz.abs() != 1 {
             return Err("horizontal expansion must step by 1 orthogonal cell".to_string());
         }
         if !self.rooms.contains_key(&from) {
             return Err("source bunker room does not exist".to_string());
         }
-        let target = RoomCoord { x: from.x + dx, z: from.z + dz, depth: from.depth };
+        let target = RoomCoord {
+            x: from.x + dx,
+            z: from.z + dz,
+            depth: from.depth,
+        };
         if self.rooms.contains_key(&target) {
             return Err("target room is already excavated".to_string());
         }
@@ -258,7 +279,11 @@ impl BunkerComplex {
         if !self.rooms.contains_key(&from) {
             return Err("source bunker room does not exist".to_string());
         }
-        let target = RoomCoord { x: from.x, z: from.z, depth: from.depth + 1 };
+        let target = RoomCoord {
+            x: from.x,
+            z: from.z,
+            depth: from.depth + 1,
+        };
         if self.rooms.contains_key(&target) {
             return Err("room directly below is already excavated".to_string());
         }
@@ -281,12 +306,18 @@ impl BunkerComplex {
 
     /// Total power draw (kW) across all excavated rooms.
     pub fn total_power_kw(&self) -> f32 {
-        self.rooms.keys().map(|c| Self::dig_cost(c.depth, false).power_draw_kw).sum()
+        self.rooms
+            .keys()
+            .map(|c| Self::dig_cost(c.depth, false).power_draw_kw)
+            .sum()
     }
 
     /// Total ventilation load across all excavated rooms.
     pub fn total_ventilation(&self) -> f32 {
-        self.rooms.keys().map(|c| Self::dig_cost(c.depth, false).ventilation_draw).sum()
+        self.rooms
+            .keys()
+            .map(|c| Self::dig_cost(c.depth, false).ventilation_draw)
+            .sum()
     }
 
     /// Deepest excavated floor (`1` = shallow entry only).
@@ -306,7 +337,11 @@ impl BunkerComplex {
         let shallow = self.rooms.keys().filter(|c| c.depth == 1).count() as f32;
         let deep = self.rooms.keys().filter(|c| c.depth >= 3).count() as f32;
         let base = ((shallow * 0.12) - (deep * 0.04)).clamp(0.05, 1.0);
-        if self.dark_mode { (base * 0.3).clamp(0.02, 1.0) } else { base }
+        if self.dark_mode {
+            (base * 0.3).clamp(0.02, 1.0)
+        } else {
+            base
+        }
     }
 
     /// Count installed LightningRods (for storm energy harvesting).
@@ -382,7 +417,12 @@ impl BunkerComplex {
 
     /// Dig a secret subterranean tunnel from `from` toward world XZ `to` (e.g.,
     /// under the perimeter wall or into a rival bunker's perimeter).
-    pub fn dig_tunnel(&mut self, from: RoomCoord, to: [f32; 2], label: impl Into<String>) -> Result<u32, String> {
+    pub fn dig_tunnel(
+        &mut self,
+        from: RoomCoord,
+        to: [f32; 2],
+        label: impl Into<String>,
+    ) -> Result<u32, String> {
         if !self.rooms.contains_key(&from) {
             return Err("source room does not exist".to_string());
         }
@@ -414,7 +454,11 @@ impl BunkerComplex {
     /// Structural defense rating for bunker assaults (Bunker 2): deeper floors,
     /// vertical shaft bottlenecks, vaults, and fortifications multiply defender strength.
     pub fn defense_rating(&self, garrison_strength: f32) -> f32 {
-        let vaults = self.rooms.values().filter(|r| r.kind == WingKind::Vault).count() as f32;
+        let vaults = self
+            .rooms
+            .values()
+            .filter(|r| r.kind == WingKind::Vault)
+            .count() as f32;
         let shafts = self.rooms.values().filter(|r| r.has_shaft_down).count() as f32;
         let forts: f32 = self
             .rooms
@@ -429,7 +473,12 @@ impl BunkerComplex {
 
     /// Resolve a bunker assault by `attacker` with `attack_strength` against
     /// this bunker's garrison (Bunker 2: symmetric for player, rivals, and aliens).
-    pub fn resolve_assault(&mut self, attacker: &str, attack_strength: f32, garrison_strength: f32) -> AssaultOutcome {
+    pub fn resolve_assault(
+        &mut self,
+        attacker: &str,
+        attack_strength: f32,
+        garrison_strength: f32,
+    ) -> AssaultOutcome {
         let defense = self.defense_rating(garrison_strength);
         if attack_strength > defense {
             let previous_owner = std::mem::replace(&mut self.owner, attacker.to_string());
@@ -439,7 +488,8 @@ impl BunkerComplex {
                 breached: true,
                 attacker_strength: attack_strength,
                 defense_rating: defense,
-                loot_share: ((attack_strength - defense) / attack_strength.max(1.0)).clamp(0.25, 1.0),
+                loot_share: ((attack_strength - defense) / attack_strength.max(1.0))
+                    .clamp(0.25, 1.0),
             }
         } else {
             AssaultOutcome {
@@ -534,14 +584,28 @@ mod tests {
     #[test]
     fn horizontal_and_vertical_expansion_have_distinct_tradeoffs() {
         let mut b = BunkerComplex::new("player", [0.0, 0.0]);
-        let entry = RoomCoord { x: 0, z: 0, depth: 1 };
+        let entry = RoomCoord {
+            x: 0,
+            z: 0,
+            depth: 1,
+        };
         let h_cost = b.dig_horizontal(entry, 1, 0, WingKind::Factory).unwrap();
         let v_cost = b.dig_down(entry, WingKind::Vault).unwrap();
-        assert!(v_cost.material_units > h_cost.material_units, "digging deeper costs more");
-        assert!(v_cost.ventilation_draw > h_cost.ventilation_draw, "deeper floors need more ventilation");
+        assert!(
+            v_cost.material_units > h_cost.material_units,
+            "digging deeper costs more"
+        );
+        assert!(
+            v_cost.ventilation_draw > h_cost.ventilation_draw,
+            "deeper floors need more ventilation"
+        );
         assert_eq!(b.max_depth(), 2);
         assert!(b.rooms[&entry].has_shaft_down);
-        let d2 = RoomCoord { x: 0, z: 0, depth: 2 };
+        let d2 = RoomCoord {
+            x: 0,
+            z: 0,
+            depth: 2,
+        };
         assert!(b.rooms[&d2].has_shaft_up);
         let v3 = b.dig_down(d2, WingKind::Command).unwrap();
         assert_eq!(v3.stratum, Stratum::DeepMineral);

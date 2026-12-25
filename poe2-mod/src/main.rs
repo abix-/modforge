@@ -8,8 +8,8 @@
 
 mod abyss;
 mod atlas;
-mod attack;
 mod atlas_routes;
+mod attack;
 mod buff_bar;
 mod camera;
 mod config;
@@ -974,7 +974,9 @@ fn label_rows(
                             .into_iter()
                             .find(|n| !n.is_empty())
                             .cloned()
-                            .unwrap_or_else(|| item.path.rsplit('/').next().unwrap_or("").to_string()),
+                            .unwrap_or_else(|| {
+                                item.path.rsplit('/').next().unwrap_or("").to_string()
+                            }),
                         distance: (pos[0] - me[0]).hypot(pos[1] - me[1]) / cell,
                         label: rect,
                         rule: rules
@@ -1010,8 +1012,10 @@ fn label_rows(
         .collect::<Vec<LabelRow>>();
     // Chests with no label taken above (eggs, urns: most have none) are
     // clicked on the screen at their middle, as attack aims.
-    let labelled: std::collections::HashSet<u64> =
-        rows.iter().filter_map(|r| r.candidate.as_ref().map(|c| c.key)).collect();
+    let labelled: std::collections::HashSet<u64> = rows
+        .iter()
+        .filter_map(|r| r.candidate.as_ref().map(|c| c.key))
+        .collect();
     let mut unlabelled = Vec::new();
     let s = states::read(&a.mem, a.static_address("Game States")?).map_err(|e| format!("{e:#}"))?;
     if let (Some(in_game), Some(me)) = (s.get("InGameState"), player.position)
@@ -1082,7 +1086,11 @@ struct Click {
 
 /// The move keys toward `ways` and the other move keys, from the
 /// names in config.yaml.
-type RollKeys = (Vec<modforge::input::Key>, Vec<modforge::input::Key>, modforge::input::Key);
+type RollKeys = (
+    Vec<modforge::input::Key>,
+    Vec<modforge::input::Key>,
+    modforge::input::Key,
+);
 
 fn roll_keys(s: &roll::Settings, ways: &[roll::Way]) -> Result<RollKeys, String> {
     use modforge::input::Key;
@@ -1096,7 +1104,11 @@ fn roll_keys(s: &roll::Settings, ways: &[roll::Way]) -> Result<RollKeys, String>
     let mut lift = Vec::new();
     for (way, name) in named {
         let k = Key::parse(name).map_err(|e| format!("roll key {name}: {e}"))?;
-        if ways.contains(&way) { hold.push(k) } else { lift.push(k) }
+        if ways.contains(&way) {
+            hold.push(k)
+        } else {
+            lift.push(k)
+        }
     }
     let press = Key::parse(&s.key).map_err(|e| format!("roll key {}: {e}", s.key))?;
     Ok((hold, lift, press))
@@ -1220,7 +1232,9 @@ fn next_click(
             .and_then(|p| entities::read(&a.mem, p))
             .map_err(|e| format!("{e:#}"))?;
         let cell = terrain::world_per_cell();
-        me_cell = me.position.map(|[x, y, _]| ((x / cell) as i32, (y / cell) as i32));
+        me_cell = me
+            .position
+            .map(|[x, y, _]| ((x / cell) as i32, (y / cell) as i32));
         Some(enemies_and_me(a, area, &me)?)
     } else {
         None
@@ -1230,8 +1244,14 @@ fn next_click(
         && dodge.ready(now)
         && let Some((list, Some(me_screen))) = &found
     {
-        let close: Vec<&attack::Enemy> = list.iter().filter(|e| e.distance <= cfg.roll.danger).collect();
-        if let Some(nearest) = close.iter().min_by(|x, y| x.distance.total_cmp(&y.distance)) {
+        let close: Vec<&attack::Enemy> = list
+            .iter()
+            .filter(|e| e.distance <= cfg.roll.danger)
+            .collect();
+        if let Some(nearest) = close
+            .iter()
+            .min_by(|x, y| x.distance.total_cmp(&y.distance))
+        {
             let points: Vec<[f32; 2]> = close.iter().map(|e| e.screen).collect();
             let ways = roll::ways(roll::away(*me_screen, &points));
             if !ways.is_empty() {
@@ -1264,7 +1284,8 @@ fn next_click(
         }
         let in_range = found.iter().any(|e| e.distance <= cfg.attack.range);
         if let Some(e) = fight.choose(&cfg.attack, &found, now) {
-            let at = modforge::input::human::point_in(e.aim_box(cfg.attack.spread), [0.0, 0.0], rng);
+            let at =
+                modforge::input::human::point_in(e.aim_box(cfg.attack.spread), [0.0, 0.0], rng);
             return Ok(Ok(Click {
                 what: "attack",
                 key: e.key,
@@ -1291,8 +1312,11 @@ fn next_click(
         return Ok(Err("pickup off"));
     }
     let (rows, unlabelled) = label_rows(a, &cfg.rules, &cfg.chests)?;
-    let candidates: Vec<pickup::Candidate> =
-        rows.into_iter().filter_map(|r| r.candidate).chain(unlabelled).collect();
+    let candidates: Vec<pickup::Candidate> = rows
+        .into_iter()
+        .filter_map(|r| r.candidate)
+        .chain(unlabelled)
+        .collect();
     let Some(c) = state.choose(&cfg.pickup, &candidates, now) else {
         return Ok(Err("nothing to pick up"));
     };
@@ -1341,10 +1365,25 @@ fn hands_loop() {
         match &next {
             Ok(Ok(c)) => {
                 let result = if let Some((hold, lift, press)) = &c.roll {
-                    modforge::input::human::press_holding(hold, lift, *press, &cfg.roll.timing, &mut rng)
+                    modforge::input::human::press_holding(
+                        hold,
+                        lift,
+                        *press,
+                        &cfg.roll.timing,
+                        &mut rng,
+                    )
                 } else {
-                    let timing = if c.what == "attack" { &cfg.attack.timing } else { &cfg.pickup.timing };
-                    modforge::input::human::click(modforge::input::Button::Left, c.at, timing, &mut rng)
+                    let timing = if c.what == "attack" {
+                        &cfg.attack.timing
+                    } else {
+                        &cfg.pickup.timing
+                    };
+                    modforge::input::human::click(
+                        modforge::input::Button::Left,
+                        c.at,
+                        timing,
+                        &mut rng,
+                    )
                 };
                 let now = std::time::Instant::now();
                 match c.what {
@@ -1468,7 +1507,9 @@ fn enemies_op(_args: &Json) -> Result<Json, String> {
     // Each with its line of sight from the player, as attack checks it.
     let t = terrain::read_targeting(&a.mem, area).map_err(|e| format!("{e:#}"))?;
     let cell = terrain::world_per_cell();
-    let from = me.position.map(|[x, y, _]| ((x / cell) as i32, (y / cell) as i32));
+    let from = me
+        .position
+        .map(|[x, y, _]| ((x / cell) as i32, (y / cell) as i32));
     let out: Vec<Json> = found
         .iter()
         .map(|e| {
@@ -1492,8 +1533,11 @@ fn ground_labels_op(args: &Json) -> Result<Json, String> {
     let guard = attached()?;
     let a = guard.as_ref().ok_or("not attached")?;
     let (cfg, _) = config::current();
-    let rules: Vec<item_rules::ItemRule> =
-        if args["rules"].is_null() { cfg.rules } else { parse(args, "rules")? };
+    let rules: Vec<item_rules::ItemRule> = if args["rules"].is_null() {
+        cfg.rules
+    } else {
+        parse(args, "rules")?
+    };
     let (rows, unlabelled) = label_rows(a, &rules, &cfg.chests)?;
     let out: Vec<Json> = rows
         .iter()
@@ -1769,9 +1813,9 @@ fn radar_shapes(
             z.reached.insert(i);
         }
     }
-    let due = z.paths_at.is_none_or(|t| {
-        t.elapsed() >= std::time::Duration::from_millis(radar::PATH_RECOMPUTE_MS)
-    });
+    let due = z
+        .paths_at
+        .is_none_or(|t| t.elapsed() >= std::time::Duration::from_millis(radar::PATH_RECOMPUTE_MS));
     if due {
         let t = &z.terrain;
         for (i, (_, cell, with_path)) in z.labels.iter().enumerate() {
@@ -1826,9 +1870,9 @@ fn radar_shapes(
         .get_or_insert_with(Default::default)
         .entry(z.hash)
         .or_default();
-    let scan_due = z.abyss_scan_at.is_none_or(|t| {
-        t.elapsed() >= std::time::Duration::from_millis(abyss::SCAN_MS)
-    });
+    let scan_due = z
+        .abyss_scan_at
+        .is_none_or(|t| t.elapsed() >= std::time::Duration::from_millis(abyss::SCAN_MS));
     if scan_due {
         scan_abyss(a, area, tracked);
         z.abyss_scan_at = Some(std::time::Instant::now());
@@ -1920,7 +1964,11 @@ fn atlas_shapes(
         .map(|r| draw::AtlasRoute {
             name: &r.name,
             hops: r.hops,
-            points: r.path.iter().filter_map(|g| centres.get(g).copied()).collect(),
+            points: r
+                .path
+                .iter()
+                .filter_map(|g| centres.get(g).copied())
+                .collect(),
             color,
         })
         .collect();

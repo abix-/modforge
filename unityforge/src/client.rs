@@ -98,7 +98,10 @@ pub fn assembly_members<S: DeserializeOwned>(api: &Api<S>, assembly: &str) -> Op
         }
         Some(text) => Some(text.to_string()),
         None => {
-            println!("{assembly}: AssemblyMembers failed: {}", r.error.unwrap_or_default());
+            println!(
+                "{assembly}: AssemblyMembers failed: {}",
+                r.error.unwrap_or_default()
+            );
             None
         }
     }
@@ -117,7 +120,10 @@ pub fn assembly_members<S: DeserializeOwned>(api: &Api<S>, assembly: &str) -> Op
 /// Asks the shim first (Il2CppBridge.AssemblyTypeNames, one call for
 /// the whole assembly); the walk below, one round trip per type, is
 /// for a shim loaded before that method existed.
-pub fn assembly_type_names<S: DeserializeOwned>(api: &Api<S>, assembly: &str) -> Option<Vec<String>> {
+pub fn assembly_type_names<S: DeserializeOwned>(
+    api: &Api<S>,
+    assembly: &str,
+) -> Option<Vec<String>> {
     let one = api.op(
         "invoke_static",
         json!({"class": "Unityforge.Shim.Il2CppBridge", "method": "AssemblyTypeNames", "args": [assembly]}),
@@ -138,9 +144,15 @@ pub fn assembly_type_names<S: DeserializeOwned>(api: &Api<S>, assembly: &str) ->
     assembly_type_names_walk(api, assembly)
 }
 
-fn assembly_type_names_walk<S: DeserializeOwned>(api: &Api<S>, assembly: &str) -> Option<Vec<String>> {
+fn assembly_type_names_walk<S: DeserializeOwned>(
+    api: &Api<S>,
+    assembly: &str,
+) -> Option<Vec<String>> {
     let invoke = |h: i64, method: &str, args: Value| {
-        api.op("invoke_method", json!({"handle": h, "method": method, "args": args}))
+        api.op(
+            "invoke_method",
+            json!({"handle": h, "method": method, "args": args}),
+        )
     };
     let release = |h: i64| {
         api.op("release_handle", json!({"handle": h}));
@@ -150,7 +162,10 @@ fn assembly_type_names_walk<S: DeserializeOwned>(api: &Api<S>, assembly: &str) -
         json!({"class": "Il2CppSystem.AppDomain", "method": "get_CurrentDomain", "args": []}),
     );
     let Some(domain_h) = handle_of(&domain.result) else {
-        println!("AppDomain.get_CurrentDomain carried no handle: {:?}", domain.error);
+        println!(
+            "AppDomain.get_CurrentDomain carried no handle: {:?}",
+            domain.error
+        );
         return None;
     };
     let asms = invoke(domain_h, "GetAssemblies", json!([]));
@@ -165,7 +180,12 @@ fn assembly_type_names_walk<S: DeserializeOwned>(api: &Api<S>, assembly: &str) -
         let Some(h) = handle_of(&invoke(asms_h, "get_Item", json!([i])).result) else {
             continue;
         };
-        if invoke(h, "get_FullName", json!([])).result.as_str().unwrap_or("").starts_with(&prefix) {
+        if invoke(h, "get_FullName", json!([]))
+            .result
+            .as_str()
+            .unwrap_or("")
+            .starts_with(&prefix)
+        {
             asm_h = Some(h);
             break;
         }
@@ -202,9 +222,18 @@ fn assembly_type_names_walk<S: DeserializeOwned>(api: &Api<S>, assembly: &str) -
 /// list_methods gives the parameter count only. `class` is the game's
 /// name ("GameRiver.SimpleSimulator"), `assembly` its assembly
 /// ("GRClient"). Methods named in `only` (all when empty).
-pub fn print_method_signatures<S: DeserializeOwned>(api: &Api<S>, class: &str, assembly: &str, only: &[&str]) {
+pub fn print_method_signatures<S: DeserializeOwned>(
+    api: &Api<S>,
+    class: &str,
+    assembly: &str,
+    only: &[&str],
+) {
     let invoke = |h: i64, method: &str, args: Value| {
-        api.op("invoke_method", json!({"handle": h, "method": method, "args": args})).result
+        api.op(
+            "invoke_method",
+            json!({"handle": h, "method": method, "args": args}),
+        )
+        .result
     };
     let ty = api.op(
         "invoke_static",
@@ -214,17 +243,28 @@ pub fn print_method_signatures<S: DeserializeOwned>(api: &Api<S>, class: &str, a
         println!("{class}: Type.GetType carried no handle ({:?})", ty.error);
         return;
     };
-    let base = handle_of(&invoke(t, "get_BaseType", json!([]))).map(|b| invoke(b, "get_FullName", json!([])));
+    let base = handle_of(&invoke(t, "get_BaseType", json!([])))
+        .map(|b| invoke(b, "get_FullName", json!([])));
     println!("{class} (base {}):", base.unwrap_or(Value::Null));
     let Some(methods) = handle_of(&invoke(t, "GetMethods", json!([]))) else {
         println!("  GetMethods carried no handle");
         return;
     };
     for i in 0..count_of(api, methods).unwrap_or(0) {
-        let Some(m) = handle_of(&invoke(methods, "get_Item", json!([i]))) else { continue };
-        let name = invoke(m, "get_Name", json!([])).as_str().unwrap_or("?").to_string();
+        let Some(m) = handle_of(&invoke(methods, "get_Item", json!([i]))) else {
+            continue;
+        };
+        let name = invoke(m, "get_Name", json!([]))
+            .as_str()
+            .unwrap_or("?")
+            .to_string();
         let declaring = handle_of(&invoke(m, "get_DeclaringType", json!([])))
-            .map(|d| invoke(d, "get_FullName", json!([])).as_str().unwrap_or("").to_string())
+            .map(|d| {
+                invoke(d, "get_FullName", json!([]))
+                    .as_str()
+                    .unwrap_or("")
+                    .to_string()
+            })
             .unwrap_or_default();
         if declaring != class || (!only.is_empty() && !only.contains(&name.as_str())) {
             api.op("release_handle", json!({"handle": m}));
@@ -233,10 +273,20 @@ pub fn print_method_signatures<S: DeserializeOwned>(api: &Api<S>, class: &str, a
         let mut params = Vec::new();
         if let Some(ps) = handle_of(&invoke(m, "GetParameters", json!([]))) {
             for j in 0..count_of(api, ps).unwrap_or(0) {
-                let Some(p) = handle_of(&invoke(ps, "get_Item", json!([j]))) else { continue };
-                let pn = invoke(p, "get_Name", json!([])).as_str().unwrap_or("?").to_string();
+                let Some(p) = handle_of(&invoke(ps, "get_Item", json!([j]))) else {
+                    continue;
+                };
+                let pn = invoke(p, "get_Name", json!([]))
+                    .as_str()
+                    .unwrap_or("?")
+                    .to_string();
                 let pt = handle_of(&invoke(p, "get_ParameterType", json!([])))
-                    .map(|h| invoke(h, "get_FullName", json!([])).as_str().unwrap_or("?").to_string())
+                    .map(|h| {
+                        invoke(h, "get_FullName", json!([]))
+                            .as_str()
+                            .unwrap_or("?")
+                            .to_string()
+                    })
                     .unwrap_or_default();
                 params.push(format!("{pt} {pn}"));
                 api.op("release_handle", json!({"handle": p}));
@@ -244,7 +294,12 @@ pub fn print_method_signatures<S: DeserializeOwned>(api: &Api<S>, class: &str, a
             api.op("release_handle", json!({"handle": ps}));
         }
         let ret = handle_of(&invoke(m, "get_ReturnType", json!([])))
-            .map(|h| invoke(h, "get_FullName", json!([])).as_str().unwrap_or("?").to_string())
+            .map(|h| {
+                invoke(h, "get_FullName", json!([]))
+                    .as_str()
+                    .unwrap_or("?")
+                    .to_string()
+            })
             .unwrap_or_default();
         println!("  {name}({}) -> {ret}", params.join(", "));
         api.op("release_handle", json!({"handle": m}));

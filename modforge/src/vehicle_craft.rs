@@ -19,11 +19,23 @@ pub enum ChassisKind {
 /// Swappable vehicle module installed in a chassis bay.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum VehicleModule {
-    Engine { speed_bonus_mps: f32, fuel_burn_mult: f32 },
-    Armor { hp_bonus: f32, weight_kg: f32 },
-    CargoRack { capacity_kg: f32 },
-    TurretMount { weapon_slots: u32 },
-    StormShield { storm_mitigation: f32 },
+    Engine {
+        speed_bonus_mps: f32,
+        fuel_burn_mult: f32,
+    },
+    Armor {
+        hp_bonus: f32,
+        weight_kg: f32,
+    },
+    CargoRack {
+        capacity_kg: f32,
+    },
+    TurretMount {
+        weapon_slots: u32,
+    },
+    StormShield {
+        storm_mitigation: f32,
+    },
 }
 
 /// A custom-built modular vehicle with endless incremental tuning.
@@ -81,7 +93,9 @@ impl CustomVehicle {
             .modules
             .iter()
             .map(|m| match m {
-                VehicleModule::Engine { speed_bonus_mps, .. } => *speed_bonus_mps,
+                VehicleModule::Engine {
+                    speed_bonus_mps, ..
+                } => *speed_bonus_mps,
                 VehicleModule::Armor { weight_kg, .. } => -(weight_kg * 0.005),
                 _ => 0.0,
             })
@@ -132,7 +146,9 @@ mod tests {
             fuel_burn_mult: 1.2,
         }));
         assert!(truck.install(VehicleModule::CargoRack { capacity_kg: 300.0 }));
-        assert!(truck.install(VehicleModule::StormShield { storm_mitigation: 0.45 }));
+        assert!(truck.install(VehicleModule::StormShield {
+            storm_mitigation: 0.45
+        }));
 
         let base_speed = truck.top_speed_mps();
         let base_cargo = truck.cargo_capacity_kg();

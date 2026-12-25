@@ -137,31 +137,63 @@ impl PhoneAppId {
             PhoneAppId::Contacts => "Friends, customer loyalty, and one-tap companion calls.",
             PhoneAppId::Maps => "Open full-screen Town Map with landmarks & active deals.",
             PhoneAppId::Notes => "Active deals, tracked bounties, and live storm/utility radar.",
-            PhoneAppId::Properties => "Real-estate portfolio, owned deeds, rent/day, and utilities.",
+            PhoneAppId::Properties => {
+                "Real-estate portfolio, owned deeds, rent/day, and utilities."
+            }
             PhoneAppId::Recipes => "Discovered Bio-Alchemy compounds and engineered prototypes.",
             PhoneAppId::Bank => "First Suburb Bank balance, loans, and live stock exchange.",
             PhoneAppId::TownWire => "Live local news, town stability, and multiplayer lobby.",
-            PhoneAppId::Delivery => "Order physical supply crates dropped onto your Bunker Loading Pad.",
-            PhoneAppId::Bounties => "Track live town fugitives on the map for 2x Live Capture rewards.",
+            PhoneAppId::Delivery => {
+                "Order physical supply crates dropped onto your Bunker Loading Pad."
+            }
+            PhoneAppId::Bounties => {
+                "Track live town fugitives on the map for 2x Live Capture rewards."
+            }
             PhoneAppId::Vehicles => "Manage parked vehicles, smuggler compartments, and towing.",
             PhoneAppId::Jobs => "Clock into town workplace shifts and collect real hourly wages.",
             PhoneAppId::Gym => "Live RPG skills, boxing combo stats, active buffs, and fight club.",
-            PhoneAppId::Radio => "Tune live 462/510/777 MHz comlink channels and intercept broadcasts.",
-            PhoneAppId::Almanac => "Epistemic fog-of-war log of underground chambers, aliens, and Chaos.",
-            PhoneAppId::Races => "Start live 3D town street races and parkour time trials for cash purses.",
-            PhoneAppId::Vaults => "Plan multi-step town heists with Cell Jam, Getaway & Intel payout multipliers.",
-            PhoneAppId::Bunker => "Excavate bunker wings/deep floors, toggle EMP shields, and check Rested Comfort.",
-            PhoneAppId::Show => "Local cable guide and live broadcast producer feed (epistemically gated).",
-            PhoneAppId::Challenges => "Endless-tier street challenges that auto-pay cash bonuses as you play.",
-            PhoneAppId::Civic => "Mayor campaign approval, town tax rate, and active municipal ordinances.",
-            PhoneAppId::Wilds => "Fishing trophies, farm harvests, foundry smelts, poker P&L, and salvage chains.",
-            PhoneAppId::Arena => "Underground Fight Club championship ladder and loyal town companion pet.",
-            PhoneAppId::Legacy => "Lifetime citizen rank, unlocked mastery titles, and witnessed world events.",
+            PhoneAppId::Radio => {
+                "Tune live 462/510/777 MHz comlink channels and intercept broadcasts."
+            }
+            PhoneAppId::Almanac => {
+                "Epistemic fog-of-war log of underground chambers, aliens, and Chaos."
+            }
+            PhoneAppId::Races => {
+                "Start live 3D town street races and parkour time trials for cash purses."
+            }
+            PhoneAppId::Vaults => {
+                "Plan multi-step town heists with Cell Jam, Getaway & Intel payout multipliers."
+            }
+            PhoneAppId::Bunker => {
+                "Excavate bunker wings/deep floors, toggle EMP shields, and check Rested Comfort."
+            }
+            PhoneAppId::Show => {
+                "Local cable guide and live broadcast producer feed (epistemically gated)."
+            }
+            PhoneAppId::Challenges => {
+                "Endless-tier street challenges that auto-pay cash bonuses as you play."
+            }
+            PhoneAppId::Civic => {
+                "Mayor campaign approval, town tax rate, and active municipal ordinances."
+            }
+            PhoneAppId::Wilds => {
+                "Fishing trophies, farm harvests, foundry smelts, poker P&L, and salvage chains."
+            }
+            PhoneAppId::Arena => {
+                "Underground Fight Club championship ladder and loyal town companion pet."
+            }
+            PhoneAppId::Legacy => {
+                "Lifetime citizen rank, unlocked mastery titles, and witnessed world events."
+            }
             PhoneAppId::OrgHQ => "Found and run organizations, rosters, parcels, and diplomacy.",
             PhoneAppId::FabNet => "Engineering blueprints, factories, robotics fleet, and patents.",
-            PhoneAppId::Crew => "Assign street dealers (20% cut), collect payouts, and track ambushes.",
+            PhoneAppId::Crew => {
+                "Assign street dealers (20% cut), collect payouts, and track ambushes."
+            }
             PhoneAppId::Drops => "Zero-heat dead-drop locker orders hidden around town alleys.",
-            PhoneAppId::ShadowNet => "Sideloaded dark-web bounties, laundering, slicing, and auctions.",
+            PhoneAppId::ShadowNet => {
+                "Sideloaded dark-web bounties, laundering, slicing, and auctions."
+            }
             PhoneAppId::AppStore => "Download and sideload new apps onto your device.",
         }
     }
@@ -369,11 +401,21 @@ impl StreetChallenge {
         self.progress = self.progress.saturating_add(amount);
         let mut payout = 0i64;
         while self.target > 0 && self.progress >= self.target && self.reward_cash > 0 {
-            let Some(total) = payout.checked_add(self.reward_cash) else { break };
-            let Some(tier) = self.tier.checked_add(1) else { break };
-            let Some(target) = self.target.checked_add(1) else { break };
-            let Some(reward) = self.reward_cash.checked_add(150) else { break };
-            if !accept(self) { break; }
+            let Some(total) = payout.checked_add(self.reward_cash) else {
+                break;
+            };
+            let Some(tier) = self.tier.checked_add(1) else {
+                break;
+            };
+            let Some(target) = self.target.checked_add(1) else {
+                break;
+            };
+            let Some(reward) = self.reward_cash.checked_add(150) else {
+                break;
+            };
+            if !accept(self) {
+                break;
+            }
             self.progress -= self.target;
             payout = total;
             self.tier = tier;
@@ -569,10 +611,42 @@ impl PhoneState {
             bunker_emp_shield: false,
             hazard_combos: 0,
             challenges: vec![
-                StreetChallenge { id: 1, title: "Street Brawler".into(), kind: "combat".into(), progress: 0, target: 3, reward_cash: 400, tier: 1 },
-                StreetChallenge { id: 2, title: "Speed Demon".into(), kind: "race".into(), progress: 0, target: 1, reward_cash: 500, tier: 1 },
-                StreetChallenge { id: 3, title: "Mastermind".into(), kind: "heist".into(), progress: 0, target: 1, reward_cash: 750, tier: 1 },
-                StreetChallenge { id: 4, title: "Town Hustler".into(), kind: "hustle".into(), progress: 0, target: 3, reward_cash: 350, tier: 1 },
+                StreetChallenge {
+                    id: 1,
+                    title: "Street Brawler".into(),
+                    kind: "combat".into(),
+                    progress: 0,
+                    target: 3,
+                    reward_cash: 400,
+                    tier: 1,
+                },
+                StreetChallenge {
+                    id: 2,
+                    title: "Speed Demon".into(),
+                    kind: "race".into(),
+                    progress: 0,
+                    target: 1,
+                    reward_cash: 500,
+                    tier: 1,
+                },
+                StreetChallenge {
+                    id: 3,
+                    title: "Mastermind".into(),
+                    kind: "heist".into(),
+                    progress: 0,
+                    target: 1,
+                    reward_cash: 750,
+                    tier: 1,
+                },
+                StreetChallenge {
+                    id: 4,
+                    title: "Town Hustler".into(),
+                    kind: "hustle".into(),
+                    progress: 0,
+                    target: 3,
+                    reward_cash: 350,
+                    tier: 1,
+                },
             ],
             challenges_completed: 0,
             civic: CivicState::default(),
@@ -594,7 +668,13 @@ impl PhoneState {
     }
 
     /// Assign a living NPC as an autonomous street dealer (idempotent by `actor_id`).
-    pub fn assign_dealer(&mut self, actor_id: u64, name: impl Into<String>, cut_pct: f32, pos: [f32; 2]) -> bool {
+    pub fn assign_dealer(
+        &mut self,
+        actor_id: u64,
+        name: impl Into<String>,
+        cut_pct: f32,
+        pos: [f32; 2],
+    ) -> bool {
         if self.dealers.iter().any(|d| d.actor_id == actor_id) {
             return false;
         }
@@ -602,7 +682,10 @@ impl PhoneState {
         self.push_message(
             0,
             name.clone(),
-            format!("I'm on the streets for you now ({:.0}% cut). I'll text when cash is ready!", cut_pct * 100.0),
+            format!(
+                "I'm on the streets for you now ({:.0}% cut). I'll text when cash is ready!",
+                cut_pct * 100.0
+            ),
         );
         self.dealers.push(AssignedDealer {
             actor_id,
@@ -629,7 +712,9 @@ impl PhoneState {
         let Some(idx) = self.dealers.iter().position(|d| d.actor_id == actor_id) else {
             return 0;
         };
-        let Some(net) = self.dealers[idx].proceeds(gross_revenue) else { return 0 };
+        let Some(net) = self.dealers[idx].proceeds(gross_revenue) else {
+            return 0;
+        };
         self.dealers[idx].last_pos = pos;
         self.dealers[idx].under_attack = ambushed;
         let dname = self.dealers[idx].name.clone();
@@ -637,7 +722,10 @@ impl PhoneState {
             self.push_message(
                 tick,
                 dname,
-                format!("HELP! Rival crew jumping me near [{:.0}, {:.0}] - need backup!", pos[0], pos[1]),
+                format!(
+                    "HELP! Rival crew jumping me near [{:.0}, {:.0}] - need backup!",
+                    pos[0], pos[1]
+                ),
             );
             return 0;
         }
@@ -682,7 +770,12 @@ impl PhoneState {
 
     /// Negotiate a higher price (`markup_pct`, e.g. `0.20` = +20%) on a pending `PhoneDeal`.
     /// Higher customer loyalty raises acceptance odds; rejected deals cancel with a text reply!
-    pub fn counter_offer_deal(&mut self, deal_id: u64, markup_pct: f32, seed: u64) -> Result<i64, String> {
+    pub fn counter_offer_deal(
+        &mut self,
+        deal_id: u64,
+        markup_pct: f32,
+        seed: u64,
+    ) -> Result<i64, String> {
         let Some(idx) = self
             .active_deals
             .iter()
@@ -698,9 +791,11 @@ impl PhoneState {
             .find(|c| c.actor_id == buyer_id)
             .map_or(1, |c| c.loyalty) as f32;
         let accept_prob = (0.55 + loyalty * 0.04 - markup_pct * 1.1).clamp(0.10, 0.95);
-        let roll = ((seed.wrapping_mul(6364136223846793005).wrapping_add(deal_id)) % 100) as f32 / 100.0;
+        let roll =
+            ((seed.wrapping_mul(6364136223846793005).wrapping_add(deal_id)) % 100) as f32 / 100.0;
         if roll < accept_prob {
-            let new_pay = ((self.active_deals[idx].payout as f32) * (1.0 + markup_pct)).round() as i64;
+            let new_pay =
+                ((self.active_deals[idx].payout as f32) * (1.0 + markup_pct)).round() as i64;
             self.active_deals[idx].payout = new_pay;
             self.active_deals[idx].accepted = true;
             self.push_message(
@@ -758,13 +853,19 @@ impl PhoneState {
 
     /// Complete an active Dead-Drop Locker deposit.
     pub fn complete_dead_drop(&mut self, drop_id: u64) -> Option<DeadDropOrder> {
-        let idx = self.dead_drops.iter().position(|d| d.id == drop_id && !d.completed)?;
+        let idx = self
+            .dead_drops
+            .iter()
+            .position(|d| d.id == drop_id && !d.completed)?;
         let mut order = self.dead_drops.remove(idx);
         order.completed = true;
         self.push_message(
             0,
             order.buyer_name.clone(),
-            format!("Picked up the drop at {} - wired ${}!", order.locker_name, order.payout),
+            format!(
+                "Picked up the drop at {} - wired ${}!",
+                order.locker_name, order.payout
+            ),
         );
         Some(order)
     }
@@ -797,7 +898,9 @@ impl PhoneState {
         self.push_message(
             0,
             workplace.clone(),
-            format!("Clocked in as {title} (${wage}/shift). Open Jobs at your workplace to finish."),
+            format!(
+                "Clocked in as {title} (${wage}/shift). Open Jobs at your workplace to finish."
+            ),
         );
         self.active_job = Some(ActiveJobShift {
             clocked_out: false,
@@ -842,7 +945,12 @@ impl PhoneState {
     }
 
     /// Start a live 3D street race / parkour time trial.
-    pub fn start_race(&mut self, course_name: impl Into<String>, checkpoints: Vec<[f32; 2]>, purse: i64) {
+    pub fn start_race(
+        &mut self,
+        course_name: impl Into<String>,
+        checkpoints: Vec<[f32; 2]>,
+        purse: i64,
+    ) {
         if checkpoints.is_empty() {
             return;
         }
@@ -857,7 +965,10 @@ impl PhoneState {
         self.push_message(
             0,
             "Street Races",
-            format!("RACE LIVE: {name} (${purse} purse)! Hit Checkpoint 1 at [{:.0}, {:.0}]!", first[0], first[1]),
+            format!(
+                "RACE LIVE: {name} (${purse} purse)! Hit Checkpoint 1 at [{:.0}, {:.0}]!",
+                first[0], first[1]
+            ),
         );
     }
 
@@ -965,7 +1076,11 @@ impl PhoneState {
     pub fn expand_bunker_wing(&mut self) -> u32 {
         self.bunker_wings = self.bunker_wings.max(1) + 1;
         let w = self.bunker_wings;
-        self.push_message(0, "Bunker Systems", format!("Excavated Horizontal Bunker Wing #{w}! More storage & storm-proof comfort."));
+        self.push_message(
+            0,
+            "Bunker Systems",
+            format!("Excavated Horizontal Bunker Wing #{w}! More storage & storm-proof comfort."),
+        );
         w
     }
 
@@ -973,7 +1088,11 @@ impl PhoneState {
     pub fn dig_bunker_depth(&mut self) -> u32 {
         self.bunker_depth = self.bunker_depth.max(1) + 1;
         let d = self.bunker_depth;
-        self.push_message(0, "Bunker Systems", format!("Excavated Deep Bunker Floor -{d}! Protected against deep vertical storms."));
+        self.push_message(
+            0,
+            "Bunker Systems",
+            format!("Excavated Deep Bunker Floor -{d}! Protected against deep vertical storms."),
+        );
         d
     }
 
@@ -986,8 +1105,11 @@ impl PhoneState {
     }
 
     pub fn challenge_bonus(&self, kind: &str, amount: u32) -> i64 {
-        self.challenges.iter().filter(|ch| ch.kind == kind)
-            .map(|ch| ch.clone().advance(amount, |_| true)).fold(0i64, i64::saturating_add)
+        self.challenges
+            .iter()
+            .filter(|ch| ch.kind == kind)
+            .map(|ch| ch.clone().advance(amount, |_| true))
+            .fold(0i64, i64::saturating_add)
     }
 
     /// Used only when the entire bonus has already been paid with a wage.
@@ -1001,8 +1123,12 @@ impl PhoneState {
         let mut finished = Vec::new();
         for ch in &mut self.challenges {
             ch.advance(0, |tier| {
-                let Some(total) = payout.checked_add(tier.reward_cash) else { return false };
-                if !accept(tier) { return false; }
+                let Some(total) = payout.checked_add(tier.reward_cash) else {
+                    return false;
+                };
+                if !accept(tier) {
+                    return false;
+                }
                 payout = total;
                 finished.push((tier.title.clone(), tier.tier, tier.reward_cash));
                 true
@@ -1069,7 +1195,11 @@ impl PhoneState {
 
     /// Accept a pending NPC deal so its meeting point appears on the Town Map.
     pub fn accept_deal(&mut self, deal_id: u64) -> bool {
-        if let Some(d) = self.active_deals.iter_mut().find(|d| d.id == deal_id && !d.completed) {
+        if let Some(d) = self
+            .active_deals
+            .iter_mut()
+            .find(|d| d.id == deal_id && !d.completed)
+        {
             d.accepted = true;
             return true;
         }
@@ -1094,7 +1224,10 @@ impl PhoneState {
         self.push_message(
             0,
             deal.buyer_name.clone(),
-            format!("Pleasure doing business! Sent ${} for {}x {}.", deal.payout, deal.qty, deal.item_id),
+            format!(
+                "Pleasure doing business! Sent ${} for {}x {}.",
+                deal.payout, deal.qty, deal.item_id
+            ),
         );
         Some(deal)
     }
@@ -1320,7 +1453,11 @@ mod tests {
 
         // Wired 3D Computer Desktop Station stays online even during blackout!
         assert!(phone.can_use_app(PhoneAppId::Bank, DeviceMode::DesktopWorkstation, sig_down));
-        assert!(phone.can_use_app(PhoneAppId::ShadowNet, DeviceMode::DesktopWorkstation, sig_down));
+        assert!(phone.can_use_app(
+            PhoneAppId::ShadowNet,
+            DeviceMode::DesktopWorkstation,
+            sig_down
+        ));
     }
 
     #[test]
@@ -1403,7 +1540,14 @@ mod tests {
         let res = phone.counter_offer_deal(d, 0.10, 1);
         assert!(res.is_ok() || res.is_err());
 
-        let dd = phone.post_dead_drop(20, "Tavern Alley Locker", [-31.0, -18.0], "Ghost", "Stim-X", 340);
+        let dd = phone.post_dead_drop(
+            20,
+            "Tavern Alley Locker",
+            [-31.0, -18.0],
+            "Ghost",
+            "Stim-X",
+            340,
+        );
         assert_eq!(phone.dead_drops.len(), 1);
         let done = phone.complete_dead_drop(dd).expect("dead drop completes");
         assert_eq!(done.payout, 340);
@@ -1588,7 +1732,13 @@ mod tests {
         assert_eq!(phone.arena.arena_rank, 1);
         assert_eq!(phone.arena.arena_wins, 9);
         assert_eq!(phone.arena.arena_earnings, 2_700);
-        assert!(phone.legacy.titles.iter().any(|t| t == "Fight Club Champion"));
+        assert!(
+            phone
+                .legacy
+                .titles
+                .iter()
+                .any(|t| t == "Fight Club Champion")
+        );
 
         phone.adopt_pet("Rex", "Town Hound");
         assert_eq!(phone.arena.pet_name.as_deref(), Some("Rex"));

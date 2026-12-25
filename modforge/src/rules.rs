@@ -129,14 +129,21 @@ impl RuleGraph {
                 8 => Effect::StealItem,
                 _ => Effect::Teleport(12.0),
             };
-            rules.push(Rule { trigger, scope, effect });
+            rules.push(Rule {
+                trigger,
+                scope,
+                effect,
+            });
         }
         Self { rules }
     }
 
     /// Mutate this rule graph organically on storm/Chaos exposure (adds 1 new rule).
     pub fn mutate(&mut self, seed: u64) {
-        if let Some(extra) = Self::generate(seed ^ (self.rules.len() as u64 + 1), 1).rules.pop() {
+        if let Some(extra) = Self::generate(seed ^ (self.rules.len() as u64 + 1), 1)
+            .rules
+            .pop()
+        {
             self.rules.push(extra);
         }
     }
@@ -204,9 +211,15 @@ impl RuleGraph {
                 });
                 if depth < max_depth {
                     let next = match r.effect {
-                        Effect::ApplyStimulus(Stimulus::Heat(h)) if h >= 200.0 => Some(Trigger::OnIgnited),
-                        Effect::ApplyStimulus(Stimulus::Electricity(v)) if v >= 20.0 => Some(Trigger::OnArcSurge),
-                        Effect::ApplyStimulus(Stimulus::Jammer(j)) if j >= 0.5 => Some(Trigger::OnSignalBlinded),
+                        Effect::ApplyStimulus(Stimulus::Heat(h)) if h >= 200.0 => {
+                            Some(Trigger::OnIgnited)
+                        }
+                        Effect::ApplyStimulus(Stimulus::Electricity(v)) if v >= 20.0 => {
+                            Some(Trigger::OnArcSurge)
+                        }
+                        Effect::ApplyStimulus(Stimulus::Jammer(j)) if j >= 0.5 => {
+                            Some(Trigger::OnSignalBlinded)
+                        }
                         _ => None,
                     };
                     if let Some(nt) = next {
@@ -245,7 +258,11 @@ mod tests {
             ],
         };
         let fired = graph.fire(Trigger::OnDamaged, 4);
-        assert_eq!(fired.len(), 3, "OnDamaged -> OnArcSurge -> OnSignalBlinded chained cleanly");
+        assert_eq!(
+            fired.len(),
+            3,
+            "OnDamaged -> OnArcSurge -> OnSignalBlinded chained cleanly"
+        );
         assert!(matches!(fired[2].effect, Effect::Teleport(_)));
 
         let gen1 = RuleGraph::generate(77, 3);

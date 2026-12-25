@@ -35,10 +35,19 @@ pub struct FeastBuffs {
 impl FeastBuffs {
     /// Craft a preserved/cooked meal scaled endlessly by `chef_tier`,
     /// delegated through `craft_engine::run_process` (`Craft-N 1b`).
-    pub fn cook_meal(name: impl Into<String>, slot: FoodSlot, chef_tier: u32, rot_immune: bool) -> PreservedMeal {
+    pub fn cook_meal(
+        name: impl Into<String>,
+        slot: FoodSlot,
+        chef_tier: u32,
+        rot_immune: bool,
+    ) -> PreservedMeal {
         let t = chef_tier.max(1) as f32;
         let mult = 1.0 + (t - 1.0) * 0.14;
-        let input = crate::craft_engine::MaterialSample::wheat_dough("Kitchen Pantry", 0.85, (chef_tier as u64) * 13 + 7);
+        let input = crate::craft_engine::MaterialSample::wheat_dough(
+            "Kitchen Pantry",
+            0.85,
+            (chef_tier as u64) * 13 + 7,
+        );
         let params = crate::craft_engine::ProcessParams {
             kind: crate::craft_engine::ProcessKind::HeatSmelt,
             temperature_c: 200.0,
@@ -96,9 +105,24 @@ mod tests {
     #[test]
     fn feast_buffs_stack_three_food_slots_and_scale_endlessly() {
         let mut buffs = FeastBuffs::default();
-        buffs.eat(FeastBuffs::cook_meal("Smoked Wolf Jerky", FoodSlot::Protein, 1, true));
-        buffs.eat(FeastBuffs::cook_meal("Bunker Sourdough", FoodSlot::Grain, 1, false));
-        buffs.eat(FeastBuffs::cook_meal("Storm-Moss Tea", FoodSlot::Elixir, 5, true));
+        buffs.eat(FeastBuffs::cook_meal(
+            "Smoked Wolf Jerky",
+            FoodSlot::Protein,
+            1,
+            true,
+        ));
+        buffs.eat(FeastBuffs::cook_meal(
+            "Bunker Sourdough",
+            FoodSlot::Grain,
+            1,
+            false,
+        ));
+        buffs.eat(FeastBuffs::cook_meal(
+            "Storm-Moss Tea",
+            FoodSlot::Elixir,
+            5,
+            true,
+        ));
 
         assert_eq!(buffs.active.len(), 3);
         assert!(buffs.total_hp_bonus() > 105.0);
@@ -106,7 +130,12 @@ mod tests {
 
         // Eating a higher-tier Protein replaces the old Protein slot rather than cheesing infinite slots.
         let before_hp = buffs.total_hp_bonus();
-        buffs.eat(FeastBuffs::cook_meal("Masterwork Feast Roast", FoodSlot::Protein, 10, true));
+        buffs.eat(FeastBuffs::cook_meal(
+            "Masterwork Feast Roast",
+            FoodSlot::Protein,
+            10,
+            true,
+        ));
         assert_eq!(buffs.active.len(), 3);
         assert!(buffs.total_hp_bonus() > before_hp + 45.0);
     }

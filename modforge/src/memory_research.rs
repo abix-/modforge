@@ -59,12 +59,9 @@ pub fn rip_sites_reply(
     args: &Value,
 ) -> Result<Value, String> {
     let sig = args["sig"].as_str().ok_or("sig missing")?;
-    let sites = crate::patterns::sleuth::rip_sites(
-        image,
-        sig,
-        Some(crate::patterns::sleuth::TEXT_SECTION),
-    )
-    .map_err(|e| format!("{e:#}"))?;
+    let sites =
+        crate::patterns::sleuth::rip_sites(image, sig, Some(crate::patterns::sleuth::TEXT_SECTION))
+            .map_err(|e| format!("{e:#}"))?;
     let rows: Vec<Value> = sites
         .iter()
         .map(|(operand, target)| {

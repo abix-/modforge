@@ -35,15 +35,38 @@ static GROWN: Mutex<Vec<(MonoObject, Json)>> = Mutex::new(Vec::new());
 
 pub fn install() {
     let results = [
-        patch_prefix_ctx(PROVIDER, "GetConsumableItemsPresentFromBox", HookCtx::Arg0, grow_box),
-        patch_prefix_ctx(PROVIDER, "GetConsumableItemsPresentFromBoxes", HookCtx::Arg0, grow_boxes),
-        patch_postfix_result(PROVIDER, "GetConsumableItemsPresentFromBox", &json!({}), restore),
-        patch_postfix_result(PROVIDER, "GetConsumableItemsPresentFromBoxes", &json!({}), restore),
+        patch_prefix_ctx(
+            PROVIDER,
+            "GetConsumableItemsPresentFromBox",
+            HookCtx::Arg0,
+            grow_box,
+        ),
+        patch_prefix_ctx(
+            PROVIDER,
+            "GetConsumableItemsPresentFromBoxes",
+            HookCtx::Arg0,
+            grow_boxes,
+        ),
+        patch_postfix_result(
+            PROVIDER,
+            "GetConsumableItemsPresentFromBox",
+            &json!({}),
+            restore,
+        ),
+        patch_postfix_result(
+            PROVIDER,
+            "GetConsumableItemsPresentFromBoxes",
+            &json!({}),
+            restore,
+        ),
     ];
     for r in results {
         match r {
             Ok(h) => HOOK_REGISTRY.register(h),
-            Err(e) => log(LogLevel::Error, &format!("thewalkingtrade-mod: craft reach FAILED: {e}")),
+            Err(e) => log(
+                LogLevel::Error,
+                &format!("thewalkingtrade-mod: craft reach FAILED: {e}"),
+            ),
         }
     }
 }
@@ -52,7 +75,10 @@ extern "C" fn grow_box(ctx: *const c_void) -> i32 {
     let _m = modforge::counters::measure("twt: hook: craft lookup grow");
     let Some(b) = ctx_object(ctx) else { return 0 };
     if let Err(e) = grow(b) {
-        log(LogLevel::Warn, &format!("thewalkingtrade-mod: craft reach: {e}"));
+        log(
+            LogLevel::Warn,
+            &format!("thewalkingtrade-mod: craft reach: {e}"),
+        );
     }
     0
 }
@@ -74,7 +100,10 @@ extern "C" fn grow_boxes(ctx: *const c_void) -> i32 {
         Ok(())
     };
     if let Err(e) = each() {
-        log(LogLevel::Warn, &format!("thewalkingtrade-mod: craft reach: {e}"));
+        log(
+            LogLevel::Warn,
+            &format!("thewalkingtrade-mod: craft reach: {e}"),
+        );
     }
     0
 }
@@ -84,7 +113,10 @@ fn grow(b: MonoObject) -> Result<(), String> {
     let mult = settings().get().craft_bench_multiplier;
     let size = b.invoke("get_size", &json!([]))?;
     let (x, y, z) = modforge::client::parse_vec3(&size).ok_or_else(|| format!("size {size}"))?;
-    b.invoke("set_size", &json!([{"x": x * mult, "y": y * mult, "z": z * mult}]))?;
+    b.invoke(
+        "set_size",
+        &json!([{"x": x * mult, "y": y * mult, "z": z * mult}]),
+    )?;
     GROWN
         .lock()
         .map_err(|e| e.to_string())?
@@ -104,7 +136,10 @@ extern "C" fn restore(
     // The argument handle is ours to release.
     // SAFETY: the shim passes NUL-terminated JSON valid for the call.
     let args = unsafe { CStr::from_ptr(args) }.to_str().unwrap_or("[]");
-    if let Some(h) = serde_json::from_str::<Json>(args).ok().and_then(|a| a.get(0).and_then(json_handle)) {
+    if let Some(h) = serde_json::from_str::<Json>(args)
+        .ok()
+        .and_then(|a| a.get(0).and_then(json_handle))
+    {
         drop(owned_object(h));
     }
     let grown: Vec<_> = match GROWN.lock() {
@@ -113,7 +148,10 @@ extern "C" fn restore(
     };
     for (b, size) in grown {
         if let Err(e) = b.invoke("set_size", &json!([size])) {
-            log(LogLevel::Warn, &format!("thewalkingtrade-mod: craft reach restore: {e}"));
+            log(
+                LogLevel::Warn,
+                &format!("thewalkingtrade-mod: craft reach restore: {e}"),
+            );
         }
     }
     -1

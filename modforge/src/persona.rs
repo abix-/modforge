@@ -50,7 +50,10 @@ impl Persona {
         use crate::statetree::Target;
         self.memory.move_person(from, to);
         if let Target::Trader { who, .. } | Target::Threat { who, .. } = &mut self.doing.target
-            && *who == from { *who = to; }
+            && *who == from
+        {
+            *who = to;
+        }
     }
 
     /// Keep the retired person's history but end tasks addressed to their
@@ -80,7 +83,14 @@ impl Persona {
             Err(error) if error.kind() == io::ErrorKind::NotFound => Rest::default(),
             Err(error) => return Err(error),
         };
-        Ok(Self { profile, memory, needs: rest.needs, personality: rest.personality, skills: rest.skills, doing: rest.doing })
+        Ok(Self {
+            profile,
+            memory,
+            needs: rest.needs,
+            personality: rest.personality,
+            skills: rest.skills,
+            doing: rest.doing,
+        })
     }
 
     /// The named person in their folder, made on first use: every game
@@ -95,9 +105,18 @@ impl Persona {
     /// then moved in.
     pub fn save(&self, directory: &Path) -> io::Result<()> {
         fs::create_dir_all(directory)?;
-        write_whole(directory, "profile.json", &serde_json::to_vec_pretty(&self.profile)?)?;
+        write_whole(
+            directory,
+            "profile.json",
+            &serde_json::to_vec_pretty(&self.profile)?,
+        )?;
         save_memory(directory, &self.memory)?;
-        let rest = Rest { needs: self.needs, personality: self.personality, skills: self.skills.clone(), doing: self.doing };
+        let rest = Rest {
+            needs: self.needs,
+            personality: self.personality,
+            skills: self.skills.clone(),
+            doing: self.doing,
+        };
         write_whole(directory, "persona.json", &serde_json::to_vec(&rest)?)
     }
 }
@@ -171,7 +190,9 @@ pub fn save_memory(directory: &Path, memory: &Memory) -> io::Result<()> {
 /// `Memory` (an Unreal actor's name): the same name, the same key, in every
 /// session (FNV-1a).
 pub fn key_of(name: &str) -> u64 {
-    name.bytes().fold(0xcbf2_9ce4_8422_2325, |h, b| (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3))
+    name.bytes().fold(0xcbf2_9ce4_8422_2325, |h, b| {
+        (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3)
+    })
 }
 
 /// What a game writes to host a Persona (authority.md "Binder": eyes and
@@ -300,14 +321,33 @@ mod tests {
 
     #[test]
     fn needs_drain_through_a_think_only_when_the_game_asks() {
-        let tree = StateTree { states: vec![state("root", None)] };
+        let tree = StateTree {
+            states: vec![state("root", None)],
+        };
         let rates = crate::survival::SurvivalRates::lasting(100.0, 50.0, 1000.0);
         let mut kept = Persona::default();
-        think(&mut Empty::default(), &mut kept, &tree, &mut crate::monument::Roll::new(1));
-        assert_eq!(kept.needs, crate::survival::SurvivalStats::default(), "the game keeps the needs: untouched");
+        think(
+            &mut Empty::default(),
+            &mut kept,
+            &tree,
+            &mut crate::monument::Roll::new(1),
+        );
+        assert_eq!(
+            kept.needs,
+            crate::survival::SurvivalStats::default(),
+            "the game keeps the needs: untouched"
+        );
         let mut drained = Persona::default();
-        let mut game = Empty { drain: Some((rates, 10.0)), ..Empty::default() };
-        think(&mut game, &mut drained, &tree, &mut crate::monument::Roll::new(1));
+        let mut game = Empty {
+            drain: Some((rates, 10.0)),
+            ..Empty::default()
+        };
+        think(
+            &mut game,
+            &mut drained,
+            &tree,
+            &mut crate::monument::Roll::new(1),
+        );
         let mut expected = crate::survival::SurvivalStats::default();
         expected.tick(rates, crate::survival::Condition::default(), 10.0);
         assert_eq!(drained.needs, expected, "10 s of the game's rates");
@@ -318,17 +358,34 @@ mod tests {
     fn two_games_opening_the_same_name_host_the_same_person() {
         let directory = scratch("open");
         let mut in_topside = Persona::open(&directory, "Sophia", "female").unwrap();
-        assert_eq!(in_topside.profile, Profile { name: "Sophia".into(), appearance: "female".into() });
+        assert_eq!(
+            in_topside.profile,
+            Profile {
+                name: "Sophia".into(),
+                appearance: "female".into()
+            }
+        );
         in_topside.memory.see(9, "well", glam::Vec3::ONE, 3);
         in_topside.needs.thirst = 30.0;
         in_topside.save(&directory).unwrap();
         let in_abiotic = Persona::open(&directory, "Sophia", "other").unwrap();
-        assert_eq!(in_abiotic, in_topside, "what one game saved, the other opens");
+        assert_eq!(
+            in_abiotic, in_topside,
+            "what one game saved, the other opens"
+        );
         fs::remove_dir_all(directory).unwrap();
     }
 
     fn state(name: &'static str, parent: Option<usize>) -> StateDef<Brain> {
-        StateDef { name, parent, choice: None, enter: None, select: Select::InOrder, task: None, transitions: Vec::new() }
+        StateDef {
+            name,
+            parent,
+            choice: None,
+            enter: None,
+            select: Select::InOrder,
+            task: None,
+            transitions: Vec::new(),
+        }
     }
 
     #[test]
@@ -336,12 +393,24 @@ mod tests {
         let mut eat = state("eat what they carry", Some(ROOT));
         eat.enter = Some(brain::enter_eat_carried as Enter<Brain>);
         eat.task = Some(brain::eat_carried as Task<Brain>);
-        let tree = StateTree { states: vec![state("root", None), eat] };
+        let tree = StateTree {
+            states: vec![state("root", None), eat],
+        };
         let mut persona = Persona::default();
         persona.needs.hunger = 20.0;
         let mut game = Empty::default();
-        think(&mut game, &mut persona, &tree, &mut crate::monument::Roll::new(1));
-        assert_eq!(game.did, vec![Some(Do::EatCarried { need: Need::Hunger })], "hungry, carrying food: they eat it");    }
+        think(
+            &mut game,
+            &mut persona,
+            &tree,
+            &mut crate::monument::Roll::new(1),
+        );
+        assert_eq!(
+            game.did,
+            vec![Some(Do::EatCarried { need: Need::Hunger })],
+            "hungry, carrying food: they eat it"
+        );
+    }
 
     fn scratch(tag: &str) -> PathBuf {
         std::env::temp_dir().join(format!("persona-{tag}-{:016x}", fastrand::u64(..)))
@@ -354,20 +423,37 @@ mod tests {
         let key = key_of("Pest_1");
         assert_eq!(key, key_of("Pest_1"), "the same name, the same key");
         assert_ne!(key, key_of("Pest_2"));
-        memory.see(key, "NPC_Monster_Pest_C", glam::Vec3::new(1.0, 2.0, 3.0), 10);
-        memory.see(key, "NPC_Monster_Pest_C", glam::Vec3::new(4.0, 5.0, 6.0), 20);
+        memory.see(
+            key,
+            "NPC_Monster_Pest_C",
+            glam::Vec3::new(1.0, 2.0, 3.0),
+            10,
+        );
+        memory.see(
+            key,
+            "NPC_Monster_Pest_C",
+            glam::Vec3::new(4.0, 5.0, 6.0),
+            20,
+        );
         save_memory(&directory, &memory).unwrap();
         let again = load_memory(&directory).unwrap();
         assert_eq!(again.known.len(), 1, "seen twice, known once");
         let thing = &again.known[0];
-        assert_eq!((thing.position, thing.seen_at, thing.checked_at), (glam::Vec3::new(4.0, 5.0, 6.0), 20, None));
+        assert_eq!(
+            (thing.position, thing.seen_at, thing.checked_at),
+            (glam::Vec3::new(4.0, 5.0, 6.0), 20, None)
+        );
         fs::remove_dir_all(directory).unwrap();
     }
 
     #[test]
     fn memory_saved_in_the_persona_folder_loads_the_same() {
         let directory = scratch("memory");
-        assert_eq!(load_memory(&directory).unwrap(), Memory::default(), "empty the first time");
+        assert_eq!(
+            load_memory(&directory).unwrap(),
+            Memory::default(),
+            "empty the first time"
+        );
         let mut memory = Memory::default();
         memory.see(7, "pest", glam::Vec3::new(1.0, 2.0, 3.0), 10);
         memory.visited(7, 12);
@@ -380,7 +466,10 @@ mod tests {
     fn a_whole_persona_saved_loads_the_same() {
         let directory = scratch("persona");
         let mut persona = Persona {
-            profile: Profile { name: "Sophia".into(), appearance: "female".into() },
+            profile: Profile {
+                name: "Sophia".into(),
+                appearance: "female".into(),
+            },
             personality: crate::actor::Personality::seed(crate::actor::ActorId(3), 9),
             ..Persona::default()
         };

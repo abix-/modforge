@@ -244,19 +244,37 @@ pub enum Did {
 impl Did {
     fn remap_person(&mut self, from: ActorId, to: ActorId) {
         let who = match self {
-            Self::Hit(id, _) | Self::Killed(id) | Self::HeardKnocking(id)
-            | Self::Traded(id, ..) | Self::TradeRefused(id) | Self::Talked(id, _)
-            | Self::Heard(id, _) | Self::Saw(id) | Self::TalkEnded(id)
-            | Self::WasHit(Some(id), _) | Self::Died(Some(id), _) => id,
+            Self::Hit(id, _)
+            | Self::Killed(id)
+            | Self::HeardKnocking(id)
+            | Self::Traded(id, ..)
+            | Self::TradeRefused(id)
+            | Self::Talked(id, _)
+            | Self::Heard(id, _)
+            | Self::Saw(id)
+            | Self::TalkEnded(id)
+            | Self::WasHit(Some(id), _)
+            | Self::Died(Some(id), _) => id,
             Self::WasTold(id, _, event) => {
                 event.remap_person(from, to);
                 id
             }
-            Self::Ate(_) | Self::Read(_) | Self::Slept | Self::Took(..) | Self::Stocked(..)
-            | Self::WasHit(None, _) | Self::Died(None, _) | Self::Respawned | Self::Doorway
-            | Self::Knocked | Self::Done(_) | Self::Failed(..) => return,
+            Self::Ate(_)
+            | Self::Read(_)
+            | Self::Slept
+            | Self::Took(..)
+            | Self::Stocked(..)
+            | Self::WasHit(None, _)
+            | Self::Died(None, _)
+            | Self::Respawned
+            | Self::Doorway
+            | Self::Knocked
+            | Self::Done(_)
+            | Self::Failed(..) => return,
         };
-        if *who == from { *who = to; }
+        if *who == from {
+            *who = to;
+        }
     }
 
     /// What kind of thing it was, for counting: "ate", "slept", "took",
@@ -362,12 +380,18 @@ impl Memory {
             event.remap_person(live, retired);
         }
         for known in &mut self.known {
-            if known.told_by == Some(live) { known.told_by = Some(retired); }
+            if known.told_by == Some(live) {
+                known.told_by = Some(retired);
+            }
         }
         for (who, _) in &mut self.hurt_by {
-            if *who == live { *who = retired; }
+            if *who == live {
+                *who = retired;
+            }
         }
-        if let Some((who, ..)) = &mut self.last_threat && *who == live {
+        if let Some((who, ..)) = &mut self.last_threat
+            && *who == live
+        {
             *who = retired;
         }
     }
@@ -497,9 +521,13 @@ impl Memory {
 
     fn expire(&mut self, now: u64, contents_age: Option<u64>) {
         self.known.retain_mut(|k| {
-            if now.saturating_sub(k.seen_at) >= FORGET_AFTER { return false; }
-            if k.held.is_some() && let Some(age) = contents_age
-                && k.checked_at.is_some_and(|when| now.saturating_sub(when) >= age)
+            if now.saturating_sub(k.seen_at) >= FORGET_AFTER {
+                return false;
+            }
+            if k.held.is_some()
+                && let Some(age) = contents_age
+                && k.checked_at
+                    .is_some_and(|when| now.saturating_sub(when) >= age)
             {
                 k.checked_at = None;
                 k.held = None;
@@ -578,7 +606,10 @@ mod tests {
     fn an_act_is_remembered_done_or_failed_and_why() {
         let mut m = Memory::default();
         m.did(Did::Done("opened a door".to_string()), 3);
-        m.did(Did::Failed("use".to_string(), "nothing in reach".to_string()), 4);
+        m.did(
+            Did::Failed("use".to_string(), "nothing in reach".to_string()),
+            4,
+        );
         let words: Vec<String> = m.done.iter().map(|(_, d)| d.words()).collect();
         assert_eq!(words, ["opened a door", "could not use: nothing in reach"]);
         assert_eq!(m.done[1].1.kind(), "failed");

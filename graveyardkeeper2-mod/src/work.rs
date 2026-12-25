@@ -60,7 +60,13 @@ static HAS_JOBS: AtomicBool = AtomicBool::new(false);
 pub(crate) fn queue(station: MonoObject, label: &'static str, done: Done) {
     let h = station.handle().0;
     std::mem::forget(station);
-    JOBS.lock().push(Job { station: h, label, done, waits: 0, next_hit: None });
+    JOBS.lock().push(Job {
+        station: h,
+        label,
+        done,
+        waits: 0,
+        next_hit: None,
+    });
     HAS_JOBS.store(true, Ordering::Release);
 }
 
@@ -96,7 +102,10 @@ pub fn on_tick() {
                 if job.waits >= MAX_WAIT_TICKS {
                     log(
                         LogLevel::Warn,
-                        &format!("{}: gave up after {MAX_WAIT_TICKS} ticks, waiting on: {why}", job.label),
+                        &format!(
+                            "{}: gave up after {MAX_WAIT_TICKS} ticks, waiting on: {why}",
+                            job.label
+                        ),
                     );
                     false
                 } else {
@@ -144,7 +153,8 @@ fn work(
     }
     let mg = main_game()?;
     let player = read_handle(&mg, "playerController")?;
-    let pwc = call(&player, "get_PlayerWorkComponent", json!([]))?.ok_or("no PlayerWorkComponent")?;
+    let pwc =
+        call(&player, "get_PlayerWorkComponent", json!([]))?.ok_or("no PlayerWorkComponent")?;
     let tc = call(&pwc, "get_ToolComponent", json!([]))?.ok_or("no ToolComponent")?;
     if tc.invoke("get_IsActionActive", &json!([]))? == json!(true) {
         return Ok(Worked::Wait("the player's tool action is active"));
@@ -219,7 +229,9 @@ fn swing(tool_type: &Json) -> Result<(f32, f32), String> {
 }
 
 fn read_clip(name: &str) -> Result<(f32, f32), String> {
-    let walk = MonoType::find("PlayerView").ok_or("PlayerView type not found")?.walk(false)?;
+    let walk = MonoType::find("PlayerView")
+        .ok_or("PlayerView type not found")?
+        .walk(false)?;
     let pv = walk
         .get("instances")
         .and_then(Json::as_array)
@@ -230,9 +242,13 @@ fn read_clip(name: &str) -> Result<(f32, f32), String> {
     let pv = unsafe { MonoObject::from_handle(MonoHandle(pv)) };
     let anim = read_handle(&pv, "playerAnimation")?;
     let animator = read_handle(&anim, "animator")?;
-    let ctrl = call(&animator, "get_runtimeAnimatorController", json!([]))?.ok_or("no animator controller")?;
+    let ctrl = call(&animator, "get_runtimeAnimatorController", json!([]))?
+        .ok_or("no animator controller")?;
     let clips = call(&ctrl, "get_animationClips", json!([]))?.ok_or("no clips")?;
-    let n = clips.invoke("get_Length", &json!([]))?.as_i64().unwrap_or(0);
+    let n = clips
+        .invoke("get_Length", &json!([]))?
+        .as_i64()
+        .unwrap_or(0);
     for i in 0..n {
         let Some(c) = call(&clips, "GetValue", json!([i]))? else {
             continue;
@@ -240,16 +256,28 @@ fn read_clip(name: &str) -> Result<(f32, f32), String> {
         if c.invoke("get_name", &json!([]))? != json!(name) {
             continue;
         }
-        let len = c.invoke("get_length", &json!([]))?.as_f64().ok_or("clip has no length")? as f32;
+        let len = c
+            .invoke("get_length", &json!([]))?
+            .as_f64()
+            .ok_or("clip has no length")? as f32;
         let events = call(&c, "get_events", json!([]))?.ok_or("clip has no events")?;
-        let m = events.invoke("get_Length", &json!([]))?.as_i64().unwrap_or(0);
+        let m = events
+            .invoke("get_Length", &json!([]))?
+            .as_i64()
+            .unwrap_or(0);
         for j in 0..m {
             let Some(e) = call(&events, "GetValue", json!([j]))? else {
                 continue;
             };
             if e.invoke("get_functionName", &json!([]))? == json!(HIT_EVENT) {
-                let at = e.invoke("get_time", &json!([]))?.as_f64().ok_or("event has no time")? as f32;
-                log(LogLevel::Info, &format!("work: {name} hit at {at}s every {len}s"));
+                let at = e
+                    .invoke("get_time", &json!([]))?
+                    .as_f64()
+                    .ok_or("event has no time")? as f32;
+                log(
+                    LogLevel::Info,
+                    &format!("work: {name} hit at {at}s every {len}s"),
+                );
                 return Ok((at, len));
             }
         }
@@ -270,7 +298,8 @@ fn belt_tool(
     let tool_type = if custom != json!("None") && def.read_field("isAuto")? != json!(true) {
         custom
     } else {
-        let wdef = call(station, "get_Definition", json!([]))?.ok_or("station has no Definition")?;
+        let wdef =
+            call(station, "get_Definition", json!([]))?.ok_or("station has no Definition")?;
         read_handle(&wdef, "toolAction")?.read_field("actionableTool")?
     };
     let pd = read_handle(player, "playerData")?;
@@ -278,7 +307,10 @@ fn belt_tool(
     let belt_data = call(&belt, "get_Data", json!([]))?.ok_or("tool belt has no Data")?;
     let tool = call(&belt_data, "GetItemByType", json!([tool_type]))?.ok_or("no tool")?;
     if tool.invoke("get_IsEmpty", &json!([]))? == json!(true) {
-        log(LogLevel::Info, &format!("{label}: no {tool_type} on the tool belt"));
+        log(
+            LogLevel::Info,
+            &format!("{label}: no {tool_type} on the tool belt"),
+        );
         return Ok(None);
     }
     Ok(Some((tool, tool_type)))

@@ -96,19 +96,30 @@ impl Ranges {
 /// How much more health what `worn` holds gives its wearer, all its
 /// pieces' affixes together.
 pub fn worn_health(worn: &crate::item::Equipment) -> f32 {
-    worn.items().flat_map(|stack| &stack.affixes).map(|a| a.health).sum()
+    worn.items()
+        .flat_map(|stack| &stack.affixes)
+        .map(|a| a.health)
+        .sum()
 }
 
 /// Movement speed multiplier from all worn pieces' speed affixes (1.0 when none).
 pub fn worn_speed_mult(worn: &crate::item::Equipment) -> f32 {
-    let bonus: f32 = worn.items().flat_map(|stack| &stack.affixes).map(|a| a.speed).sum();
+    let bonus: f32 = worn
+        .items()
+        .flat_map(|stack| &stack.affixes)
+        .map(|a| a.speed)
+        .sum();
     (1.0 + bonus / 100.0).max(0.5)
 }
 
 /// Need drain multiplier from all worn pieces' needs affixes (1.0 when none;
 /// clamped so drain never drops below 25% of normal).
 pub fn worn_needs_mult(worn: &crate::item::Equipment) -> f32 {
-    let reduce: f32 = worn.items().flat_map(|stack| &stack.affixes).map(|a| a.needs).sum();
+    let reduce: f32 = worn
+        .items()
+        .flat_map(|stack| &stack.affixes)
+        .map(|a| a.needs)
+        .sum();
     (1.0 - reduce / 100.0).clamp(0.25, 2.0)
 }
 
@@ -225,12 +236,18 @@ impl GearDefs {
     /// Whether the socketable `s` fits gear of `kind`: its family names no
     /// gear, or names this kind.
     pub fn fits(&self, s: &SocketableDef, kind: GearKind) -> bool {
-        self.families.iter().find(|f| f.name == s.family).is_none_or(|f| f.on.is_empty() || f.on.contains(&kind))
+        self.families
+            .iter()
+            .find(|f| f.name == s.family)
+            .is_none_or(|f| f.on.is_empty() || f.on.contains(&kind))
     }
 
     /// The members of a family, in the content's order.
     pub fn family(&self, name: &str) -> Vec<&SocketableDef> {
-        self.socketables.iter().filter(|s| s.family == name).collect()
+        self.socketables
+            .iter()
+            .filter(|s| s.family == name)
+            .collect()
     }
 }
 
@@ -272,7 +289,11 @@ pub fn found(defs: &GearDefs, def: &ItemDef, stack: &mut ItemStack, tier: u32, s
         stack.sockets.count = roll.between(base.sockets.0, base.sockets.1) + u32::from(x);
         0
     };
-    let mut open: Vec<&AffixDef> = defs.affixes.iter().filter(|a| a.on.contains(&kind) && a.tier <= tier).collect();
+    let mut open: Vec<&AffixDef> = defs
+        .affixes
+        .iter()
+        .filter(|a| a.on.contains(&kind) && a.tier <= tier)
+        .collect();
     for _ in 0..count {
         let total: u64 = open.iter().map(|a| a.weight).sum();
         if total == 0 {
@@ -315,18 +336,31 @@ pub fn unsocket(stack: &mut ItemStack) -> Option<String> {
 /// full, the last one put in comes out first, swapped. Refused (None) when
 /// `item` is not a socketable, does not fit this gear, or the gear has no
 /// sockets; else the one swapped out, if any.
-pub fn socket(defs: &GearDefs, def: &ItemDef, stack: &mut ItemStack, item: &str, seed: u64) -> Option<Option<String>> {
+pub fn socket(
+    defs: &GearDefs,
+    def: &ItemDef,
+    stack: &mut ItemStack,
+    item: &str,
+    seed: u64,
+) -> Option<Option<String>> {
     let s = defs.socketable(item)?;
     let kind = kind_of(def)?;
     if stack.sockets.count == 0 || !defs.fits(s, kind) {
         return None;
     }
-    let out = if stack.sockets.filled.len() as u32 >= stack.sockets.count { unsocket(stack) } else { None };
+    let out = if stack.sockets.filled.len() as u32 >= stack.sockets.count {
+        unsocket(stack)
+    } else {
+        None
+    };
     let mut roll = Roll::new(seed);
     stack.sockets.filled.push(item.to_string());
     stack.affixes.push(s.rolls.roll(item, &mut roll));
     if stack.sockets.filled.len() as u32 == stack.sockets.count
-        && let Some(word) = defs.words.iter().find(|w| w.on.contains(&kind) && w.socketables == stack.sockets.filled)
+        && let Some(word) = defs
+            .words
+            .iter()
+            .find(|w| w.on.contains(&kind) && w.socketables == stack.sockets.filled)
     {
         stack.sockets.word = Some(word.name.clone());
         stack.affixes.push(word.rolls.roll(&word.name, &mut roll));
@@ -399,7 +433,11 @@ impl CharacterLoadouts {
 
     /// Resolve a base loadout and fold any number of sparse overlays on top in order
     /// (e.g. `resolve_stack("base", &["underwater", "stealth"])`).
-    pub fn resolve_stack(&self, base_name: &str, overlays: &[&str]) -> std::collections::BTreeMap<String, String> {
+    pub fn resolve_stack(
+        &self,
+        base_name: &str,
+        overlays: &[&str],
+    ) -> std::collections::BTreeMap<String, String> {
         let mut resolved = self.resolve(base_name);
         for &ov_name in overlays {
             if let Some(spec) = self.profiles.get(ov_name) {
@@ -464,7 +502,9 @@ mod loadout_tests {
             "flying",
             LoadoutSpec {
                 extends: Some("base".into()),
-                slots: [("back".into(), Some("jetpack".into()))].into_iter().collect(),
+                slots: [("back".into(), Some("jetpack".into()))]
+                    .into_iter()
+                    .collect(),
             },
         );
         loadouts.define(
@@ -493,7 +533,10 @@ mod loadout_tests {
         // Composable stack: flying + underwater -> jetpack + rebreather + unequipped main_hand!
         let combo = loadouts.resolve_stack("flying", &["underwater"]);
         assert_eq!(combo.get("back").map(String::as_str), Some("jetpack"));
-        assert_eq!(combo.get("head").map(String::as_str), Some("rebreather_mask"));
+        assert_eq!(
+            combo.get("head").map(String::as_str),
+            Some("rebreather_mask")
+        );
         assert!(!combo.contains_key("main_hand"));
     }
 }

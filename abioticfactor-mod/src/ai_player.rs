@@ -309,7 +309,12 @@ fn start(args: &Value) -> Result<Value, String> {
     )?;
     let controller = addr(&reply["controller"]);
     // What she did goes in her memory, the same record a brain reads.
-    let joined = format!("joined at {}", reply["world_start"]["name"].as_str().unwrap_or("the world start"));
+    let joined = format!(
+        "joined at {}",
+        reply["world_start"]["name"]
+            .as_str()
+            .unwrap_or("the world start")
+    );
     let remembered = modforge::persona::load_memory(&directory).and_then(|mut memory| {
         memory.did(modforge::memory::Did::Done(joined), crate::explore::now());
         modforge::persona::save_memory(&directory, &memory)

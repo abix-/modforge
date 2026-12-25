@@ -189,7 +189,12 @@ pub fn patch_postfix_float_result(
             "harmony_patch_postfix_float_result({class_name}, {method_name}) failed"
         ));
     }
-    Ok(Hook::new(handle, class_name, method_name, HookWhen::Postfix))
+    Ok(Hook::new(
+        handle,
+        class_name,
+        method_name,
+        HookWhen::Postfix,
+    ))
 }
 
 /// Install a postfix patch on a method returning `int` that can
@@ -213,13 +218,23 @@ pub fn patch_postfix_int_result(
     let c_class = CString::new(class_name).map_err(|e| format!("bad class: {e}"))?;
     let c_method = CString::new(method_name).map_err(|e| format!("bad method: {e}"))?;
     let c_filter = CString::new(filter.to_string()).map_err(|e| format!("bad filter: {e}"))?;
-    let handle = patch(c_class.as_ptr(), c_method.as_ptr(), c_filter.as_ptr(), postfix_fn);
+    let handle = patch(
+        c_class.as_ptr(),
+        c_method.as_ptr(),
+        c_filter.as_ptr(),
+        postfix_fn,
+    );
     if handle.0 == 0 {
         return Err(format!(
             "harmony_patch_postfix_int_result({class_name}, {method_name}) failed"
         ));
     }
-    Ok(Hook::new(handle, class_name, method_name, HookWhen::Postfix))
+    Ok(Hook::new(
+        handle,
+        class_name,
+        method_name,
+        HookWhen::Postfix,
+    ))
 }
 
 /// Install a postfix patch on a method of ANY return type that can
@@ -241,18 +256,29 @@ pub fn patch_postfix_result(
 ) -> Result<Hook, String> {
     let bridge = bridge::try_get()?;
     let patch = bridge.harmony_patch_postfix_result.ok_or_else(|| {
-        "harmony_patch_postfix_result: shim is pre-v10; rebuild and redeploy the C# shim".to_string()
+        "harmony_patch_postfix_result: shim is pre-v10; rebuild and redeploy the C# shim"
+            .to_string()
     })?;
     let c_class = CString::new(class_name).map_err(|e| format!("bad class: {e}"))?;
     let c_method = CString::new(method_name).map_err(|e| format!("bad method: {e}"))?;
     let c_filter = CString::new(filter.to_string()).map_err(|e| format!("bad filter: {e}"))?;
-    let handle = patch(c_class.as_ptr(), c_method.as_ptr(), c_filter.as_ptr(), postfix_fn);
+    let handle = patch(
+        c_class.as_ptr(),
+        c_method.as_ptr(),
+        c_filter.as_ptr(),
+        postfix_fn,
+    );
     if handle.0 == 0 {
         return Err(format!(
             "harmony_patch_postfix_result({class_name}, {method_name}) failed"
         ));
     }
-    Ok(Hook::new(handle, class_name, method_name, HookWhen::Postfix))
+    Ok(Hook::new(
+        handle,
+        class_name,
+        method_name,
+        HookWhen::Postfix,
+    ))
 }
 
 /// Write a replacement result into a `patch_postfix_result`
@@ -262,7 +288,11 @@ pub fn patch_postfix_result(
 /// # Safety
 /// `out` and `cap` must be the buffer the shim passed to the
 /// callback.
-pub unsafe fn write_result(out: *mut std::os::raw::c_char, cap: i32, value: &serde_json::Value) -> i32 {
+pub unsafe fn write_result(
+    out: *mut std::os::raw::c_char,
+    cap: i32,
+    value: &serde_json::Value,
+) -> i32 {
     let s = value.to_string();
     if out.is_null() || s.len() > cap.max(0) as usize {
         return -1;
@@ -288,7 +318,12 @@ pub fn patch_postfix(
             "harmony_patch_postfix({class_name}, {method_name}) failed"
         ));
     }
-    Ok(Hook::new(handle, class_name, method_name, HookWhen::Postfix))
+    Ok(Hook::new(
+        handle,
+        class_name,
+        method_name,
+        HookWhen::Postfix,
+    ))
 }
 
 /// Live hooks, as seen on modforge's shutdown registry (kind

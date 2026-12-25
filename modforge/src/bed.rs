@@ -27,12 +27,22 @@ pub fn wake_in(beds: &[Vec3]) -> Option<Vec3> {
 /// where it stands) whose cooldown is over at tick `now`, `ready_at`
 /// holding the tick each bed woken in is ready again. None when every bed
 /// is still cooling, or they have none.
-pub fn wake_in_ready(beds: &[(u64, Vec3)], ready_at: &BTreeMap<u64, u64>, now: u64) -> Option<(u64, Vec3)> {
-    beds.iter().find(|(id, _)| wait(*id, Some(ready_at), now) == 0).copied()
+pub fn wake_in_ready(
+    beds: &[(u64, Vec3)],
+    ready_at: &BTreeMap<u64, u64>,
+    now: u64,
+) -> Option<(u64, Vec3)> {
+    beds.iter()
+        .find(|(id, _)| wait(*id, Some(ready_at), now) == 0)
+        .copied()
 }
 
 pub fn wait(id: u64, ready_at: Option<&BTreeMap<u64, u64>>, now: u64) -> u64 {
-    ready_at.and_then(|times| times.get(&id)).copied().unwrap_or_default().saturating_sub(now)
+    ready_at
+        .and_then(|times| times.get(&id))
+        .copied()
+        .unwrap_or_default()
+        .saturating_sub(now)
 }
 
 /// Whether a person holding `held` beds may take one more.
@@ -58,7 +68,10 @@ mod tests {
         assert_eq!(wake_in_ready(&beds, &ready, 10), Some((2, Vec3::Z)));
         ready.insert(2, ready_after(10, 60));
         assert_eq!(wake_in_ready(&beds, &ready, 20), None);
-        assert_eq!(wake_in_ready(&beds, &ready, BED_COOLDOWN_SECONDS * 60), Some((1, Vec3::X)));
+        assert_eq!(
+            wake_in_ready(&beds, &ready, BED_COOLDOWN_SECONDS * 60),
+            Some((1, Vec3::X))
+        );
         assert!(may_claim(BED_LIMIT - 1) && !may_claim(BED_LIMIT));
     }
 }

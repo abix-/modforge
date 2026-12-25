@@ -22,7 +22,12 @@ where
     L: Fn(&str) + Send + 'static,
 {
     crate::server::spawn(
-        crate::server::Config { port, endpoint: "/mcp", thread_name, auth_token: None },
+        crate::server::Config {
+            port,
+            endpoint: "/mcp",
+            thread_name,
+            auth_token: None,
+        },
         move |body| answer(body, name),
         on_log,
     );
@@ -40,7 +45,11 @@ pub fn answer(body: &str, name: &str) -> Vec<u8> {
         return Vec::new();
     };
     let params = message.get("params").cloned().unwrap_or(Json::Null);
-    let result = match message.get("method").and_then(Json::as_str).unwrap_or_default() {
+    let result = match message
+        .get("method")
+        .and_then(Json::as_str)
+        .unwrap_or_default()
+    {
         "initialize" => Ok(json!({
             "protocolVersion": params.get("protocolVersion").cloned().unwrap_or(json!("2025-06-18")),
             "capabilities": {"tools": {}},
@@ -79,7 +88,11 @@ fn tools() -> Json {
 /// A tool called: its result as text, or its error marked as one.
 fn call(params: &Json) -> Json {
     let args = params.get("arguments").cloned().unwrap_or(Json::Null);
-    let found = match params.get("name").and_then(Json::as_str).unwrap_or_default() {
+    let found = match params
+        .get("name")
+        .and_then(Json::as_str)
+        .unwrap_or_default()
+    {
         "ops" => {
             let filter = args.get("name").and_then(Json::as_str).unwrap_or_default();
             let mut list = OP_REGISTRY.list_json();
@@ -97,7 +110,10 @@ fn call(params: &Json) -> Json {
         other => Err(format!("no tool {other}")),
     };
     let (text, is_error) = match found {
-        Ok(value) => (serde_json::to_string_pretty(&value).unwrap_or_default(), false),
+        Ok(value) => (
+            serde_json::to_string_pretty(&value).unwrap_or_default(),
+            false,
+        ),
         Err(e) => (e, true),
     };
     json!({"content": [{"type": "text", "text": text}], "isError": is_error})
@@ -107,7 +123,9 @@ fn call(params: &Json) -> Json {
 fn reply(id: &Json, result: Result<Json, (i64, String)>) -> Vec<u8> {
     let message = match result {
         Ok(result) => json!({"jsonrpc": "2.0", "id": id, "result": result}),
-        Err((code, message)) => json!({"jsonrpc": "2.0", "id": id, "error": {"code": code, "message": message}}),
+        Err((code, message)) => {
+            json!({"jsonrpc": "2.0", "id": id, "error": {"code": code, "message": message}})
+        }
     };
     serde_json::to_vec(&message).unwrap_or_default()
 }
@@ -122,17 +140,29 @@ mod tests {
 
     #[test]
     fn a_notification_is_not_answered() {
-        assert!(answer(r#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#, "test").is_empty());
+        assert!(
+            answer(
+                r#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#,
+                "test"
+            )
+            .is_empty()
+        );
     }
 
     #[test]
     fn op_runs_a_registered_op() {
-        OP_REGISTRY.register(crate::ops::OpDef::new("mcp_echo", "echo", "{}", |args| Ok(args.clone())));
+        OP_REGISTRY.register(crate::ops::OpDef::new("mcp_echo", "echo", "{}", |args| {
+            Ok(args.clone())
+        }));
         let r = asked(json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call",
             "params": {"name": "op", "arguments": {"name": "mcp_echo", "args": {"a": 1}}}}));
         assert_eq!(r["id"], 1);
         assert_eq!(r["result"]["isError"], false);
-        assert_eq!(serde_json::from_str::<Json>(r["result"]["content"][0]["text"].as_str().unwrap()).unwrap(), json!({"a": 1}));
+        assert_eq!(
+            serde_json::from_str::<Json>(r["result"]["content"][0]["text"].as_str().unwrap())
+                .unwrap(),
+            json!({"a": 1})
+        );
         let r = asked(json!({"jsonrpc": "2.0", "id": 2, "method": "tools/call",
             "params": {"name": "op", "arguments": {"name": "no_such_op"}}}));
         assert_eq!(r["result"]["isError"], true);

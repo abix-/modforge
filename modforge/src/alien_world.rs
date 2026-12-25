@@ -199,12 +199,21 @@ impl WarFront {
     }
 
     pub fn recompute_status(&mut self) {
-        let hq = self.facilities.iter().find(|f| f.kind == FacilityKind::StudioHq);
-        let relays_online = self.facilities.iter().filter(|f| f.kind == FacilityKind::BroadcastRelay && f.online).count();
+        let hq = self
+            .facilities
+            .iter()
+            .find(|f| f.kind == FacilityKind::StudioHq);
+        let relays_online = self
+            .facilities
+            .iter()
+            .filter(|f| f.kind == FacilityKind::BroadcastRelay && f.online)
+            .count();
         self.status = Some(match hq {
             Some(h) if !h.online || relays_online == 0 => WarStatus::ShowShutDown,
             Some(h) if h.owner == "player" => WarStatus::NetworkSeized,
-            _ if self.facilities.iter().any(|f| f.owner != "alien_network") => WarStatus::StrategicWar,
+            _ if self.facilities.iter().any(|f| f.owner != "alien_network") => {
+                WarStatus::StrategicWar
+            }
             _ => WarStatus::Hidden,
         });
     }
@@ -254,7 +263,12 @@ pub struct AlienPolitics {
 
 impl AlienPolitics {
     pub fn new(seed: u64, species: &str) -> Self {
-        const TITLES: [&str; 4] = ["Chair of Ratings", "Director of Sponsors", "Chief Security Oligarch", "Minister of Broadcast"];
+        const TITLES: [&str; 4] = [
+            "Chair of Ratings",
+            "Director of Sponsors",
+            "Chief Security Oligarch",
+            "Minister of Broadcast",
+        ];
         let board = (0..4u64)
             .map(|i| BoardMember {
                 id: i + 1,
@@ -325,7 +339,11 @@ impl Default for ShowCast {
         Self {
             showrunner_faction: "alien_network".to_string(),
             audience_faction: "alien_citizens".to_string(),
-            contestants: vec!["player".to_string(), "bunker_east".to_string(), "bunker_north".to_string()],
+            contestants: vec![
+                "player".to_string(),
+                "bunker_east".to_string(),
+                "bunker_north".to_string(),
+            ],
             reversed: false,
         }
     }
@@ -358,8 +376,17 @@ impl AlienCivilization {
     /// Deterministically generate an entire alien civilization, TV company,
     /// reachable studio layout, and home world from `seed` (zero hardcoding).
     pub fn generate(seed: u64) -> Self {
-        const SYLLABLES: [&str; 12] = ["vor", "kex", "tha", "zul", "mir", "qen", "sol", "dra", "nyx", "pel", "ori", "vak"];
-        const CORPS: [&str; 6] = ["PrimeCast", "OmniLens", "Panopticon", "StarFeed", "AetherVision", "VoxSyndicate"];
+        const SYLLABLES: [&str; 12] = [
+            "vor", "kex", "tha", "zul", "mir", "qen", "sol", "dra", "nyx", "pel", "ori", "vak",
+        ];
+        const CORPS: [&str; 6] = [
+            "PrimeCast",
+            "OmniLens",
+            "Panopticon",
+            "StarFeed",
+            "AetherVision",
+            "VoxSyndicate",
+        ];
         const RESEARCH: [&str; 8] = [
             "neural ratings telemetry",
             "weather-dome harmonics",
@@ -370,16 +397,36 @@ impl AlienCivilization {
             "predictive drama engines",
             "orbital security lances",
         ];
-        const RESOURCES: [&str; 4] = ["broadcast crystal", "alien alloy", "quantum capacitor", "void fuel"];
-        const BIOME_ADJ: [&str; 6] = ["Crystalline", "Shattered", "Luminous", "Obsidian", "Spore-Mist", "Glass"];
-        const BIOME_NOUN: [&str; 6] = ["Spirelands", "Basin", "Archipelago", "Tundra", "Canopy", "Expanse"];
+        const RESOURCES: [&str; 4] = [
+            "broadcast crystal",
+            "alien alloy",
+            "quantum capacitor",
+            "void fuel",
+        ];
+        const BIOME_ADJ: [&str; 6] = [
+            "Crystalline",
+            "Shattered",
+            "Luminous",
+            "Obsidian",
+            "Spore-Mist",
+            "Glass",
+        ];
+        const BIOME_NOUN: [&str; 6] = [
+            "Spirelands",
+            "Basin",
+            "Archipelago",
+            "Tundra",
+            "Canopy",
+            "Expanse",
+        ];
 
         let s1 = SYLLABLES[salted_index(seed, 1, SYLLABLES.len() as u64) as usize];
         let s2 = SYLLABLES[salted_index(seed, 2, SYLLABLES.len() as u64) as usize];
         let species_name = format!("{}{}", capitalize(s1), s2);
         let corp = CORPS[salted_index(seed, 3, CORPS.len() as u64) as usize];
         let company_name = format!("{species_name} {corp}");
-        let purpose = AlienPurpose::ALL[salted_index(seed, 4, AlienPurpose::ALL.len() as u64) as usize];
+        let purpose =
+            AlienPurpose::ALL[salted_index(seed, 4, AlienPurpose::ALL.len() as u64) as usize];
 
         let t1 = AlienTrait::ALL[salted_index(seed, 5, AlienTrait::ALL.len() as u64) as usize];
         let t2 = AlienTrait::ALL[salted_index(seed, 6, AlienTrait::ALL.len() as u64) as usize];
@@ -387,7 +434,8 @@ impl AlienCivilization {
 
         let mut research_focus = Vec::new();
         for i in 0..3 {
-            let r = RESEARCH[salted_index(seed, 10 + i, RESEARCH.len() as u64) as usize].to_string();
+            let r =
+                RESEARCH[salted_index(seed, 10 + i, RESEARCH.len() as u64) as usize].to_string();
             if !research_focus.contains(&r) {
                 research_focus.push(r);
             }
@@ -433,7 +481,11 @@ impl AlienCivilization {
             settlements.push(AlienSettlement {
                 id: i + 1,
                 name: format!("{}{} Hub", capitalize(a), b),
-                at: [home_world_origin[0] + (i as f32) * 180.0, 0.0, ((i as f32) - 1.0) * 140.0],
+                at: [
+                    home_world_origin[0] + (i as f32) * 180.0,
+                    0.0,
+                    ((i as f32) - 1.0) * 140.0,
+                ],
                 population: 40 + (salted_index(seed, 110 + i, 120) as u32),
                 faction: "alien_network".to_string(),
                 industry_tier: 5 + (i as u32),
@@ -548,7 +600,11 @@ impl AlienCivilization {
 
     /// Cut a deal with a rival alien TV network to sabotage a main-studio facility
     /// (reduces its garrison by 40% and shifts alien market share).
-    pub fn cut_rival_deal(&mut self, network_idx: usize, facility_id: u64) -> Result<String, String> {
+    pub fn cut_rival_deal(
+        &mut self,
+        network_idx: usize,
+        facility_id: u64,
+    ) -> Result<String, String> {
         let Some(net) = self.rival_networks.get_mut(network_idx) else {
             return Err("rival alien network not found".to_string());
         };
@@ -560,7 +616,10 @@ impl AlienCivilization {
         };
         fac.garrison_strength = (fac.garrison_strength * 0.6).max(5.0);
         net.market_share = (net.market_share + 0.08).min(0.65);
-        Ok(format!("{} sabotaged {} (garrison now {:.0})", net.name, fac.name, fac.garrison_strength))
+        Ok(format!(
+            "{} sabotaged {} (garrison now {:.0})",
+            net.name, fac.name, fac.garrison_strength
+        ))
     }
 
     /// Reverse the Truman Show (Wall Break 5): once the player controls the
@@ -570,7 +629,13 @@ impl AlienCivilization {
         let elites: Vec<String> = self
             .politics
             .as_ref()
-            .map(|p| p.board.iter().filter(|b| b.alive).map(|b| b.name.clone()).collect())
+            .map(|p| {
+                p.board
+                    .iter()
+                    .filter(|b| b.alive)
+                    .map(|b| b.name.clone())
+                    .collect()
+            })
             .unwrap_or_else(|| vec![format!("{} Oligarch", self.species_name)]);
         self.show_cast = ShowCast {
             showrunner_faction: new_showrunner.to_string(),
@@ -610,7 +675,10 @@ mod tests {
         let a2 = AlienCivilization::generate(12345);
         let b = AlienCivilization::generate(99999);
         assert_eq!(a1, a2, "same seed must be deterministic");
-        assert_ne!(a1.company_name, b.company_name, "different seeds generate distinct worlds");
+        assert_ne!(
+            a1.company_name, b.company_name,
+            "different seeds generate distinct worlds"
+        );
         assert_eq!(a1.biomes.len(), 3);
         assert_eq!(a1.settlements.len(), 3);
         assert_eq!(a1.war.facilities.len(), 5);
@@ -621,7 +689,10 @@ mod tests {
         let mut civ = AlienCivilization::generate(777);
         let gate_pos = civ.studio.breach_points[0];
         let newly = civ.war.materialize_near(gate_pos, 100.0);
-        assert!(newly.contains(&1), "approaching the breach gate materializes it");
+        assert!(
+            newly.contains(&1),
+            "approaching the breach gate materializes it"
+        );
         // Underpowered assault fails
         assert!(!civ.war.assault(5, "player", 50.0));
         assert_eq!(civ.war.status, Some(WarStatus::StrategicWar));

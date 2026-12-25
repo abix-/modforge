@@ -111,7 +111,10 @@ pub fn install() {
     ) {
         Ok(hook) => {
             HOOK_REGISTRY.register(hook);
-            log(LogLevel::Info, "terrainvicta-mod: offense mode (siege) armed");
+            log(
+                LogLevel::Info,
+                "terrainvicta-mod: offense mode (siege) armed",
+            );
         }
         Err(e) => log(
             LogLevel::Warn,
@@ -194,7 +197,11 @@ fn players_faction(councilor: &MonoObject) -> Result<Option<MonoObject>, String>
 
 /// What the mission costs on `target`: its flat cost, or 0 for a
 /// mission whose only cost is an optional bonus.
-fn resources(template: &MonoObject, councilor: &MonoObject, target: &MonoObject) -> Result<f64, String> {
+fn resources(
+    template: &MonoObject,
+    councilor: &MonoObject,
+    target: &MonoObject,
+) -> Result<f64, String> {
     let Some(cost) = member_object(template, "cost")? else {
         return Ok(0.0);
     };
@@ -210,7 +217,12 @@ fn resources(template: &MonoObject, councilor: &MonoObject, target: &MonoObject)
     .ok_or_else(|| "GetCost: not a number".to_string())
 }
 
-fn chance(template: &MonoObject, councilor: &MonoObject, target: &MonoObject, spend: f64) -> Result<f64, String> {
+fn chance(
+    template: &MonoObject,
+    councilor: &MonoObject,
+    target: &MonoObject,
+    spend: f64,
+) -> Result<f64, String> {
     let resolution = member_object(template, "resolutionMethod")?.ok_or("no resolution method")?;
     resolution
         .invoke(
@@ -228,9 +240,16 @@ fn chance(template: &MonoObject, councilor: &MonoObject, target: &MonoObject, sp
 }
 
 /// The councilor's missions it can run now and afford, by dataName.
-fn missions(councilor: &MonoObject, faction: &MonoObject) -> Result<HashMap<String, MonoObject>, String> {
-    let possible = call_object(councilor, "GetPossibleMissionList", json!([true, false, true, null, false]))?
-        .ok_or("no mission list")?;
+fn missions(
+    councilor: &MonoObject,
+    faction: &MonoObject,
+) -> Result<HashMap<String, MonoObject>, String> {
+    let possible = call_object(
+        councilor,
+        "GetPossibleMissionList",
+        json!([true, false, true, null, false]),
+    )?
+    .ok_or("no mission list")?;
     let mut out = HashMap::new();
     for m in list(&possible)? {
         let affordable = m.invoke(
@@ -256,9 +275,13 @@ fn missions(councilor: &MonoObject, faction: &MonoObject) -> Result<HashMap<Stri
 fn rings() -> Result<HashMap<i64, u32>, String> {
     // AllNations is an array; AllExtantNations a lazy query the bridge
     // cannot index.
-    let nations = json_handle(&invoke_static(&format!("{NS}.GameStateManager"), "AllNations", &json!([]))?)
-        .map(owned_object)
-        .ok_or("AllNations returned null")?;
+    let nations = json_handle(&invoke_static(
+        &format!("{NS}.GameStateManager"),
+        "AllNations",
+        &json!([]),
+    )?)
+    .map(owned_object)
+    .ok_or("AllNations returned null")?;
     let home = list(&nations)?
         .into_iter()
         .find(|n| text(n, "displayName") == HOME && flag(n, "extant"))
@@ -291,7 +314,11 @@ fn rings() -> Result<HashMap<i64, u32>, String> {
             let Some(next_nation) = member_object(&next, "nation")? else {
                 continue;
             };
-            let step = if hash(&next_nation)? == nation_hash { 0 } else { 1 };
+            let step = if hash(&next_nation)? == nation_hash {
+                0
+            } else {
+                1
+            };
             let cost = d + step;
             if cost > MAX_RING {
                 continue;
@@ -337,7 +364,10 @@ fn attack_stat(template: &MonoObject, councilor: &MonoObject) -> Result<i64, Str
         other => other.to_string(),
     };
     councilor
-        .invoke("GetAttribute", &json!([stat, true, true, true, false, false, false]))?
+        .invoke(
+            "GetAttribute",
+            &json!([stat, true, true, true, false, false, false]),
+        )?
         .as_i64()
         .ok_or_else(|| "GetAttribute: not a number".to_string())
 }
@@ -357,10 +387,18 @@ static PLAN: Mutex<Option<Plan>> = Mutex::new(None);
 static SIEGE: Mutex<Option<i64>> = Mutex::new(None);
 
 fn now() -> Result<String, String> {
-    let date = json_handle(&invoke_static(&format!("{NS}.TITimeState"), "Now", &json!([]))?)
-        .map(owned_object)
-        .ok_or("TITimeState.Now returned null")?;
-    Ok(date.invoke("ToString", &json!([]))?.as_str().unwrap_or_default().to_string())
+    let date = json_handle(&invoke_static(
+        &format!("{NS}.TITimeState"),
+        "Now",
+        &json!([]),
+    )?)
+    .map(owned_object)
+    .ok_or("TITimeState.Now returned null")?;
+    Ok(date
+        .invoke("ToString", &json!([]))?
+        .as_str()
+        .unwrap_or_default()
+        .to_string())
 }
 
 /// How many of the faction's councilors are on each (mission dataName,
@@ -376,7 +414,8 @@ fn taken(faction: &MonoObject) -> Result<HashMap<(String, i64), u32>, String> {
             continue;
         };
         if let Some(target) = member_object(&mission, "target")? {
-            *out.entry((text(&template, "dataName"), hash(&target)?)).or_insert(0) += 1;
+            *out.entry((text(&template, "dataName"), hash(&target)?))
+                .or_insert(0) += 1;
         }
     }
     Ok(out)
@@ -409,8 +448,12 @@ fn options(
             if !is_attack && name != CAMPAIGN {
                 continue;
             }
-            let targets = call_object(template, "GetValidTargets", json!([{"$handle": c.handle().0}]))?
-                .ok_or("no target list")?;
+            let targets = call_object(
+                template,
+                "GetValidTargets",
+                json!([{"$handle": c.handle().0}]),
+            )?
+            .ok_or("no target list")?;
             for target in list(&targets)? {
                 let Some(nation) = member_object(&target, "ref_nation")? else {
                     continue;
@@ -463,7 +506,11 @@ fn options(
 }
 
 fn min_chance(step: Step) -> f64 {
-    STEPS.iter().find(|(s, _, _)| *s == step).map(|(_, _, m)| *m).unwrap_or(0.0)
+    STEPS
+        .iter()
+        .find(|(s, _, _)| *s == step)
+        .map(|(_, _, m)| *m)
+        .unwrap_or(0.0)
 }
 
 /// The nation to besiege: last phase's while it still has attack
@@ -483,7 +530,10 @@ fn siege_target(attacks: &[(Option_, bool)]) -> Result<Option<i64>, String> {
             if enemies_only && !enemy {
                 continue;
             }
-            if !matches!(o.planned.step, Step::Crackdown | Step::Purge | Step::PurgeNow | Step::PurgeDisabled) {
+            if !matches!(
+                o.planned.step,
+                Step::Crackdown | Step::Purge | Step::PurgeNow | Step::PurgeDisabled
+            ) {
                 continue;
             }
             let e = nations.entry(o.nation).or_insert((o.planned.ring, 0.0));
@@ -504,13 +554,22 @@ fn siege_target(attacks: &[(Option_, bool)]) -> Result<Option<i64>, String> {
 /// per control point, Public Campaign for everyone left. With
 /// `as_phase_start`, as a phase start sees it: every automated
 /// councilor idle and no missions running (the preview's view).
-fn make_plan(faction: &MonoObject, as_phase_start: bool) -> Result<HashMap<i64, Option<Planned>>, String> {
+fn make_plan(
+    faction: &MonoObject,
+    as_phase_start: bool,
+) -> Result<HashMap<i64, Option<Planned>>, String> {
     let rings = rings()?;
-    let mut used = if as_phase_start { HashMap::new() } else { taken(faction)? };
+    let mut used = if as_phase_start {
+        HashMap::new()
+    } else {
+        taken(faction)?
+    };
     let councilors = member_object(faction, "councilors")?.ok_or("no councilors")?;
     let mut idle = Vec::new();
     for c in list(&councilors)? {
-        if flag(&c, "permanentDefenseMode") && (as_phase_start || member_object(&c, "activeMission")?.is_none()) {
+        if flag(&c, "permanentDefenseMode")
+            && (as_phase_start || member_object(&c, "activeMission")?.is_none())
+        {
             idle.push(c);
         }
     }
@@ -592,11 +651,19 @@ fn planned_for(councilor: &MonoObject, faction: &MonoObject) -> Result<Option<Pl
     let me = hash(councilor)?;
     let date = now()?;
     let mut plan = PLAN.lock().map_err(|e| format!("plan: {e}"))?;
-    let fresh = plan.as_ref().is_some_and(|p| p.date == date && p.by_councilor.contains_key(&me));
+    let fresh = plan
+        .as_ref()
+        .is_some_and(|p| p.date == date && p.by_councilor.contains_key(&me));
     if !fresh {
-        *plan = Some(Plan { date, by_councilor: make_plan(faction, false)? });
+        *plan = Some(Plan {
+            date,
+            by_councilor: make_plan(faction, false)?,
+        });
     }
-    Ok(plan.as_ref().and_then(|p| p.by_councilor.get(&me).cloned()).flatten())
+    Ok(plan
+        .as_ref()
+        .and_then(|p| p.by_councilor.get(&me).cloned())
+        .flatten())
 }
 
 fn assign(councilor: &MonoObject, faction: &MonoObject, planned: &Planned) -> Result<(), String> {
@@ -604,8 +671,12 @@ fn assign(councilor: &MonoObject, faction: &MonoObject, planned: &Planned) -> Re
     let template = runnable
         .get(&planned.mission)
         .ok_or_else(|| format!("{} no longer available", planned.mission))?;
-    let targets = call_object(template, "GetValidTargets", json!([{"$handle": councilor.handle().0}]))?
-        .ok_or("no target list")?;
+    let targets = call_object(
+        template,
+        "GetValidTargets",
+        json!([{"$handle": councilor.handle().0}]),
+    )?
+    .ok_or("no target list")?;
     let target = list(&targets)?
         .into_iter()
         .find(|t| hash(t).is_ok_and(|h| h == planned.target))
@@ -623,7 +694,8 @@ fn assign(councilor: &MonoObject, faction: &MonoObject, planned: &Planned) -> Re
     )?)
     .map(owned_object)
     .ok_or("AssignCouncilorToMission constructor returned null")?;
-    let player = call_object(faction, "get_playerControl", json!([]))?.ok_or("no player control")?;
+    let player =
+        call_object(faction, "get_playerControl", json!([]))?.ok_or("no player control")?;
     player.invoke("StartAction", &json!([{"$handle": action.handle().0}]))?;
     Ok(())
 }
@@ -651,7 +723,10 @@ extern "C" fn on_select(ctx: *const c_void) -> i32 {
         Ok(Some(f)) => f,
         Ok(None) => return 0,
         Err(e) => {
-            log(LogLevel::Warn, &format!("terrainvicta-mod: offense mode: {e}"));
+            log(
+                LogLevel::Warn,
+                &format!("terrainvicta-mod: offense mode: {e}"),
+            );
             return 0;
         }
     };
@@ -667,13 +742,19 @@ extern "C" fn on_select(ctx: *const c_void) -> i32 {
     };
     match run() {
         Ok(what) => {
-            log(LogLevel::Info, &format!("terrainvicta-mod: offense mode {name}: {what}"));
+            log(
+                LogLevel::Info,
+                &format!("terrainvicta-mod: offense mode {name}: {what}"),
+            );
             1
         }
         Err(e) => {
             // Fall back to the game's own pick rather than leave the
             // councilor idle on an error.
-            log(LogLevel::Warn, &format!("terrainvicta-mod: offense mode {name}: {e}"));
+            log(
+                LogLevel::Warn,
+                &format!("terrainvicta-mod: offense mode {name}: {e}"),
+            );
             0
         }
     }
@@ -683,7 +764,8 @@ fn preview(as_phase_start: bool) -> Result<Json, String> {
     let control = json_handle(&invoke_static("GameControl", "get_control", &json!([]))?)
         .map(owned_object)
         .ok_or("GameControl.control is null")?;
-    let faction = call_object(&control, "get_activePlayer", json!([]))?.ok_or("no active player")?;
+    let faction =
+        call_object(&control, "get_activePlayer", json!([]))?.ok_or("no active player")?;
     let plan = make_plan(&faction, as_phase_start)?;
     let councilors = member_object(&faction, "councilors")?.ok_or("no councilors")?;
     let mut out = Vec::new();

@@ -28,8 +28,8 @@ use foldhash::fast::RandomState as FoldRandomState;
 use parking_lot::Mutex;
 use petgraph::graph::{DiGraph, NodeIndex};
 use rustc_hash::FxHashMap;
-use serde::{Deserialize, Serialize};
 use serde::de::DeserializeOwned;
+use serde::{Deserialize, Serialize};
 use slotmap::{SlotMap, new_key_type};
 
 /// RFC 8878 Zstandard frame magic bytes (`0xFD2FB528` little-endian).
@@ -535,14 +535,18 @@ impl UniformGrid {
         let max_cx = self.coord_x(center[0] + radius);
         let min_cz = self.coord_z(center[1] - radius);
         let max_cz = self.coord_z(center[1] + radius);
-        (min_cz..=max_cz).flat_map(move |cz| {
-            let row_off = cz * self.cols;
-            self.cells[row_off + min_cx..=row_off + max_cx].iter().flatten()
-        }).filter_map(move |&(id, px, pz)| {
-            let dx = px - center[0];
-            let dz = pz - center[1];
-            (dx * dx + dz * dz <= r2).then_some(id)
-        })
+        (min_cz..=max_cz)
+            .flat_map(move |cz| {
+                let row_off = cz * self.cols;
+                self.cells[row_off + min_cx..=row_off + max_cx]
+                    .iter()
+                    .flatten()
+            })
+            .filter_map(move |&(id, px, pz)| {
+                let dx = px - center[0];
+                let dz = pz - center[1];
+                (dx * dx + dz * dz <= r2).then_some(id)
+            })
     }
 
     /// Find up to `k` nearest `(id, dist_sq)` pairs sorted ascending by distance squared.
@@ -695,13 +699,12 @@ impl ReusableGoapPlanner {
                     };
                     if better {
                         self.visited.insert(next, (next_g, state, act.id));
-                        let next_f = next_g
-                            .saturating_add(Self::heuristic(
-                                next,
-                                goal,
-                                min_action_cost,
-                                max_bits_per_action,
-                            ));
+                        let next_f = next_g.saturating_add(Self::heuristic(
+                            next,
+                            goal,
+                            min_action_cost,
+                            max_bits_per_action,
+                        ));
                         self.open.push(Reverse((next_f, next)));
                     }
                 }
@@ -902,9 +905,8 @@ pub fn encode_compressed_snapshot<T: Serialize>(value: &T, level: i32) -> Result
 /// Decode a `zstd`-compressed `bincode 2` (standard varint) snapshot.
 pub fn decode_compressed_snapshot<T: DeserializeOwned>(bytes: &[u8]) -> Result<T, String> {
     let raw = zstd::decode_all(bytes).map_err(|e| format!("zstd decompress failed: {e}"))?;
-    let (val, _): (T, usize) =
-        bincode::serde::decode_from_slice(&raw, bincode::config::standard())
-            .map_err(|e| format!("bincode decode failed: {e}"))?;
+    let (val, _): (T, usize) = bincode::serde::decode_from_slice(&raw, bincode::config::standard())
+        .map_err(|e| format!("bincode decode failed: {e}"))?;
     Ok(val)
 }
 
@@ -1086,13 +1088,17 @@ impl BackgroundSaver {
                             let mut f = fs::File::create(&tmp)
                                 .map_err(|e| format!("bg create {} failed: {e}", tmp.display()))?;
                             if !job.header_prefix.is_empty() {
-                                f.write_all(&job.header_prefix)
-                                    .map_err(|e| format!("bg write header {} failed: {e}", tmp.display()))?;
+                                f.write_all(&job.header_prefix).map_err(|e| {
+                                    format!("bg write header {} failed: {e}", tmp.display())
+                                })?;
                             }
                             if job.precompressed {
-                                f.write_all(&job.raw_bincode)
-                                    .map_err(|e| format!("bg write precompressed {} failed: {e}", tmp.display()))?;
-                                f.sync_all().map_err(|e| format!("bg sync {} failed: {e}", tmp.display()))?;
+                                f.write_all(&job.raw_bincode).map_err(|e| {
+                                    format!("bg write precompressed {} failed: {e}", tmp.display())
+                                })?;
+                                f.sync_all().map_err(|e| {
+                                    format!("bg sync {} failed: {e}", tmp.display())
+                                })?;
                             } else {
                                 let mut enc = zstd::stream::write::Encoder::new(f, job.zstd_level)
                                     .map_err(|e| format!("bg zstd encoder init failed: {e}"))?;
@@ -1101,7 +1107,9 @@ impl BackgroundSaver {
                                 let f = enc
                                     .finish()
                                     .map_err(|e| format!("bg zstd stream finish failed: {e}"))?;
-                                f.sync_all().map_err(|e| format!("bg sync {} failed: {e}", tmp.display()))?;
+                                f.sync_all().map_err(|e| {
+                                    format!("bg sync {} failed: {e}", tmp.display())
+                                })?;
                             }
                         }
                         fs::rename(&tmp, &job.path)
@@ -1143,7 +1151,12 @@ impl BackgroundSaver {
     }
 
     /// Submit a pre-serialized payload for non-blocking `zstd` compression & atomic write.
-    pub fn submit(&self, path: PathBuf, raw_bincode: Vec<u8>, zstd_level: i32) -> Result<(), String> {
+    pub fn submit(
+        &self,
+        path: PathBuf,
+        raw_bincode: Vec<u8>,
+        zstd_level: i32,
+    ) -> Result<(), String> {
         self.submit_with_header(path, Vec::new(), raw_bincode, zstd_level)
     }
 
@@ -1586,7 +1599,9 @@ impl<T> DefStore<T> {
 }
 
 /// Compact 32-bit interned symbol handle (`Perf-5`: eliminates hot-path String clones & hashes).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Default, Serialize, Deserialize)]
+#[derive(
+    Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Default, Serialize, Deserialize,
+)]
 pub struct SymId(pub u32);
 
 /// O(1) string interner with zero-alloc borrowed `&str` lookup and dense `Vec` resolution (`Perf-5`).
@@ -2068,13 +2083,19 @@ mod tests {
     #[test]
     fn reusable_snapshot_compressor_roundtrips_raw_and_zstd() {
         let mut comp = ReusableSnapshotCompressor::new(1, 2048).expect("init compressor");
-        let payload: Vec<(u32, i16, i16)> = (0..256u32).map(|i| (i, (i as i16) * 3, -(i as i16))).collect();
+        let payload: Vec<(u32, i16, i16)> = (0..256u32)
+            .map(|i| (i, (i as i16) * 3, -(i as i16)))
+            .collect();
         let raw = comp.encode_raw_into(&payload).expect("raw encode").to_vec();
         let dec_raw: Vec<(u32, i16, i16)> = decode_raw_snapshot(&raw).expect("raw decode");
         assert_eq!(dec_raw, payload);
 
-        let zstd = comp.encode_zstd_into(&payload).expect("zstd encode").to_vec();
-        let dec_zstd: Vec<(u32, i16, i16)> = decode_compressed_snapshot(&zstd).expect("zstd decode");
+        let zstd = comp
+            .encode_zstd_into(&payload)
+            .expect("zstd encode")
+            .to_vec();
+        let dec_zstd: Vec<(u32, i16, i16)> =
+            decode_compressed_snapshot(&zstd).expect("zstd decode");
         assert_eq!(dec_zstd, payload);
         assert!(zstd.len() < raw.len());
     }

@@ -50,7 +50,14 @@ impl RadioSpectrum {
     }
 
     /// Transmit a real or spoofed message on `freq_khz` (blocked if jammed).
-    pub fn transmit(&mut self, freq_khz: u32, day: u32, sender: &str, spoofed: bool, msg: impl Into<String>) -> bool {
+    pub fn transmit(
+        &mut self,
+        freq_khz: u32,
+        day: u32,
+        sender: &str,
+        spoofed: bool,
+        msg: impl Into<String>,
+    ) -> bool {
         let Some(ch) = self.channels.get_mut(&freq_khz) else {
             return false;
         };
@@ -102,7 +109,10 @@ impl RadioSpectrum {
                 if clear {
                     format!("[{freq_khz}kHz] {}: {}", p.sender, p.plaintext)
                 } else {
-                    format!("[{freq_khz}kHz ENCRYPTED L{}] ~~~static~~~", ch.encryption_level)
+                    format!(
+                        "[{freq_khz}kHz ENCRYPTED L{}] ~~~static~~~",
+                        ch.encryption_level
+                    )
                 }
             })
             .collect()

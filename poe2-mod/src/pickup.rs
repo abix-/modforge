@@ -72,8 +72,16 @@ impl State {
     /// The item to click now: the nearest that passed a rule, is in
     /// range, has tries left and was not clicked within the same-item
     /// wait; none while the pause after the last click runs.
-    pub fn choose<'a>(&self, s: &Settings, items: &'a [Candidate], now: Instant) -> Option<&'a Candidate> {
-        if self.last_click.is_some_and(|t| now.duration_since(t) < self.pause) {
+    pub fn choose<'a>(
+        &self,
+        s: &Settings,
+        items: &'a [Candidate],
+        now: Instant,
+    ) -> Option<&'a Candidate> {
+        if self
+            .last_click
+            .is_some_and(|t| now.duration_since(t) < self.pause)
+        {
             return None;
         }
         let same = Duration::from_millis(s.same_item_ms);
@@ -122,7 +130,12 @@ mod tests {
         let mut st = State::default();
         let mut rng = fastrand::Rng::with_seed(5);
         let t0 = Instant::now();
-        let items = [item(1, 30.0, true), item(2, 10.0, false), item(3, 20.0, true), item(4, 60.0, true)];
+        let items = [
+            item(1, 30.0, true),
+            item(2, 10.0, false),
+            item(3, 20.0, true),
+            item(4, 60.0, true),
+        ];
         assert_eq!(st.choose(&s, &items, t0).map(|c| c.key), Some(3));
         st.clicked(&s, 3, t0, &mut rng);
         // The pause after a click: nothing.
@@ -134,7 +147,10 @@ mod tests {
         let mut t = t1;
         for _ in 0..2 {
             t += Duration::from_millis(700);
-            assert_eq!(st.choose(&s, &[item(3, 20.0, true)], t).map(|c| c.key), Some(3));
+            assert_eq!(
+                st.choose(&s, &[item(3, 20.0, true)], t).map(|c| c.key),
+                Some(3)
+            );
             st.clicked(&s, 3, t, &mut rng);
         }
         t += Duration::from_millis(700);

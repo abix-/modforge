@@ -143,7 +143,11 @@ impl StormType {
 
     /// What it does, in words, for one who has learned it.
     pub fn says(&self) -> String {
-        let kills = if self.kills { "kills whoever is outside" } else { "kills nobody" };
+        let kills = if self.kills {
+            "kills whoever is outside"
+        } else {
+            "kills nobody"
+        };
         let rolls = match (self.rolls(Reroll::Reality), self.rolls(Reroll::World)) {
             (true, true) => "and makes another world under other rules",
             (true, false) => "and changes the rules, leaving the world standing",
@@ -169,7 +173,10 @@ impl StormType {
 /// The type storm number `storm` (0 the first) is, rolled from `seed`
 /// among the types it can be, by their weights; none when no type can.
 pub fn pick_type(types: &[StormType], storm: u32, seed: u64) -> Option<&StormType> {
-    let can: Vec<&StormType> = types.iter().filter(|t| t.from_storm <= storm && t.weight > 0).collect();
+    let can: Vec<&StormType> = types
+        .iter()
+        .filter(|t| t.from_storm <= storm && t.weight > 0)
+        .collect();
     let total: u64 = can.iter().map(|t| u64::from(t.weight)).sum();
     if total == 0 {
         return None;
@@ -192,10 +199,15 @@ pub fn pick_type(types: &[StormType], storm: u32, seed: u64) -> Option<&StormTyp
 /// first's colours and teaching topic, and is named for both.
 pub fn pick(types: &[StormType], storm: u32, seed: u64, stack_from: u32) -> Option<StormType> {
     let first = pick_type(types, storm, seed)?.clone();
-    if storm < stack_from || crate::roll::salted_index(seed ^ u64::from(storm), 0x5707_5700, 3) != 0 {
+    if storm < stack_from || crate::roll::salted_index(seed ^ u64::from(storm), 0x5707_5700, 3) != 0
+    {
         return Some(first);
     }
-    let others: Vec<StormType> = types.iter().filter(|t| t.name != first.name).cloned().collect();
+    let others: Vec<StormType> = types
+        .iter()
+        .filter(|t| t.name != first.name)
+        .cloned()
+        .collect();
     let Some(second) = pick_type(&others, storm, seed.rotate_left(29)) else {
         return Some(first);
     };
@@ -267,7 +279,9 @@ pub enum StormPenetration {
     /// Seeps into bunkers unless exterior/room doors are closed.
     OpenDoorSeepage,
     /// Vertical lightning column punching 4+ subterranean levels down.
-    VerticalBolt { depth_levels: u32 },
+    VerticalBolt {
+        depth_levels: u32,
+    },
     /// Slow thermal / fire seepage into shallow bunker floors.
     ThermalSeep,
     /// Electromagnetic pulse knocking out unshielded power grids.
@@ -306,8 +320,15 @@ impl StormHazard {
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub enum StormShape {
     MapWide,
-    SweepingFront { dir_x: f32, dir_z: f32, width_m: f32 },
-    LocalizedEye { centre: [f32; 2], radius_m: f32 },
+    SweepingFront {
+        dir_x: f32,
+        dir_z: f32,
+        width_m: f32,
+    },
+    LocalizedEye {
+        centre: [f32; 2],
+        radius_m: f32,
+    },
     HighGroundOnly,
     ValleyFog,
 }
@@ -410,7 +431,8 @@ impl GeneratedStorm {
             "sizzling static",
         ];
         let s = seed ^ (u64::from(storm_num).wrapping_mul(0x9E37_79B9_7F4A_7C15));
-        let target = StormTarget::ALL[crate::roll::salted_index(s, 1, StormTarget::ALL.len() as u64) as usize];
+        let target = StormTarget::ALL
+            [crate::roll::salted_index(s, 1, StormTarget::ALL.len() as u64) as usize];
         let penetration = match crate::roll::salted_index(s, 2, 6) {
             0 => StormPenetration::SurfaceOnly,
             1 => StormPenetration::OpenDoorSeepage,
@@ -424,13 +446,19 @@ impl GeneratedStorm {
         let hazard_count = 1 + (crate::roll::salted_index(s, 4, 3) as usize);
         let mut hazards = Vec::with_capacity(hazard_count);
         for i in 0..hazard_count {
-            let h = StormHazard::ALL[crate::roll::salted_index(s, 10 + i as u64, StormHazard::ALL.len() as u64) as usize];
+            let h = StormHazard::ALL[crate::roll::salted_index(
+                s,
+                10 + i as u64,
+                StormHazard::ALL.len() as u64,
+            ) as usize];
             if !hazards.contains(&h) {
                 hazards.push(h);
             }
         }
-        let sky_tell = SKIES[crate::roll::salted_index(s, 20, SKIES.len() as u64) as usize].to_string();
-        let sound_tell = SOUNDS[crate::roll::salted_index(s, 21, SOUNDS.len() as u64) as usize].to_string();
+        let sky_tell =
+            SKIES[crate::roll::salted_index(s, 20, SKIES.len() as u64) as usize].to_string();
+        let sound_tell =
+            SOUNDS[crate::roll::salted_index(s, 21, SOUNDS.len() as u64) as usize].to_string();
         let signature_id = crate::roll::salted_index(s, 99, 1_000_000) + 1;
 
         let warning_secs = 15.0 + (crate::roll::salted_index(s, 30, 180) as f32);
@@ -443,23 +471,35 @@ impl GeneratedStorm {
             0 => StormShape::MapWide,
             1 => {
                 let ang = (crate::roll::salted_index(s, 37, 360) as f32).to_radians();
-                StormShape::SweepingFront { dir_x: ang.cos(), dir_z: ang.sin(), width_m: 120.0 + (crate::roll::salted_index(s, 38, 160) as f32) }
+                StormShape::SweepingFront {
+                    dir_x: ang.cos(),
+                    dir_z: ang.sin(),
+                    width_m: 120.0 + (crate::roll::salted_index(s, 38, 160) as f32),
+                }
             }
             2 => {
                 let cx = (crate::roll::salted_index(s, 39, 400) as f32) - 200.0;
                 let cz = (crate::roll::salted_index(s, 40, 400) as f32) - 200.0;
-                StormShape::LocalizedEye { centre: [cx, cz], radius_m: 140.0 + (crate::roll::salted_index(s, 41, 180) as f32) }
+                StormShape::LocalizedEye {
+                    centre: [cx, cz],
+                    radius_m: 140.0 + (crate::roll::salted_index(s, 41, 180) as f32),
+                }
             }
             3 => StormShape::HighGroundOnly,
             _ => StormShape::ValleyFog,
         };
-        let attractor = StormAttractor::ALL[crate::roll::salted_index(s, 42, StormAttractor::ALL.len() as u64) as usize];
-        let camera_blackout = penetration == StormPenetration::EmpPulse || crate::roll::salted_index(s, 43, 4) == 0;
+        let attractor = StormAttractor::ALL
+            [crate::roll::salted_index(s, 42, StormAttractor::ALL.len() as u64) as usize];
+        let camera_blackout =
+            penetration == StormPenetration::EmpPulse || crate::roll::salted_index(s, 43, 4) == 0;
         let opportunity = match penetration {
             StormPenetration::VerticalBolt { .. } => StormOpportunity::FulguriteCrystals,
             StormPenetration::EmpPulse => StormOpportunity::DownedAlienDrone,
             _ if camera_blackout => StormOpportunity::StealthWindow,
-            _ => StormOpportunity::ALL[crate::roll::salted_index(s, 44, StormOpportunity::ALL.len() as u64) as usize],
+            _ => {
+                StormOpportunity::ALL
+                    [crate::roll::salted_index(s, 44, StormOpportunity::ALL.len() as u64) as usize]
+            }
         };
         let envelope = StormEnvelope {
             warning_secs,
@@ -507,15 +547,39 @@ impl GeneratedStorm {
                 let dx = pos[0] - centre[0];
                 let dz = pos[2] - centre[1];
                 let dist = (dx * dx + dz * dz).sqrt();
-                if dist <= radius_m { 1.0 + 0.8 * (1.0 - dist / radius_m.max(1.0)) } else { 0.25 }
+                if dist <= radius_m {
+                    1.0 + 0.8 * (1.0 - dist / radius_m.max(1.0))
+                } else {
+                    0.25
+                }
             }
-            StormShape::SweepingFront { dir_x, dir_z, width_m } => {
+            StormShape::SweepingFront {
+                dir_x,
+                dir_z,
+                width_m,
+            } => {
                 let front_pos = (frac - 0.5) * 600.0;
                 let proj = pos[0] * dir_x + pos[2] * dir_z;
-                if (proj - front_pos).abs() <= width_m * 0.5 { 1.4 } else { 0.3 }
+                if (proj - front_pos).abs() <= width_m * 0.5 {
+                    1.4
+                } else {
+                    0.3
+                }
             }
-            StormShape::HighGroundOnly => if pos[1] > 2.0 { 1.4 } else { 0.4 },
-            StormShape::ValleyFog => if pos[1] <= 1.0 { 1.4 } else { 0.35 },
+            StormShape::HighGroundOnly => {
+                if pos[1] > 2.0 {
+                    1.4
+                } else {
+                    0.4
+                }
+            }
+            StormShape::ValleyFog => {
+                if pos[1] <= 1.0 {
+                    1.4
+                } else {
+                    0.35
+                }
+            }
         };
         // Attractor modifier: cutting power (dark-mode) cuts ActivePower storm intensity in half.
         let attr = if self.envelope.attractor == StormAttractor::ActivePower && !power_active {
@@ -533,8 +597,10 @@ impl GeneratedStorm {
         if rod_count == 0 {
             return 0.0;
         }
-        let electrical = matches!(self.penetration, StormPenetration::VerticalBolt { .. } | StormPenetration::EmpPulse)
-            || self.hazards.contains(&StormHazard::LightningColumn)
+        let electrical = matches!(
+            self.penetration,
+            StormPenetration::VerticalBolt { .. } | StormPenetration::EmpPulse
+        ) || self.hazards.contains(&StormHazard::LightningColumn)
             || self.envelope.opportunity == StormOpportunity::CapacitorHarvest;
         if electrical {
             (rod_count as f32) * 25.0 * self.envelope.base_intensity
@@ -545,7 +611,13 @@ impl GeneratedStorm {
 
     /// Whether this storm hits a target at subterranean `depth` (0 = topside),
     /// given whether doors are sealed, whether the target is livestock, or electronics.
-    pub fn hits(&self, depth: u32, doors_sealed: bool, is_livestock: bool, is_electronics: bool) -> bool {
+    pub fn hits(
+        &self,
+        depth: u32,
+        doors_sealed: bool,
+        is_livestock: bool,
+        is_electronics: bool,
+    ) -> bool {
         let target_match = match self.target {
             StormTarget::LivestockOnly => is_livestock,
             StormTarget::ElectronicsOnly => is_electronics,
@@ -570,17 +642,24 @@ impl GeneratedStorm {
     /// Resolve the outgoing forecast against built infrastructure. A storm
     /// aimed at people outdoors cannot also shatter a protected building.
     pub fn hits_structure(&self) -> bool {
-        matches!(self.target, StormTarget::TopsideStructuresOnly | StormTarget::Everything)
-            && self.hits(0, true, false, false)
+        matches!(
+            self.target,
+            StormTarget::TopsideStructuresOnly | StormTarget::Everything
+        ) && self.hits(0, true, false, false)
     }
 
     pub fn hits_generator(&self, depth: u32, shielded: bool) -> bool {
-        !shielded && matches!(self.target, StormTarget::ElectronicsOnly | StormTarget::Everything)
+        !shielded
+            && matches!(
+                self.target,
+                StormTarget::ElectronicsOnly | StormTarget::Everything
+            )
             && self.hits(depth, true, false, true)
     }
 
     pub fn knocks_out_power(&self, depth: u32) -> bool {
-        (self.penetration == StormPenetration::EmpPulse || self.hazards.contains(&StormHazard::PowerKnockout))
+        (self.penetration == StormPenetration::EmpPulse
+            || self.hazards.contains(&StormHazard::PowerKnockout))
             && depth <= 2
     }
 
@@ -595,11 +674,13 @@ impl GeneratedStorm {
     }
 
     pub fn wipes_topside(&self) -> bool {
-        self.penetration == StormPenetration::RealityShift || self.hazards.contains(&StormHazard::WorldWipe)
+        self.penetration == StormPenetration::RealityShift
+            || self.hazards.contains(&StormHazard::WorldWipe)
     }
 
     pub fn targets_livestock_only(&self) -> bool {
-        self.target == StormTarget::LivestockOnly || self.hazards.contains(&StormHazard::LivestockCull)
+        self.target == StormTarget::LivestockOnly
+            || self.hazards.contains(&StormHazard::LivestockCull)
     }
 
     /// Sky tint RGB matching this storm's atmospheric tell (visual cue before research).
@@ -619,7 +700,10 @@ impl GeneratedStorm {
     /// Pure sensory atmospheric tells (sky hue, sound, pressure) with zero spoilers
     /// before a faction has survived or researched this storm signature.
     pub fn atmospheric_tells(&self) -> String {
-        format!("{} sky; {} (barometer dropping)", self.sky_tell, self.sound_tell)
+        format!(
+            "{} sky; {} (barometer dropping)",
+            self.sky_tell, self.sound_tell
+        )
     }
 
     /// Describe this storm for a faction that may or may not have researched its signature (Storm Gen 2).
@@ -629,7 +713,12 @@ impl GeneratedStorm {
         } else {
             format!(
                 "Storm #{} ({} sky, {}): target {:?}, penetration {:?}, hazards {:?}",
-                self.signature_id, self.sky_tell, self.sound_tell, self.target, self.penetration, self.hazards
+                self.signature_id,
+                self.sky_tell,
+                self.sound_tell,
+                self.target,
+                self.penetration,
+                self.hazards
             )
         }
     }
@@ -654,11 +743,16 @@ pub struct StormIntel {
 
 impl StormIntel {
     pub fn learn(&mut self, faction: &str, signature_id: u64) {
-        self.known_signatures.entry(faction.to_string()).or_default().insert(signature_id);
+        self.known_signatures
+            .entry(faction.to_string())
+            .or_default()
+            .insert(signature_id);
     }
 
     pub fn knows(&self, faction: &str, signature_id: u64) -> bool {
-        self.known_signatures.get(faction).is_some_and(|s| s.contains(&signature_id))
+        self.known_signatures
+            .get(faction)
+            .is_some_and(|s| s.contains(&signature_id))
     }
 
     /// Choose the right countermeasure if `faction` knows this storm's signature.
@@ -667,11 +761,15 @@ impl StormIntel {
             return StormPrep::Unprepared;
         }
         match storm.penetration {
-            StormPenetration::OpenDoorSeepage | StormPenetration::ThermalSeep => StormPrep::SealDoors,
+            StormPenetration::OpenDoorSeepage | StormPenetration::ThermalSeep => {
+                StormPrep::SealDoors
+            }
             StormPenetration::EmpPulse => StormPrep::DisconnectPower,
             StormPenetration::VerticalBolt { .. } => StormPrep::RetreatDeep,
             StormPenetration::RealityShift => StormPrep::BraceForWipe,
-            StormPenetration::SurfaceOnly if storm.target == StormTarget::LivestockOnly => StormPrep::ShelterLivestock,
+            StormPenetration::SurfaceOnly if storm.target == StormTarget::LivestockOnly => {
+                StormPrep::ShelterLivestock
+            }
             StormPenetration::SurfaceOnly => StormPrep::SealDoors,
         }
     }
@@ -739,30 +837,59 @@ mod tests {
     #[test]
     fn generated_storms_vary_and_stay_unknown_until_researched() {
         let storms: Vec<GeneratedStorm> = (0..12).map(|i| GeneratedStorm::roll(1337, i)).collect();
-        assert!(storms.iter().any(|s| s.target != storms[0].target), "targets must vary");
-        assert!(storms.iter().any(|s| s.penetration != storms[0].penetration), "penetrations must vary");
+        assert!(
+            storms.iter().any(|s| s.target != storms[0].target),
+            "targets must vary"
+        );
+        assert!(
+            storms
+                .iter()
+                .any(|s| s.penetration != storms[0].penetration),
+            "penetrations must vary"
+        );
 
         let mut bolt = GeneratedStorm::roll(1337, 0);
         bolt.signature_id = 77;
         bolt.target = StormTarget::Everything;
         bolt.penetration = StormPenetration::VerticalBolt { depth_levels: 5 };
         bolt.hazards = vec![StormHazard::LightningColumn, StormHazard::PowerKnockout];
-        assert!(bolt.hits(4, true, false, false), "vertical bolt punches 4+ levels underground");
-        assert!(!bolt.hits(6, true, false, false), "deep level 6 is below bolt reach");
+        assert!(
+            bolt.hits(4, true, false, false),
+            "vertical bolt punches 4+ levels underground"
+        );
+        assert!(
+            !bolt.hits(6, true, false, false),
+            "deep level 6 is below bolt reach"
+        );
         assert!(bolt.knocks_out_power(2));
-        assert!(bolt.harvestable_kw(2) >= 25.0, "lightning rods harvest electrical storms");
+        assert!(
+            bolt.harvestable_kw(2) >= 25.0,
+            "lightning rods harvest electrical storms"
+        );
 
         let mut seep = GeneratedStorm::roll(1337, 1);
         seep.signature_id = 88;
         seep.target = StormTarget::OpenDoorsOnly;
         seep.penetration = StormPenetration::OpenDoorSeepage;
         seep.hazards = vec![StormHazard::FireSeep];
-        assert!(seep.hits(1, false, false, false), "open door lets fire seep into bunker");
-        assert!(!seep.hits(1, true, false, false), "closed door seals out seepage");
+        assert!(
+            seep.hits(1, false, false, false),
+            "open door lets fire seep into bunker"
+        );
+        assert!(
+            !seep.hits(1, true, false, false),
+            "closed door seals out seepage"
+        );
 
         let mut intel = StormIntel::default();
-        assert!(seep.describe(intel.knows("player", seep.signature_id)).starts_with("Unknown storm:"));
+        assert!(
+            seep.describe(intel.knows("player", seep.signature_id))
+                .starts_with("Unknown storm:")
+        );
         intel.learn("player", seep.signature_id);
-        assert!(seep.describe(intel.knows("player", seep.signature_id)).contains("FireSeep"));
+        assert!(
+            seep.describe(intel.knows("player", seep.signature_id))
+                .contains("FireSeep")
+        );
     }
 }

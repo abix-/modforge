@@ -122,10 +122,15 @@ impl Show {
         self.set_popularity(who, liked);
         self.stir += reaction.stir;
         if !reaction.chat.is_empty() {
-            let line = &reaction.chat[salted_index(tick, who.0, reaction.chat.len() as u64) as usize];
+            let line =
+                &reaction.chat[salted_index(tick, who.0, reaction.chat.len() as u64) as usize];
             self.say(def, line.clone());
         }
-        self.clips.push(Clip { tick, who, words: did.words() });
+        self.clips.push(Clip {
+            tick,
+            who,
+            words: did.words(),
+        });
         while self.clips.len() > def.keeps {
             self.clips.remove(0);
         }
@@ -143,7 +148,8 @@ impl Show {
     /// "they would see that you're watching them").
     pub fn seen_watching(&mut self, def: &ShowDef, seed: u64) {
         if !def.watched.is_empty() {
-            let line = def.watched[salted_index(seed, 0x5EE, def.watched.len() as u64) as usize].clone();
+            let line =
+                def.watched[salted_index(seed, 0x5EE, def.watched.len() as u64) as usize].clone();
             self.say(def, line);
         }
     }
@@ -165,7 +171,10 @@ impl Show {
     }
 
     pub fn popularity_of(&self, who: ActorId) -> f32 {
-        self.popularity.iter().find(|(w, _)| *w == who).map_or(0.0, |(_, p)| *p)
+        self.popularity
+            .iter()
+            .find(|(w, _)| *w == who)
+            .map_or(0.0, |(_, p)| *p)
     }
 
     pub fn set_popularity(&mut self, who: ActorId, to: f32) {
@@ -189,7 +198,11 @@ impl Show {
     /// better story than what happened (topside-show "What the show
     /// does" 1).
     pub fn recap(&self, def: &ShowDef, seed: u64) -> (String, Vec<String>) {
-        let title = if def.titles.is_empty() { def.name.clone() } else { def.titles[salted_index(seed, 0x7171E, def.titles.len() as u64) as usize].clone() };
+        let title = if def.titles.is_empty() {
+            def.name.clone()
+        } else {
+            def.titles[salted_index(seed, 0x7171E, def.titles.len() as u64) as usize].clone()
+        };
         let lines = self.clips.iter().map(|c| edit(def, &c.words)).collect();
         (title, lines)
     }
@@ -200,7 +213,8 @@ impl Show {
         if def.sponsors.is_empty() {
             return None;
         }
-        let item = def.sponsors[salted_index(seed, 0xAD, def.sponsors.len() as u64) as usize].clone();
+        let item =
+            def.sponsors[salted_index(seed, 0xAD, def.sponsors.len() as u64) as usize].clone();
         self.sponsored = Some(item.clone());
         Some(item)
     }
@@ -208,7 +222,9 @@ impl Show {
 
 /// The edit: every plain phrase the recap knows a stronger word for.
 pub fn edit(def: &ShowDef, words: &str) -> String {
-    def.edits.iter().fold(words.to_string(), |w, (plain, cut)| w.replace(plain.as_str(), cut))
+    def.edits.iter().fold(words.to_string(), |w, (plain, cut)| {
+        w.replace(plain.as_str(), cut)
+    })
 }
 
 /// "Next time on" the show: what is coming, if anything is foretold.
@@ -246,11 +262,15 @@ pub struct MindProfile {
 impl MindProfile {
     /// Derive a normalized habit profile (0.0..=1.0 per axis) from a memory log.
     pub fn from_memory(done: &[(u64, Did)]) -> Self {
-        let mut p = Self { deeds_seen: done.len(), ..Default::default() };
+        let mut p = Self {
+            deeds_seen: done.len(),
+            ..Default::default()
+        };
         if done.is_empty() {
             return p;
         }
-        let (mut agg, mut kindness, mut bld, mut exp, mut cau) = (0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32);
+        let (mut agg, mut kindness, mut bld, mut exp, mut cau) =
+            (0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32);
         for (_, did) in done {
             match did.kind() {
                 "killed" | "hit" | "raided" => agg += 1.0,
@@ -405,11 +425,27 @@ pub struct Viewer {
 /// Concrete world consequence tallied from simulated alien viewer votes.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum VoteOutcome {
-    SponsorDrop { target: ActorId, votes: u32 },
-    WhaleDrop { target: ActorId, tier_bonus: u32, donor: String },
-    Torment { target: ActorId, votes: u32, severity: f32 },
-    Bounty { target: ActorId, pool: u32 },
-    BoredomEscalation { avg_boredom: f32 },
+    SponsorDrop {
+        target: ActorId,
+        votes: u32,
+    },
+    WhaleDrop {
+        target: ActorId,
+        tier_bonus: u32,
+        donor: String,
+    },
+    Torment {
+        target: ActorId,
+        votes: u32,
+        severity: f32,
+    },
+    Bounty {
+        target: ActorId,
+        pool: u32,
+    },
+    BoredomEscalation {
+        avg_boredom: f32,
+    },
 }
 
 /// Summary intercepted by deep alien-signal / betting research (todo Viewers 3).
@@ -437,7 +473,8 @@ impl Audience {
         let mut viewers = Vec::with_capacity(count);
         for i in 0..count {
             let id = i as u64 + 1;
-            let taste = Taste::ALL[salted_index(seed, id ^ 0x7A57E, Taste::ALL.len() as u64) as usize];
+            let taste =
+                Taste::ALL[salted_index(seed, id ^ 0x7A57E, Taste::ALL.len() as u64) as usize];
             let p = PREFIXES[salted_index(seed, id ^ 0x11, PREFIXES.len() as u64) as usize];
             let s = SUFFIXES[salted_index(seed, id ^ 0x22, SUFFIXES.len() as u64) as usize];
             let is_whale = salted_index(seed, id ^ 0x99A1, 10) == 0;
@@ -483,13 +520,21 @@ impl Audience {
                     v.grudge = Some(who);
                     v.last_vote = Some((who, VoteKind::Torment));
                     if v.credits >= 20 {
-                        v.wager = Some(Wager { target: who, on_survival: false, stake: 20 });
+                        v.wager = Some(Wager {
+                            target: who,
+                            on_survival: false,
+                            stake: 20,
+                        });
                     }
                 } else {
                     v.favourite = Some(who);
                     v.last_vote = Some((who, VoteKind::Sponsor));
                     if v.credits >= 15 {
-                        v.wager = Some(Wager { target: who, on_survival: true, stake: 15 });
+                        v.wager = Some(Wager {
+                            target: who,
+                            on_survival: true,
+                            stake: 15,
+                        });
                     }
                 }
             } else if v.boredom > 0.7 && salted_index(tick, v.id, 4) == 0 {
@@ -523,7 +568,11 @@ impl Audience {
             return;
         };
         for v in &mut self.viewers {
-            if v.boredom > 0.65 && v.channel != best && best_score > 0.3 && salted_index(tick, v.id, 3) == 0 {
+            if v.boredom > 0.65
+                && v.channel != best
+                && best_score > 0.3
+                && salted_index(tick, v.id, 3) == 0
+            {
                 v.channel = best.to_string();
                 v.boredom = (v.boredom - 0.2).max(0.1);
             }
@@ -538,14 +587,21 @@ impl Audience {
     /// High-risk spectacle during an active storm (Risk 1 + Risk 2): if alien
     /// cameras are NOT blacked out, bold actions at high Icarus heat excite
     /// whale viewers into dropping high-tier sponsor crates.
-    pub fn witness_storm_spectacle(&mut self, who: ActorId, icarus_heat: f32, camera_blackout: bool, tick: u64) -> Option<VoteOutcome> {
+    pub fn witness_storm_spectacle(
+        &mut self,
+        who: ActorId,
+        icarus_heat: f32,
+        camera_blackout: bool,
+        tick: u64,
+    ) -> Option<VoteOutcome> {
         if camera_blackout || icarus_heat < 0.45 {
             return None;
         }
         let mut donor: Option<String> = None;
         for v in &mut self.viewers {
             v.boredom = (v.boredom - 0.35 * icarus_heat).clamp(0.0, 1.0);
-            if v.is_whale && v.credits >= 200 && donor.is_none() && salted_index(tick, v.id, 3) == 0 {
+            if v.is_whale && v.credits >= 200 && donor.is_none() && salted_index(tick, v.id, 3) == 0
+            {
                 v.credits -= 200;
                 v.favourite = Some(who);
                 donor = Some(v.handle.clone());
@@ -587,7 +643,11 @@ impl Audience {
             && votes >= 3
         {
             let severity = (votes as f32 / self.viewers.len().max(1) as f32).clamp(0.1, 1.0);
-            out.push(VoteOutcome::Torment { target, votes, severity });
+            out.push(VoteOutcome::Torment {
+                target,
+                votes,
+                severity,
+            });
         }
         if let Some((&target, &pool)) = death_pool.iter().max_by_key(|(_, p)| *p)
             && pool >= 60
@@ -643,7 +703,12 @@ mod tests {
             name: "topside".into(),
             audience: 1000,
             cycle: vec![(Segment::Live, 10.0), (Segment::Commercial, 2.0)],
-            reactions: vec![Reaction { kind: "killed".into(), popularity: -0.3, stir: 0.4, chat: vec!["no way".into()] }],
+            reactions: vec![Reaction {
+                kind: "killed".into(),
+                popularity: -0.3,
+                stir: 0.4,
+                chat: vec!["no way".into()],
+            }],
             edits: vec![("killed".into(), "murdered".into())],
             titles: vec!["Blood in the Water".into()],
             sponsors: vec!["canned food".into()],
@@ -706,6 +771,10 @@ mod tests {
         // Long stretch with no action drives boredom escalation.
         aud.tick_boredom(120.0);
         assert!(aud.avg_boredom() >= 0.75);
-        assert!(aud.tally_votes().iter().any(|o| matches!(o, VoteOutcome::BoredomEscalation { .. })));
+        assert!(
+            aud.tally_votes()
+                .iter()
+                .any(|o| matches!(o, VoteOutcome::BoredomEscalation { .. }))
+        );
     }
 }

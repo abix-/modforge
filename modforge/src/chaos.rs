@@ -193,7 +193,8 @@ impl ChaosPhenomenon {
         let origin = ChaosOrigin::ALL[salted_index(s, 2, ChaosOrigin::ALL.len() as u64) as usize];
         let drive = ChaosDrive::ALL[salted_index(s, 3, ChaosDrive::ALL.len() as u64) as usize];
         let vector = ChaosVector::ALL[salted_index(s, 4, ChaosVector::ALL.len() as u64) as usize];
-        let weakness = ChaosWeakness::ALL[salted_index(s, 5, ChaosWeakness::ALL.len() as u64) as usize];
+        let weakness =
+            ChaosWeakness::ALL[salted_index(s, 5, ChaosWeakness::ALL.len() as u64) as usize];
         let id = salted_index(s, 99, 1_000_000) + 1;
         Self {
             id,
@@ -220,7 +221,8 @@ impl ChaosPhenomenon {
 
     /// Adapt to repeated counterplay: shifts weakness and mutates a new `RuleGraph` rule.
     pub fn adapt_to_weakness(&mut self, seed: u64) {
-        let next = ChaosWeakness::ALL[salted_index(seed ^ self.id, 77, ChaosWeakness::ALL.len() as u64) as usize];
+        let next = ChaosWeakness::ALL
+            [salted_index(seed ^ self.id, 77, ChaosWeakness::ALL.len() as u64) as usize];
         self.weakness = next;
         self.rules.mutate(seed ^ self.id);
     }
@@ -260,7 +262,11 @@ impl ChaosWorld {
         factions: &mut FactionWorld,
     ) -> Vec<ChaosEvent> {
         let mut events = Vec::new();
-        let depth_push = if max_bunker_depth >= 3 { (max_bunker_depth - 2) as f32 * 0.08 } else { 0.01 };
+        let depth_push = if max_bunker_depth >= 3 {
+            (max_bunker_depth - 2) as f32 * 0.08
+        } else {
+            0.01
+        };
         let storm_push = (storm_shifts as f32) * 0.02;
         self.pressure = (self.pressure + depth_push + storm_push + 0.03).min(3.0);
 
@@ -280,9 +286,14 @@ impl ChaosWorld {
                 .map(|f| (f.name.clone(), f.is_alien))
                 .collect();
             if !living.is_empty() {
-                let pick = salted_index(seed, factions.day as u64 ^ 0x7A46, living.len() as u64) as usize;
+                let pick =
+                    salted_index(seed, factions.day as u64 ^ 0x7A46, living.len() as u64) as usize;
                 let (target_name, target_is_alien) = living[pick].clone();
-                let p_idx = salted_index(seed, factions.day as u64 ^ 0x111, self.phenomena.len() as u64) as usize;
+                let p_idx = salted_index(
+                    seed,
+                    factions.day as u64 ^ 0x111,
+                    self.phenomena.len() as u64,
+                ) as usize;
                 let phenomenon_name = self.phenomena[p_idx].name.clone();
                 let strength = 25.0 + self.pressure * 90.0;
                 let mut damaged = false;
@@ -308,8 +319,17 @@ impl ChaosWorld {
 
     /// Deliberately lure a synthesized Chaos phenomenon toward `target_faction`
     /// (e.g. a rival bunker or alien studio facility) using a broadcast/power bait.
-    pub fn lure_toward(&mut self, phenomenon_id: u64, target_faction: &str, factions: &mut FactionWorld) -> Option<ChaosEvent> {
-        let phen = self.phenomena.iter().find(|p| p.id == phenomenon_id)?.clone();
+    pub fn lure_toward(
+        &mut self,
+        phenomenon_id: u64,
+        target_faction: &str,
+        factions: &mut FactionWorld,
+    ) -> Option<ChaosEvent> {
+        let phen = self
+            .phenomena
+            .iter()
+            .find(|p| p.id == phenomenon_id)?
+            .clone();
         let f = factions.factions.get_mut(target_faction)?;
         if !f.alive {
             return None;
@@ -340,8 +360,15 @@ mod tests {
         let p3 = ChaosPhenomenon::synthesize(999, 1);
         assert_ne!(p1.id, p2.id);
         assert_ne!(p1.id, p3.id);
-        assert_eq!(p1.rules.rules.len(), 2, "phenomena carry generated RuleGraph rules");
-        assert!(p1.matter.oxygen > 0.0, "phenomena carry substrate MatterProps");
+        assert_eq!(
+            p1.rules.rules.len(),
+            2,
+            "phenomena carry generated RuleGraph rules"
+        );
+        assert!(
+            p1.matter.oxygen > 0.0,
+            "phenomena carry substrate MatterProps"
+        );
 
         let mut chaos = ChaosWorld::default();
         let mut fw = FactionWorld::default();
@@ -354,7 +381,10 @@ mod tests {
         for day in 1..=25u32 {
             fw.day = day;
             for ev in chaos.step_day(4242, 4, 2, &mut fw) {
-                if let ChaosEvent::Incursion { target_is_alien, .. } = ev {
+                if let ChaosEvent::Incursion {
+                    target_is_alien, ..
+                } = ev
+                {
                     if target_is_alien {
                         hit_alien = true;
                     } else {
@@ -363,7 +393,13 @@ mod tests {
                 }
             }
         }
-        assert!(chaos.phenomena.len() >= 3, "synthesizes multiple distinct phenomena");
-        assert!(hit_human && hit_alien, "Chaos strikes both humans and aliens symmetrically");
+        assert!(
+            chaos.phenomena.len() >= 3,
+            "synthesizes multiple distinct phenomena"
+        );
+        assert!(
+            hit_human && hit_alien,
+            "Chaos strikes both humans and aliens symmetrically"
+        );
     }
 }

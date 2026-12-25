@@ -213,7 +213,10 @@ impl AuthoredRoom {
     /// Its chance in a thousand in a building of `kind`; None when it is
     /// never found there.
     pub fn chance(&self, kind: &str) -> Option<u64> {
-        self.chances.iter().find(|(k, _)| *k == kind).map(|(_, c)| *c)
+        self.chances
+            .iter()
+            .find(|(k, _)| *k == kind)
+            .map(|(_, c)| *c)
     }
 }
 
@@ -493,18 +496,32 @@ pub fn generate_building(def: &BuildingTypeDef, roll: &mut Roll) -> StructureDef
                 if let Some(a) = authored {
                     for &([fx, fz], [sx, sy, sz], color) in a.furniture {
                         let size = Vec3::new(sx.min(w - 0.4), sy, sz.min(l - 0.4));
-                        let dx = (fx * w).clamp(-(w / 2.0 - size.x / 2.0 - 0.1), w / 2.0 - size.x / 2.0 - 0.1);
-                        let dz = (fz * l).clamp(-(l / 2.0 - size.z / 2.0 - 0.1), l / 2.0 - size.z / 2.0 - 0.1);
+                        let dx = (fx * w).clamp(
+                            -(w / 2.0 - size.x / 2.0 - 0.1),
+                            w / 2.0 - size.x / 2.0 - 0.1,
+                        );
+                        let dz = (fz * l).clamp(
+                            -(l / 2.0 - size.z / 2.0 - 0.1),
+                            l / 2.0 - size.z / 2.0 - 0.1,
+                        );
                         furniture.push(SolidDef {
                             center: origin + Vec3::new(dx, size.y / 2.0, dz),
                             size,
                             color,
                             model: None,
-                            yaw: crate::structure::inward_wall_yaw(Vec2::new(dx, dz), Vec2::new(w, l), 0),
+                            yaw: crate::structure::inward_wall_yaw(
+                                Vec2::new(dx, dz),
+                                Vec2::new(w, l),
+                                0,
+                            ),
                         });
                     }
                 }
-                let parts = if authored.is_some() { 0 } else { roll.between(0, 2) as usize + usize::from(roll.chance(p.clutter)) };
+                let parts = if authored.is_some() {
+                    0
+                } else {
+                    roll.between(0, 2) as usize + usize::from(roll.chance(p.clutter))
+                };
                 for _ in 0..parts.min(3) {
                     let size = Vec3::new(
                         roll.measure(0.5, 1.6),
@@ -524,7 +541,11 @@ pub fn generate_building(def: &BuildingTypeDef, roll: &mut Roll) -> StructureDef
                         size,
                         color: *roll.pick(&p.palette),
                         model: None,
-                        yaw: crate::structure::inward_wall_yaw(Vec2::new(dx, dz), Vec2::new(w, l), 0),
+                        yaw: crate::structure::inward_wall_yaw(
+                            Vec2::new(dx, dz),
+                            Vec2::new(w, l),
+                            0,
+                        ),
                     });
                 }
                 if (front && floor == 0) || roll.chance(p.lights) {
@@ -946,7 +967,12 @@ impl MonumentRegistry {
         // A site with no buildings keeps its loot at the origin, or just
         // behind a prop standing there.
         if members.is_empty() {
-            let behind = def.props.iter().filter(|p| p.centred).map(|p| p.size.z / 2.0 + 1.5).fold(0.0, f32::max);
+            let behind = def
+                .props
+                .iter()
+                .filter(|p| p.centred)
+                .map(|p| p.size.z / 2.0 + 1.5)
+                .fold(0.0, f32::max);
             loot_spots.push(LootSpot {
                 position: Vec3::new(0.0, 0.35, behind),
                 danger: def.danger,

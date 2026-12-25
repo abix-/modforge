@@ -66,7 +66,10 @@ fn boost(count: usize) -> Result<Json, String> {
         let Some(orgs) = member_object(&c, "orgs")? else {
             continue;
         };
-        let holder = member(&c, "displayName")?.as_str().unwrap_or("?").to_string();
+        let holder = member(&c, "displayName")?
+            .as_str()
+            .unwrap_or("?")
+            .to_string();
         for org in list(&orgs)? {
             let research = number(&org, "incomeResearch_month")?;
             let template = member_object(&org, "template")?.ok_or("org has no template")?;

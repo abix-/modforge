@@ -104,7 +104,10 @@ extern "C" fn on_org_budget(instance: *const c_void, _args: *const c_char, budge
         Ok(true) => budget.saturating_mul(MULTIPLIER),
         Ok(false) => budget,
         Err(e) => {
-            log(LogLevel::Warn, &format!("terrainvicta-mod: org budget player check: {e}"));
+            log(
+                LogLevel::Warn,
+                &format!("terrainvicta-mod: org budget player check: {e}"),
+            );
             budget
         }
     }

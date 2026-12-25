@@ -37,10 +37,15 @@ pub fn install() {
 
 extern "C" fn on_awake(ctx: *const c_void) -> i32 {
     let _m = modforge::counters::measure("twt: hook: barbed wire awake");
-    let Some(wire) = ctx_object(ctx) else { return 0 };
+    let Some(wire) = ctx_object(ctx) else {
+        return 0;
+    };
     let want = ORIGINAL_OWN_DAMAGE / DURABILITY_FACTOR;
     if let Err(e) = wire.write_field("_ownDamagePerTick", &json!(want)) {
-        log(LogLevel::Warn, &format!("thewalkingtrade-mod: barbed wire: {e}"));
+        log(
+            LogLevel::Warn,
+            &format!("thewalkingtrade-mod: barbed wire: {e}"),
+        );
     }
     0
 }

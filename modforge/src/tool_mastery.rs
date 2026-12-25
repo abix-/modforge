@@ -52,7 +52,9 @@ impl ForgeMastery {
             ventilated: true,
         };
         let forge_scale = crate::craft_engine::run_process(&[input], params, 0, cur)
-            .map_or(1.0, |out| (0.97 + out.sample.structural.hardness * 0.06).clamp(0.95, 1.05));
+            .map_or(1.0, |out| {
+                (0.97 + out.sample.structural.hardness * 0.06).clamp(0.95, 1.05)
+            });
         let stat_mult = (1.0 + (cur as f32).ln_1p() * 0.18 + (cur as f32 * 0.015)) * forge_scale;
         let durability_mult = 1.0 + (cur as f32 * 0.05).min(5.0);
 

@@ -18,7 +18,6 @@ use unityforge::input::{KeyCode, register_key_press};
 use unityforge::main_thread_queue::MAIN_QUEUE;
 use unityforge::mono::{LogLevel, MonoObject, invoke_static, json_handle, log, owned_object};
 
-
 /// Where `errors` starts reading: (log path, byte offset).
 static MARK: Mutex<Option<(String, u64)>> = Mutex::new(None);
 
@@ -36,7 +35,10 @@ pub fn install() {
     for method in ["ShowBlackCanvas", "FadeIn"] {
         match unityforge::hook::patch_prefix("BlackCanvas", method, on_black_canvas) {
             Ok(h) => unityforge::hook::HOOK_REGISTRY.register(h),
-            Err(e) => log(LogLevel::Warn, &format!("obenseuer-mod: BlackCanvas.{method} patch failed: {e}")),
+            Err(e) => log(
+                LogLevel::Warn,
+                &format!("obenseuer-mod: BlackCanvas.{method} patch failed: {e}"),
+            ),
         }
     }
     OP_REGISTRY.register(OpDef::new(
@@ -91,8 +93,18 @@ fn trace(area: Option<String>, stop: bool) -> Result<Json, String> {
         TRACE.lock().unwrap().clear();
         let mut hooks = TRACE_HOOKS.lock().unwrap();
         if hooks.is_empty() {
-            hooks.push(unityforge::hook::patch_prefix_ctx("Relay", "triggerOutputs(System.Object)", unityforge::hook::HookCtx::Instance, on_relay_fired)?);
-            hooks.push(unityforge::hook::patch_postfix_result("SaveController", "DeSerializeData(UnityEngine.Object,System.Boolean)", &json!({}), on_deserialized)?);
+            hooks.push(unityforge::hook::patch_prefix_ctx(
+                "Relay",
+                "triggerOutputs(System.Object)",
+                unityforge::hook::HookCtx::Instance,
+                on_relay_fired,
+            )?);
+            hooks.push(unityforge::hook::patch_postfix_result(
+                "SaveController",
+                "DeSerializeData(UnityEngine.Object,System.Boolean)",
+                &json!({}),
+                on_deserialized,
+            )?);
         }
         *TRACE_AREA.lock().unwrap() = Some(area);
         return Ok(json!({"tracing": true}));
@@ -107,8 +119,18 @@ fn trace(area: Option<String>, stop: bool) -> Result<Json, String> {
 
 /// The area an object is in, when it is the one traced.
 fn traced(o: &MonoObject) -> bool {
-    let Some(area) = TRACE_AREA.lock().unwrap().clone() else { return false };
-    invoke_static("Unityforge.Shim.SceneTools", "SceneOf", &json!([json!({"handle": o.handle().0})])).ok().and_then(|v| v.as_str().map(String::from)).as_deref() == Some(area.as_str())
+    let Some(area) = TRACE_AREA.lock().unwrap().clone() else {
+        return false;
+    };
+    invoke_static(
+        "Unityforge.Shim.SceneTools",
+        "SceneOf",
+        &json!([json!({"handle": o.handle().0})]),
+    )
+    .ok()
+    .and_then(|v| v.as_str().map(String::from))
+    .as_deref()
+        == Some(area.as_str())
 }
 
 /// An object's path from the top of its area: "Top / ... / Object".
@@ -116,7 +138,12 @@ fn path_of(o: &MonoObject) -> String {
     let mut names = Vec::new();
     let mut t = o.invoke("get_transform", &json!([])).ok().and_then(obj);
     while let Some(tr) = t {
-        names.push(tr.invoke("get_name", &json!([])).ok().and_then(|v| v.as_str().map(String::from)).unwrap_or_default());
+        names.push(
+            tr.invoke("get_name", &json!([]))
+                .ok()
+                .and_then(|v| v.as_str().map(String::from))
+                .unwrap_or_default(),
+        );
         t = tr.invoke("get_parent", &json!([])).ok().and_then(obj);
     }
     names.reverse();
@@ -125,11 +152,19 @@ fn path_of(o: &MonoObject) -> String {
 
 /// The game's frames of the current call stack, without the patch's own.
 fn game_frames() -> Vec<String> {
-    let stack = invoke_static("System.Environment", "get_StackTrace", &json!([])).ok().and_then(|v| v.as_str().map(String::from)).unwrap_or_default();
+    let stack = invoke_static("System.Environment", "get_StackTrace", &json!([]))
+        .ok()
+        .and_then(|v| v.as_str().map(String::from))
+        .unwrap_or_default();
     stack
         .lines()
         .map(str::trim)
-        .filter(|l| !l.contains("Unityforge") && !l.contains("System.Environment") && !l.contains("HarmonyBridge") && !l.contains("(wrapper"))
+        .filter(|l| {
+            !l.contains("Unityforge")
+                && !l.contains("System.Environment")
+                && !l.contains("HarmonyBridge")
+                && !l.contains("(wrapper")
+        })
         .take(8)
         .map(String::from)
         .collect()
@@ -142,7 +177,12 @@ extern "C" fn on_relay_fired(ctx: *const std::ffi::c_void) -> i32 {
     }
     let relay = owned_object(h);
     if traced(&relay) {
-        let kind = relay.invoke("GetType", &json!([])).ok().and_then(obj).and_then(|t| t.invoke("get_Name", &json!([])).ok()).unwrap_or(Json::Null);
+        let kind = relay
+            .invoke("GetType", &json!([]))
+            .ok()
+            .and_then(obj)
+            .and_then(|t| t.invoke("get_Name", &json!([])).ok())
+            .unwrap_or(Json::Null);
         TRACE.lock().unwrap().push(json!({"relay": format!("{}: {}", kind.as_str().unwrap_or("?"), path_of(&relay)), "by": game_frames()}));
     }
     0
@@ -156,12 +196,27 @@ extern "C" fn on_deserialized(
     _cap: i32,
 ) -> i32 {
     // SAFETY: the shim passes NUL-terminated UTF-8 valid during the call.
-    let text = |p: *const std::os::raw::c_char| if p.is_null() { String::new() } else { unsafe { std::ffi::CStr::from_ptr(p) }.to_string_lossy().into_owned() };
+    let text = |p: *const std::os::raw::c_char| {
+        if p.is_null() {
+            String::new()
+        } else {
+            unsafe { std::ffi::CStr::from_ptr(p) }
+                .to_string_lossy()
+                .into_owned()
+        }
+    };
     let args: Json = serde_json::from_str(&text(args)).unwrap_or(Json::Null);
-    let Some(data) = args.get(0).and_then(json_handle).map(owned_object) else { return -1 };
+    let Some(data) = args.get(0).and_then(json_handle).map(owned_object) else {
+        return -1;
+    };
     if text(result) == "false" && traced(&data) {
         let guid = data.read_field("GUID").unwrap_or(Json::Null);
-        let kind = data.invoke("GetType", &json!([])).ok().and_then(obj).and_then(|t| t.invoke("get_Name", &json!([])).ok()).unwrap_or(Json::Null);
+        let kind = data
+            .invoke("GetType", &json!([]))
+            .ok()
+            .and_then(obj)
+            .and_then(|t| t.invoke("get_Name", &json!([])).ok())
+            .unwrap_or(Json::Null);
         TRACE.lock().unwrap().push(json!({
             "no_saved_data": format!("{}: {}", kind.as_str().unwrap_or("?"), path_of(&data)),
             "guid": guid,
@@ -185,8 +240,12 @@ fn reload_save(save: Option<String>, character: Option<String>) -> Result<Json, 
         Some(s) => s,
         None => save_controller_static("SaveName")?,
     };
-    let routine = obj(invoke_static("SaveController", "LoadGameWithMigration", &json!([character, save, true]))?)
-        .ok_or("LoadGameWithMigration gave no coroutine")?;
+    let routine = obj(invoke_static(
+        "SaveController",
+        "LoadGameWithMigration",
+        &json!([character, save, true]),
+    )?)
+    .ok_or("LoadGameWithMigration gave no coroutine")?;
     let controller = crate::deposit::first_instance("SaveController")?;
     controller.invoke("StartCoroutine", &json!([{"handle": routine.handle().0}]))?;
     if let Ok(game) = crate::deposit::first_instance("GameController") {
@@ -200,21 +259,31 @@ extern "C" fn on_black_canvas(_ctx: *const std::ffi::c_void) -> i32 {
         .ok()
         .and_then(|v| v.as_str().map(String::from))
         .unwrap_or_else(|| "?".into());
-    log(LogLevel::Warn, &format!("obenseuer-mod: black canvas turned on by:\n{stack}"));
+    log(
+        LogLevel::Warn,
+        &format!("obenseuer-mod: black canvas turned on by:\n{stack}"),
+    );
     0
 }
 
 extern "C" fn on_unstuck_key() {
     match reload_save(None, None) {
         Ok(r) => log(LogLevel::Info, &format!("obenseuer-mod: unstuck: {r}")),
-        Err(e) => log(LogLevel::Warn, &format!("obenseuer-mod: unstuck failed: {e}")),
+        Err(e) => log(
+            LogLevel::Warn,
+            &format!("obenseuer-mod: unstuck failed: {e}"),
+        ),
     }
 }
 
 /// A private static string on SaveController.
 fn save_controller_static(field: &str) -> Result<String, String> {
-    let ty = obj(invoke_static("System.Type", "GetType", &json!(["SaveController, Assembly-CSharp"]))?)
-        .ok_or("SaveController type not found")?;
+    let ty = obj(invoke_static(
+        "System.Type",
+        "GetType",
+        &json!(["SaveController, Assembly-CSharp"]),
+    )?)
+    .ok_or("SaveController type not found")?;
     let f = obj(ty.invoke("GetField", &json!([field, "NonPublic, Static"]))?)
         .ok_or_else(|| format!("SaveController.{field} not found"))?;
     f.invoke("GetValue", &json!([null]))?
@@ -224,12 +293,17 @@ fn save_controller_static(field: &str) -> Result<String, String> {
 }
 
 fn near_player(metres: f64) -> Result<Json, String> {
-    let camera = obj(invoke_static("UnityEngine.Camera", "get_main", &json!([]))?).ok_or("no main camera")?;
+    let camera = obj(invoke_static("UnityEngine.Camera", "get_main", &json!([]))?)
+        .ok_or("no main camera")?;
     let me = position(&camera)?;
-    let maps = obj(invoke_static("UnityEngine.LightmapSettings", "get_lightmaps", &json!([]))?)
-        .and_then(|m| m.read_field("Length").ok())
-        .and_then(|v| v.as_i64())
-        .unwrap_or(-1);
+    let maps = obj(invoke_static(
+        "UnityEngine.LightmapSettings",
+        "get_lightmaps",
+        &json!([]),
+    )?)
+    .and_then(|m| m.read_field("Length").ok())
+    .and_then(|v| v.as_i64())
+    .unwrap_or(-1);
 
     let mut doors = Vec::new();
     for d in crate::deposit::instances_with("Changelevel", true)? {
@@ -251,18 +325,29 @@ fn near_player(metres: f64) -> Result<Json, String> {
         }));
     }
 
-    let near = obj(invoke_static("UnityEngine.Physics", "OverlapSphere", &json!([{"x": me[0], "y": me[1], "z": me[2]}, metres]))?)
-        .ok_or("OverlapSphere gave nothing")?;
+    let near = obj(invoke_static(
+        "UnityEngine.Physics",
+        "OverlapSphere",
+        &json!([{"x": me[0], "y": me[1], "z": me[2]}, metres]),
+    )?)
+    .ok_or("OverlapSphere gave nothing")?;
     let n = near.read_field("Length")?.as_i64().unwrap_or(0);
     let mut by_index: std::collections::BTreeMap<i64, u64> = Default::default();
     let mut past_the_list = Vec::new();
     for i in 0..n {
-        let Some(c) = obj(near.invoke("GetValue", &json!([i]))?) else { continue };
-        let Some(r) = obj(c.invoke("GetComponent", &json!(["Renderer"]))?) else { continue };
+        let Some(c) = obj(near.invoke("GetValue", &json!([i]))?) else {
+            continue;
+        };
+        let Some(r) = obj(c.invoke("GetComponent", &json!(["Renderer"]))?) else {
+            continue;
+        };
         if r.invoke("get_enabled", &json!([]))?.as_bool() != Some(true) {
             continue;
         }
-        let index = r.invoke("get_lightmapIndex", &json!([]))?.as_i64().unwrap_or(-1);
+        let index = r
+            .invoke("get_lightmapIndex", &json!([]))?
+            .as_i64()
+            .unwrap_or(-1);
         *by_index.entry(index).or_default() += 1;
         // 65534/65535: Unity's "no baked lighting" markers.
         if index >= maps && index < 65534 && past_the_list.len() < 40 {
@@ -282,7 +367,11 @@ fn near_player(metres: f64) -> Result<Json, String> {
 fn position(o: &MonoObject) -> Result<[f64; 3], String> {
     let t = obj(o.invoke("get_transform", &json!([]))?).ok_or("no transform")?;
     let p = t.invoke("get_position", &json!([]))?;
-    let c = |k: &str| p.get(k).and_then(Json::as_f64).ok_or_else(|| format!("position has no {k}"));
+    let c = |k: &str| {
+        p.get(k)
+            .and_then(Json::as_f64)
+            .ok_or_else(|| format!("position has no {k}"))
+    };
     Ok([c("x")?, c("y")?, c("z")?])
 }
 
@@ -292,9 +381,17 @@ fn distance(a: [f64; 3], b: [f64; 3]) -> f64 {
 
 /// "Top / Object": the object's top parent and its own name.
 fn path(o: &MonoObject) -> String {
-    let name = |x: &MonoObject| x.invoke("get_name", &json!([])).ok().and_then(|v| v.as_str().map(String::from)).unwrap_or("?".into());
+    let name = |x: &MonoObject| {
+        x.invoke("get_name", &json!([]))
+            .ok()
+            .and_then(|v| v.as_str().map(String::from))
+            .unwrap_or("?".into())
+    };
     let t = o.invoke("get_transform", &json!([])).ok().and_then(obj);
-    let top = t.as_ref().and_then(|t| t.invoke("get_root", &json!([])).ok()).and_then(obj);
+    let top = t
+        .as_ref()
+        .and_then(|t| t.invoke("get_root", &json!([])).ok())
+        .and_then(obj);
     match (top, t) {
         (Some(top), Some(t)) => format!("{} / {}", name(&top), name(&t)),
         _ => name(o),
@@ -331,7 +428,9 @@ fn group(text: &str) -> Json {
         total += 1;
         let mut at = String::new();
         while let Some(next) = lines.peek() {
-            let Some(frame) = next.strip_prefix("  at ") else { break };
+            let Some(frame) = next.strip_prefix("  at ") else {
+                break;
+            };
             let frame = frame.split(" [0x").next().unwrap_or(frame);
             if at.is_empty() && !is_engine_frame(frame) {
                 at = frame.to_string();
@@ -349,9 +448,15 @@ fn group(text: &str) -> Json {
 }
 
 fn is_engine_frame(frame: &str) -> bool {
-    ["UnityEngine.Bindings", "UnityEngine.Component", "UnityEngine.Object", "UnityEngine.GameObject", "System."]
-        .iter()
-        .any(|p| frame.starts_with(p))
+    [
+        "UnityEngine.Bindings",
+        "UnityEngine.Component",
+        "UnityEngine.Object",
+        "UnityEngine.GameObject",
+        "System.",
+    ]
+    .iter()
+    .any(|p| frame.starts_with(p))
 }
 
 fn obj(v: Json) -> Option<MonoObject> {

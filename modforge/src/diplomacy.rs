@@ -57,10 +57,22 @@ pub struct MercenaryBand {
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum PeaceClause {
-    Reparations { from: String, to: String, credits: u32 },
-    ReleasePrisoners { captor: String, home: String },
-    RepealLaw { society: String, law: LawKind },
-    CeasefireDays { days: u32 },
+    Reparations {
+        from: String,
+        to: String,
+        credits: u32,
+    },
+    ReleasePrisoners {
+        captor: String,
+        home: String,
+    },
+    RepealLaw {
+        society: String,
+        law: LawKind,
+    },
+    CeasefireDays {
+        days: u32,
+    },
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -107,7 +119,13 @@ impl DiplomacyBoard {
         true
     }
 
-    pub fn capture_prisoner(&mut self, actor_name: &str, home: &str, captor: &str, ransom: u32) -> u64 {
+    pub fn capture_prisoner(
+        &mut self,
+        actor_name: &str,
+        home: &str,
+        captor: &str,
+        ransom: u32,
+    ) -> u64 {
         let id = self.alloc();
         self.prisoners.push(Prisoner {
             id,
@@ -120,7 +138,11 @@ impl DiplomacyBoard {
     }
 
     /// Pay ransom to release a captured prisoner back to their home faction.
-    pub fn ransom_prisoner(&mut self, prisoner_id: u64, credits: &mut BTreeMap<String, u32>) -> bool {
+    pub fn ransom_prisoner(
+        &mut self,
+        prisoner_id: u64,
+        credits: &mut BTreeMap<String, u32>,
+    ) -> bool {
         let Some(idx) = self.prisoners.iter().position(|p| p.id == prisoner_id) else {
             return false;
         };
@@ -164,13 +186,18 @@ impl DiplomacyBoard {
     ) {
         for c in clauses {
             match c {
-                PeaceClause::Reparations { from, to, credits: amt } => {
+                PeaceClause::Reparations {
+                    from,
+                    to,
+                    credits: amt,
+                } => {
                     let avail = credits.get(from).copied().unwrap_or(0).min(*amt);
                     *credits.entry(from.clone()).or_default() -= avail;
                     *credits.entry(to.clone()).or_default() += avail;
                 }
                 PeaceClause::ReleasePrisoners { captor, home } => {
-                    self.prisoners.retain(|p| !(p.captor_faction == *captor && p.home_faction == *home));
+                    self.prisoners
+                        .retain(|p| !(p.captor_faction == *captor && p.home_faction == *home));
                 }
                 PeaceClause::CeasefireDays { days } => {
                     self.sign_pact(a, b, PactKind::Ceasefire, Some(day + days));
@@ -190,7 +217,10 @@ mod tests {
         let mut dip = DiplomacyBoard::default();
         let pid = dip.sign_pact("player", "bunker_east", PactKind::MutualDefense, None);
         assert!(dip.break_pact(pid, "player"));
-        assert!(dip.trust_of("player") < 0.5, "breaking a pact craters trust");
+        assert!(
+            dip.trust_of("player") < 0.5,
+            "breaking a pact craters trust"
+        );
 
         let mut credits = BTreeMap::new();
         credits.insert("player".into(), 1000);
@@ -208,8 +238,14 @@ mod tests {
             loyalty: 0.4,
         });
         assert!(dip.hire_or_bribe_mercs(1, "bunker_east", 100));
-        assert!(!dip.hire_or_bribe_mercs(1, "player", 120), "bribe too low to flip mercs");
-        assert!(dip.hire_or_bribe_mercs(1, "player", 200), "big bribe flips mercs mid-contract");
+        assert!(
+            !dip.hire_or_bribe_mercs(1, "player", 120),
+            "bribe too low to flip mercs"
+        );
+        assert!(
+            dip.hire_or_bribe_mercs(1, "player", 200),
+            "big bribe flips mercs mid-contract"
+        );
         assert_eq!(dip.mercenaries[0].employer.as_deref(), Some("player"));
 
         let pris2 = dip.capture_prisoner("Scout", "bunker_north", "player", 150);
@@ -219,8 +255,15 @@ mod tests {
             "bunker_north",
             5,
             &[
-                PeaceClause::Reparations { from: "bunker_north".into(), to: "player".into(), credits: 200 },
-                PeaceClause::ReleasePrisoners { captor: "player".into(), home: "bunker_north".into() },
+                PeaceClause::Reparations {
+                    from: "bunker_north".into(),
+                    to: "player".into(),
+                    credits: 200,
+                },
+                PeaceClause::ReleasePrisoners {
+                    captor: "player".into(),
+                    home: "bunker_north".into(),
+                },
                 PeaceClause::CeasefireDays { days: 10 },
             ],
             &mut credits,

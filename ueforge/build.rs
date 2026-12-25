@@ -138,7 +138,10 @@ fn main() {
             println!("cargo:rerun-if-changed=icons/{program}.res");
             println!(
                 "cargo:rustc-link-arg-bin={program}={}",
-                manifest.join("icons").join(format!("{program}.res")).display()
+                manifest
+                    .join("icons")
+                    .join(format!("{program}.res"))
+                    .display()
             );
         }
     }

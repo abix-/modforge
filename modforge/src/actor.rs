@@ -36,7 +36,18 @@ impl Behaviour {
 /// Sentience tier of any living actor (todo Creatures 1): cows, wildlife,
 /// boss creatures, humans, and aliens all share one DRY ActorDef and Needs loop,
 /// differentiated only by appearance, starting point, sentience, and intelligence.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, serde::Serialize, serde::Deserialize)]
+#[derive(
+    Clone,
+    Copy,
+    Debug,
+    Default,
+    PartialEq,
+    Eq,
+    PartialOrd,
+    Ord,
+    serde::Serialize,
+    serde::Deserialize,
+)]
 pub enum Sentience {
     /// Prey and livestock (cows, deer): eat, drink, sleep, herd, flee danger.
     Beast,
@@ -52,7 +63,9 @@ pub enum Sentience {
 /// Individual moral/behavioral inclination rolled per actor (human OR alien):
 /// no species or faction is a monolith - every society has law-abiding citizens,
 /// petty thieves, poachers, smugglers, vigilantes, and opportunists.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+#[derive(
+    Clone, Copy, Debug, Default, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize,
+)]
 pub enum Disposition {
     #[default]
     LawAbiding,
@@ -223,7 +236,9 @@ impl SharpTrait {
 }
 
 /// Action-driving crisis response shaping how an actor reacts to storms, fires, and raids (`NPC-Individuality 1`).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+#[derive(
+    Clone, Copy, Debug, Default, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize,
+)]
 pub enum CrisisReaction {
     #[default]
     FleeToShelter,
@@ -235,7 +250,9 @@ pub enum CrisisReaction {
 }
 
 /// Long-term personal ambition coloring an actor's routine and dialogue (`NPC-Individuality 1`).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+#[derive(
+    Clone, Copy, Debug, Default, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize,
+)]
 pub enum Ambition {
     #[default]
     LiveQuietly,
@@ -249,7 +266,9 @@ pub enum Ambition {
 }
 
 /// Everyday carried prop differentiating actor silhouettes at 15m (`NPC-Individuality 1`).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+#[derive(
+    Clone, Copy, Debug, Default, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize,
+)]
 pub enum CarryProp {
     #[default]
     None,
@@ -316,8 +335,7 @@ impl IndividualityProfile {
         let trait_count: u8 = if (mix & 1) == 0 { 2 } else { 3 };
         let mut traits = [SharpTrait::EarlyRiser; 3];
         let mut filled = 0usize;
-        let mut cursor =
-            crate::roll::salted_index(mix, 71, SharpTrait::ALL.len() as u64) as usize;
+        let mut cursor = crate::roll::salted_index(mix, 71, SharpTrait::ALL.len() as u64) as usize;
         let mut guard = 0usize;
         while filled < usize::from(trait_count) && guard < 24 {
             let cand = SharpTrait::ALL[cursor % SharpTrait::ALL.len()];
@@ -353,7 +371,10 @@ impl IndividualityProfile {
             CrisisReaction::SpreadGossip
         } else if has(SharpTrait::Hoarder) {
             CrisisReaction::HoardSupplies
-        } else if has(SharpTrait::HotHeaded) || has(SharpTrait::Daredevil) || p.get(Axis::Courage) > 0.72 {
+        } else if has(SharpTrait::HotHeaded)
+            || has(SharpTrait::Daredevil)
+            || p.get(Axis::Courage) > 0.72
+        {
             CrisisReaction::StandAndFight
         } else if p.get(Axis::Ferocity) > 0.62 {
             CrisisReaction::LootAndScavenge
@@ -456,7 +477,8 @@ pub struct RoleWardrobe {
 pub fn role_wardrobe(def_name: &str, occupation: Option<&str>) -> Option<RoleWardrobe> {
     let d = def_name.to_ascii_lowercase();
     let occ = occupation.unwrap_or("").to_ascii_lowercase();
-    if d == "police" || occ.contains("police") || occ.contains("sheriff") || occ.contains("officer") {
+    if d == "police" || occ.contains("police") || occ.contains("sheriff") || occ.contains("officer")
+    {
         return Some(RoleWardrobe {
             shirt: [0.15, 0.22, 0.38],
             trousers: [0.11, 0.16, 0.28],
@@ -482,7 +504,12 @@ pub fn role_wardrobe(def_name: &str, occupation: Option<&str>) -> Option<RoleWar
             waist_gear: WaistGearStyle::DutyBelt,
         });
     }
-    if d.contains("medic") || occ.contains("medic") || occ.contains("doctor") || occ.contains("clinic") || occ.contains("nurse") {
+    if d.contains("medic")
+        || occ.contains("medic")
+        || occ.contains("doctor")
+        || occ.contains("clinic")
+        || occ.contains("nurse")
+    {
         return Some(RoleWardrobe {
             shirt: [0.92, 0.94, 0.96],
             trousers: [0.18, 0.48, 0.52],
@@ -495,7 +522,11 @@ pub fn role_wardrobe(def_name: &str, occupation: Option<&str>) -> Option<RoleWar
             waist_gear: WaistGearStyle::None,
         });
     }
-    if occ.contains("baker") || occ.contains("cafe") || occ.contains("barista") || occ.contains("chef") {
+    if occ.contains("baker")
+        || occ.contains("cafe")
+        || occ.contains("barista")
+        || occ.contains("chef")
+    {
         return Some(RoleWardrobe {
             shirt: [0.94, 0.90, 0.80],
             trousers: [0.26, 0.28, 0.34],
@@ -521,7 +552,11 @@ pub fn role_wardrobe(def_name: &str, occupation: Option<&str>) -> Option<RoleWar
             waist_gear: WaistGearStyle::ToolBelt,
         });
     }
-    if occ.contains("mechanic") || occ.contains("engineer") || occ.contains("hardware") || occ.contains("builder") {
+    if occ.contains("mechanic")
+        || occ.contains("engineer")
+        || occ.contains("hardware")
+        || occ.contains("builder")
+    {
         return Some(RoleWardrobe {
             shirt: [0.28, 0.38, 0.50],
             trousers: [0.20, 0.22, 0.25],
@@ -534,7 +569,10 @@ pub fn role_wardrobe(def_name: &str, occupation: Option<&str>) -> Option<RoleWar
             waist_gear: WaistGearStyle::ToolBelt,
         });
     }
-    if matches!(d.as_str(), "raider" | "criminal" | "holdout" | "besieger" | "lookout") {
+    if matches!(
+        d.as_str(),
+        "raider" | "criminal" | "holdout" | "besieger" | "lookout"
+    ) {
         return Some(RoleWardrobe {
             shirt: [0.24, 0.22, 0.21],
             trousers: [0.18, 0.17, 0.18],
@@ -552,7 +590,10 @@ pub fn role_wardrobe(def_name: &str, occupation: Option<&str>) -> Option<RoleWar
 
 /// Deterministic casual silhouette accessories for everyday townsfolk without a role uniform
 /// (`NPC-Individuality 1`), giving roughly 40% of civilians a distinct hat or scarf.
-pub fn civilian_accessories(id: ActorId, seed: u64) -> (HeadwearStyle, ChestGearStyle, WaistGearStyle) {
+pub fn civilian_accessories(
+    id: ActorId,
+    seed: u64,
+) -> (HeadwearStyle, ChestGearStyle, WaistGearStyle) {
     let mut h = id.0.wrapping_mul(0x9E37_79B9_7F4A_7C15) ^ seed.rotate_left(13);
     h ^= h >> 30;
     h = h.wrapping_mul(0xBF58_476D_1CE4_E5B9);
@@ -597,7 +638,18 @@ fn default_species() -> String {
 /// Diablo-2-style rarity tier applicable to ANY living actor (cow, wolf, raider,
 /// alien drone, or emergent boss): more stacked traits = higher difficulty AND
 /// higher rewards.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, serde::Serialize, serde::Deserialize)]
+#[derive(
+    Clone,
+    Copy,
+    Debug,
+    Default,
+    PartialEq,
+    Eq,
+    PartialOrd,
+    Ord,
+    serde::Serialize,
+    serde::Deserialize,
+)]
 pub enum Rarity {
     #[default]
     Normal,
@@ -690,8 +742,15 @@ impl Mutation {
     pub fn difficulty_rating(self) -> f32 {
         match self {
             Mutation::ExtraFast | Mutation::Venomous | Mutation::ArmoredHide => 1.0,
-            Mutation::FireAura | Mutation::PackCaller | Mutation::Regenerating | Mutation::LootHoarder => 1.4,
-            Mutation::EmpPulse | Mutation::Burrower | Mutation::DoorBreaker | Mutation::RadioJammer | Mutation::StormBorn => 1.8,
+            Mutation::FireAura
+            | Mutation::PackCaller
+            | Mutation::Regenerating
+            | Mutation::LootHoarder => 1.4,
+            Mutation::EmpPulse
+            | Mutation::Burrower
+            | Mutation::DoorBreaker
+            | Mutation::RadioJammer
+            | Mutation::StormBorn => 1.8,
             Mutation::Teleporter => 2.0,
         }
     }
@@ -732,7 +791,8 @@ impl Lineage {
         self.storm_exposures += 1;
         self.matter.flammability = (self.matter.flammability - 0.08).max(0.0);
         if self.storm_exposures % 2 == 0 {
-            self.scars.push(format!("storm_marked_{}", self.storm_exposures));
+            self.scars
+                .push(format!("storm_marked_{}", self.storm_exposures));
             let next = RuleGraph::generate(seed ^ (self.storm_exposures as u64 * 0x9E37), 1)
                 .rules
                 .pop()?;
@@ -851,15 +911,25 @@ impl ActorDef {
     /// `icarus_heat` (0.0..=1.0) without any hardcoded boss scripts (Creatures 2).
     pub fn generate_boss(seed: u64, icarus_heat: f32) -> Self {
         use crate::roll::salted_index;
-        const EPITHETS: [&str; 8] = ["Ash", "Static", "Deep", "Hollow", "Iron", "Cinder", "Pale", "Rift"];
-        const FORMS: [&str; 6] = ["Stalker", "Hound", "Bull", "Burrower", "Warden", "Leviathan"];
+        const EPITHETS: [&str; 8] = [
+            "Ash", "Static", "Deep", "Hollow", "Iron", "Cinder", "Pale", "Rift",
+        ];
+        const FORMS: [&str; 6] = [
+            "Stalker",
+            "Hound",
+            "Bull",
+            "Burrower",
+            "Warden",
+            "Leviathan",
+        ];
         let h = icarus_heat.clamp(0.0, 1.0);
         let ep = EPITHETS[salted_index(seed, 1, EPITHETS.len() as u64) as usize];
         let form = FORMS[salted_index(seed, 2, FORMS.len() as u64) as usize];
         let mut_count = 1 + ((h * 3.0).round() as usize).min(3);
         let mut mutations = Vec::with_capacity(mut_count);
         for i in 0..mut_count {
-            let m = Mutation::ALL[salted_index(seed, 10 + i as u64, Mutation::ALL.len() as u64) as usize];
+            let m = Mutation::ALL
+                [salted_index(seed, 10 + i as u64, Mutation::ALL.len() as u64) as usize];
             if !mutations.contains(&m) {
                 mutations.push(m);
             }
@@ -887,7 +957,9 @@ impl ActorDef {
             carries: Vec::new(),
             mutations,
             rarity: Rarity::Apex,
-            creature_goal: Some(CreatureGoal::ALL[salted_index(seed, 7, CreatureGoal::ALL.len() as u64) as usize]),
+            creature_goal: Some(
+                CreatureGoal::ALL[salted_index(seed, 7, CreatureGoal::ALL.len() as u64) as usize],
+            ),
             rules: RuleGraph::generate(seed ^ 0xB055, 2),
             lineage: Lineage::default(),
         }
@@ -902,7 +974,8 @@ impl ActorDef {
         out.rarity = rarity;
         let count = rarity.trait_count(icarus_heat);
         for i in 0..count {
-            let m = Mutation::ALL[salted_index(seed, 50 + i as u64, Mutation::ALL.len() as u64) as usize];
+            let m = Mutation::ALL
+                [salted_index(seed, 50 + i as u64, Mutation::ALL.len() as u64) as usize];
             if !out.mutations.contains(&m) {
                 out.mutations.push(m);
             }
@@ -912,15 +985,22 @@ impl ActorDef {
         if rarity != Rarity::Normal {
             out.name = format!("{:?} {}", rarity, self.name);
             out.rules = RuleGraph::generate(seed ^ 0xA11E, (count.max(1)).min(3));
-            out.creature_goal = Some(if out.mutations.contains(&Mutation::EmpPulse) || out.mutations.contains(&Mutation::StormBorn) {
-                CreatureGoal::SeekPower
-            } else if out.mutations.contains(&Mutation::LootHoarder) || out.mutations.contains(&Mutation::DoorBreaker) {
-                CreatureGoal::RaidStockpile
-            } else if out.mutations.contains(&Mutation::PackCaller) {
-                CreatureGoal::LeadPack
-            } else {
-                CreatureGoal::ALL[salted_index(seed, 77, CreatureGoal::ALL.len() as u64) as usize]
-            });
+            out.creature_goal = Some(
+                if out.mutations.contains(&Mutation::EmpPulse)
+                    || out.mutations.contains(&Mutation::StormBorn)
+                {
+                    CreatureGoal::SeekPower
+                } else if out.mutations.contains(&Mutation::LootHoarder)
+                    || out.mutations.contains(&Mutation::DoorBreaker)
+                {
+                    CreatureGoal::RaidStockpile
+                } else if out.mutations.contains(&Mutation::PackCaller) {
+                    CreatureGoal::LeadPack
+                } else {
+                    CreatureGoal::ALL
+                        [salted_index(seed, 77, CreatureGoal::ALL.len() as u64) as usize]
+                },
+            );
         }
         out
     }
@@ -953,7 +1033,11 @@ impl ActorDef {
         use crate::roll::salted_index;
         let tier = tech_tier.max(1) as f32;
         let (title, behaviour, hp_base, sight, reach, weapon) = match role {
-            WorldRoleSource::EnterpriseWorker { enterprise_name, output_good, .. } => (
+            WorldRoleSource::EnterpriseWorker {
+                enterprise_name,
+                output_good,
+                ..
+            } => (
                 format!("{enterprise_name} ({output_good})"),
                 Behaviour::Guard,
                 80.0 + tier * 5.0,
@@ -961,7 +1045,10 @@ impl ActorDef {
                 1.6,
                 None,
             ),
-            WorldRoleSource::GovernmentOfficial { society, office_title } => (
+            WorldRoleSource::GovernmentOfficial {
+                society,
+                office_title,
+            } => (
                 format!("{society} {office_title}"),
                 Behaviour::Guard,
                 85.0 + tier * 6.0,
@@ -969,7 +1056,11 @@ impl ActorDef {
                 1.6,
                 None,
             ),
-            WorldRoleSource::LawEnforcer { society, enforcer_label, funding } => (
+            WorldRoleSource::LawEnforcer {
+                society,
+                enforcer_label,
+                funding,
+            } => (
                 format!("{society} {enforcer_label}"),
                 Behaviour::Guard,
                 100.0 + funding * 35.0 + tier * 8.0,
@@ -977,8 +1068,14 @@ impl ActorDef {
                 2.0,
                 Some("pipe".to_string()),
             ),
-            WorldRoleSource::PropertyResident { property_name, is_owner } => (
-                format!("{} of {property_name}", if *is_owner { "Owner" } else { "Tenant" }),
+            WorldRoleSource::PropertyResident {
+                property_name,
+                is_owner,
+            } => (
+                format!(
+                    "{} of {property_name}",
+                    if *is_owner { "Owner" } else { "Tenant" }
+                ),
                 Behaviour::Guard,
                 75.0 + tier * 4.0,
                 22.0,
@@ -986,14 +1083,25 @@ impl ActorDef {
                 None,
             ),
             WorldRoleSource::FreeAgent { disposition } => {
-                let aggressive = matches!(disposition, Disposition::Poacher | Disposition::Thief | Disposition::Vigilante);
+                let aggressive = matches!(
+                    disposition,
+                    Disposition::Poacher | Disposition::Thief | Disposition::Vigilante
+                );
                 (
                     format!("{species} {disposition:?}"),
-                    if aggressive { Behaviour::Hunter } else { Behaviour::Guard },
+                    if aggressive {
+                        Behaviour::Hunter
+                    } else {
+                        Behaviour::Guard
+                    },
                     75.0 + tier * 6.0,
                     24.0 + if aggressive { 6.0 } else { 0.0 },
                     1.8,
-                    if aggressive { Some("pipe".to_string()) } else { None },
+                    if aggressive {
+                        Some("pipe".to_string())
+                    } else {
+                        None
+                    },
                 )
             }
         };
@@ -1112,14 +1220,22 @@ impl<H: Copy + Eq + std::hash::Hash> ActorMap<H> {
 
     /// The body, reverse lookup and simulation row must describe one person.
     pub fn owns_body(&self, id: ActorId, handle: H) -> bool {
-        self.by_id.get(&id).is_some_and(|record| id.0 != 0 && id.0 < self.next_id
-            && record.handle == handle && self.id_of(handle) == Some(id)
-            && record.row < self.next_row && self.id_at_row(record.row) == Some(id))
+        self.by_id.get(&id).is_some_and(|record| {
+            id.0 != 0
+                && id.0 < self.next_id
+                && record.handle == handle
+                && self.id_of(handle) == Some(id)
+                && record.row < self.next_row
+                && self.id_at_row(record.row) == Some(id)
+        })
     }
 
     /// Validate before a saved world replaces its predecessor. Departed
     /// people retain their IDs for history but no longer require a live row.
-    pub fn check_bodies(&self, bodies: impl IntoIterator<Item = (ActorId, H, bool, bool)>) -> Result<(), String> {
+    pub fn check_bodies(
+        &self,
+        bodies: impl IntoIterator<Item = (ActorId, H, bool, bool)>,
+    ) -> Result<(), String> {
         let mut seen = rustc_hash::FxHashSet::default();
         let mut controlled = None;
         for (id, handle, gone, player) in bodies {
@@ -1130,7 +1246,10 @@ impl<H: Copy + Eq + std::hash::Hash> ActorMap<H> {
                 return Err(format!("Invalid or duplicate citizen #{}.", id.0));
             }
             if !gone && !self.owns_body(id, handle) {
-                return Err(format!("Citizen #{} does not match the saved actor map.", id.0));
+                return Err(format!(
+                    "Citizen #{} does not match the saved actor map.",
+                    id.0
+                ));
             }
         }
         Ok(())
@@ -1138,7 +1257,9 @@ impl<H: Copy + Eq + std::hash::Hash> ActorMap<H> {
 
     /// Transfer exactly one living identity to an unoccupied body.
     pub fn transfer_body(&mut self, id: ActorId, from: H, to: H) -> bool {
-        if !self.owns_body(id, from) || self.by_handle.contains_key(&to) { return false; }
+        if !self.owns_body(id, from) || self.by_handle.contains_key(&to) {
+            return false;
+        }
         self.by_id.get_mut(&id).expect("validated actor").handle = to;
         self.by_handle.remove(&from);
         self.by_handle.insert(to, id);
@@ -1150,8 +1271,13 @@ impl<H: Copy + Eq + std::hash::Hash> ActorMap<H> {
     pub fn replace_id(&mut self, reserved: ActorId, handle: H) -> Option<ActorId> {
         let row = self.row_of(reserved)?;
         let fresh = ActorId(self.next_id);
-        if !self.owns_body(reserved, handle) || self.by_id.contains_key(&fresh)
-            || fresh.0 == 0 || fresh.0 > u64::from(u32::MAX) { return None; }
+        if !self.owns_body(reserved, handle)
+            || self.by_id.contains_key(&fresh)
+            || fresh.0 == 0
+            || fresh.0 > u64::from(u32::MAX)
+        {
+            return None;
+        }
         let record = self.by_id.remove(&reserved)?;
         let fresh = self.reserve_id();
         self.by_row[row] = Some(fresh);
@@ -1163,8 +1289,13 @@ impl<H: Copy + Eq + std::hash::Hash> ActorMap<H> {
     /// Register a new actor: a fresh id and a row (a freed row first,
     /// LIFO). None when every row is taken.
     pub fn spawn(&mut self, handle: H) -> Option<(ActorId, usize)> {
-        if self.by_handle.contains_key(&handle) || self.next_id == 0 || self.next_id == u64::MAX
-            || self.by_id.contains_key(&ActorId(self.next_id)) { return None; }
+        if self.by_handle.contains_key(&handle)
+            || self.next_id == 0
+            || self.next_id == u64::MAX
+            || self.by_id.contains_key(&ActorId(self.next_id))
+        {
+            return None;
+        }
         let row = match self.free_rows.pop() {
             Some(row) => row,
             None if self.next_row < self.max_rows => {
@@ -1447,15 +1578,26 @@ impl LocomotionProfile {
 
     /// A walking body brakes into a turn and cannot carry its previous
     /// momentum sideways through a doorway. Manual strafing is separate.
-    pub fn foot_velocity(previous: glam::Vec2, target: glam::Vec2, facing: Option<glam::Vec2>, dt: f32) -> glam::Vec2 {
-        let alignment = facing.map_or(1.0, |axis| axis.dot(target.normalize_or_zero()).clamp(0.0, 1.0));
+    pub fn foot_velocity(
+        previous: glam::Vec2,
+        target: glam::Vec2,
+        facing: Option<glam::Vec2>,
+        dt: f32,
+    ) -> glam::Vec2 {
+        let alignment = facing.map_or(1.0, |axis| {
+            axis.dot(target.normalize_or_zero()).clamp(0.0, 1.0)
+        });
         let change = target * alignment - previous;
         let rate = if previous.dot(change) < 0.0 { 9.0 } else { 5.0 };
         let velocity = previous + change.clamp_length_max(rate * dt);
-        if velocity.length_squared() < 1e-8 { return glam::Vec2::ZERO; }
+        if velocity.length_squared() < 1e-8 {
+            return glam::Vec2::ZERO;
+        }
         let Some(axis) = facing else { return velocity };
         let forward = velocity.dot(axis).max(0.0);
-        let side = velocity.dot(axis.perp()).clamp(-forward * 0.5, forward * 0.5);
+        let side = velocity
+            .dot(axis.perp())
+            .clamp(-forward * 0.5, forward * 0.5);
         axis * forward + axis.perp() * side
     }
 
@@ -1572,10 +1714,10 @@ mod tests {
 
     #[test]
     fn hostile_traits_roll_the_same_for_the_same_one_and_come_to_some() {
-        let rolls: Vec<_> = (0..1000).map(|id| HostileTraits::roll(ActorId(id), 9)).collect();
-        assert!(
-            (0..1000).all(|id| HostileTraits::roll(ActorId(id), 9) == rolls[id as usize])
-        );
+        let rolls: Vec<_> = (0..1000)
+            .map(|id| HostileTraits::roll(ActorId(id), 9))
+            .collect();
+        assert!((0..1000).all(|id| HostileTraits::roll(ActorId(id), 9) == rolls[id as usize]));
         let armored = rolls.iter().filter(|t| t.armored).count();
         let leaders = rolls.iter().filter(|t| t.pack_leader).count();
         assert!((130..270).contains(&armored), "armored {armored}");
@@ -1706,7 +1848,10 @@ mod tests {
         assert_ne!(boss_a.name, boss_b.name);
         assert!(!boss_a.mutations.is_empty());
         assert!(boss_a.can(Capability::HuntAndTerritory));
-        assert!(boss_a.can(Capability::OpenDoors), "high-heat apex boss can open doors");
+        assert!(
+            boss_a.can(Capability::OpenDoors),
+            "high-heat apex boss can open doors"
+        );
         assert!(!boss_a.can(Capability::VoteAndMarkets));
 
         // Diablo-2-style generic rarity rolling on ANY actor: more traits = harder & richer
@@ -1866,13 +2011,19 @@ mod tests {
         assert!(lin.record_kill("raider", 11).is_none());
         assert!(lin.record_kill("wolf", 11).is_none());
         let evolved = lin.record_kill("warden", 11);
-        assert!(evolved.is_some(), "3rd kill organically evolves a composable rule");
+        assert!(
+            evolved.is_some(),
+            "3rd kill organically evolves a composable rule"
+        );
         assert!(lin.is_legendary());
         assert!(lin.scars.iter().any(|s| s == "slayer_of_warden"));
 
         let base_flam = lin.matter.flammability;
         assert!(lin.record_storm_survival(22).is_none());
-        assert!(lin.record_storm_survival(22).is_some(), "2nd storm survival evolves another rule");
+        assert!(
+            lin.record_storm_survival(22).is_some(),
+            "2nd storm survival evolves another rule"
+        );
         assert!(lin.matter.flammability < base_flam);
         assert_eq!(lin.evolved_rules.rules.len(), 2);
         lin.record_theft("plasma_cell");
@@ -1884,7 +2035,10 @@ mod tests {
             let p = Personality::seed(ActorId(id), 777);
             seen.insert(Disposition::roll(ActorId(id), 777, &p));
         }
-        assert!(seen.len() >= 4, "population includes law-abiding, thieves, poachers, smugglers, etc.");
+        assert!(
+            seen.len() >= 4,
+            "population includes law-abiding, thieves, poachers, smugglers, etc."
+        );
 
         // Dynasty succession & permadeath extinction
         let mut dyn_house = Dynasty::new("House Mercer", ActorId(1));
@@ -1933,20 +2087,35 @@ mod tests {
             let pers = Personality::seed(ActorId(id), 4242);
             let prof = IndividualityProfile::derive(ActorId(id), 4242, &pers);
             let active = prof.active_traits();
-            assert!((2..=3).contains(&active.len()), "each citizen must have 2-3 sharp traits");
+            assert!(
+                (2..=3).contains(&active.len()),
+                "each citizen must have 2-3 sharp traits"
+            );
             for (i, &a) in active.iter().enumerate() {
                 for &b in &active[i + 1..] {
                     assert_ne!(a, b, "duplicate trait on actor {id}");
-                    assert!(!a.contradicts(b), "contradictory traits {a:?} & {b:?} on actor {id}");
+                    assert!(
+                        !a.contradicts(b),
+                        "contradictory traits {a:?} & {b:?} on actor {id}"
+                    );
                 }
             }
             heights.insert((prof.silhouette.height_scale * 100.0) as i32);
             crises.insert(prof.crisis as u8);
             props.insert(prof.silhouette.prop as u8);
         }
-        assert!(heights.len() >= 10, "expected diverse heights across 64 citizens");
-        assert!(crises.len() >= 4, "expected diverse crisis reactions across 64 citizens");
-        assert!(props.len() >= 5, "expected diverse carried props across 64 citizens");
+        assert!(
+            heights.len() >= 10,
+            "expected diverse heights across 64 citizens"
+        );
+        assert!(
+            crises.len() >= 4,
+            "expected diverse crisis reactions across 64 citizens"
+        );
+        assert!(
+            props.len() >= 5,
+            "expected diverse carried props across 64 citizens"
+        );
     }
 
     #[test]
@@ -1954,7 +2123,10 @@ mod tests {
         let cop = role_wardrobe("police", None).expect("police must have uniform");
         assert!(cop.has_police_cap && cop.has_badge && cop.has_duty_belt);
         assert_eq!(cop.headwear, HeadwearStyle::PoliceCap);
-        assert!(cop.shirt[2] > cop.shirt[0], "police shirt must be navy blue");
+        assert!(
+            cop.shirt[2] > cop.shirt[0],
+            "police shirt must be navy blue"
+        );
         let med = role_wardrobe("citizen", Some("Clinic Medic")).expect("medic must have coat");
         assert!(!med.has_police_cap);
         assert_eq!(med.chest_gear, ChestGearStyle::MedicCross);
@@ -1962,9 +2134,11 @@ mod tests {
         let baker = role_wardrobe("citizen", Some("Town Baker")).expect("baker must have wardrobe");
         assert_eq!(baker.headwear, HeadwearStyle::BakerToque);
         assert_eq!(baker.waist_gear, WaistGearStyle::Apron);
-        let farmer = role_wardrobe("citizen", Some("River Farmer")).expect("farmer must have wardrobe");
+        let farmer =
+            role_wardrobe("citizen", Some("River Farmer")).expect("farmer must have wardrobe");
         assert_eq!(farmer.headwear, HeadwearStyle::StrawHat);
-        let mech = role_wardrobe("citizen", Some("Garage Mechanic")).expect("mechanic must have wardrobe");
+        let mech =
+            role_wardrobe("citizen", Some("Garage Mechanic")).expect("mechanic must have wardrobe");
         assert_eq!(mech.headwear, HeadwearStyle::WorkCap);
         assert_eq!(mech.waist_gear, WaistGearStyle::ToolBelt);
         assert!(role_wardrobe("raider", None).is_some());
@@ -1977,6 +2151,9 @@ mod tests {
                 acc_hits += 1;
             }
         }
-        assert!(acc_hits >= 15 && acc_hits <= 48, "expected natural civilian accessory spread, got {acc_hits}/64");
+        assert!(
+            acc_hits >= 15 && acc_hits <= 48,
+            "expected natural civilian accessory spread, got {acc_hits}/64"
+        );
     }
 }

@@ -28,7 +28,10 @@ pub fn install() {
     ) {
         Ok(hook) => {
             HOOK_REGISTRY.register(hook);
-            log(LogLevel::Info, "terrainvicta-mod: automation on at every phase start armed");
+            log(
+                LogLevel::Info,
+                "terrainvicta-mod: automation on at every phase start armed",
+            );
         }
         Err(e) => log(
             LogLevel::Warn,
@@ -50,7 +53,10 @@ fn member(obj: &MonoObject, name: &str) -> Result<Json, String> {
 }
 
 fn text(obj: &MonoObject, name: &str) -> String {
-    member(obj, name).ok().and_then(|v| v.as_str().map(str::to_string)).unwrap_or_default()
+    member(obj, name)
+        .ok()
+        .and_then(|v| v.as_str().map(str::to_string))
+        .unwrap_or_default()
 }
 
 /// Set a bool that may be a field or an auto-property with a private
@@ -58,7 +64,10 @@ fn text(obj: &MonoObject, name: &str) -> String {
 fn set_flag(obj: &MonoObject, name: &str, value: bool) -> Result<(), String> {
     obj.write_field(name, &json!(value))
         .or_else(|_| obj.write_field(&format!("<{name}>k__BackingField"), &json!(value)))
-        .or_else(|_| obj.invoke(&format!("set_{name}"), &json!([value])).map(|_| ()))
+        .or_else(|_| {
+            obj.invoke(&format!("set_{name}"), &json!([value]))
+                .map(|_| ())
+        })
 }
 
 fn enable_all() -> Result<Json, String> {
@@ -89,7 +98,10 @@ fn enable_all() -> Result<Json, String> {
     if !switched.is_empty() {
         log(
             LogLevel::Info,
-            &format!("terrainvicta-mod: automation switched back on: {}", switched.join(", ")),
+            &format!(
+                "terrainvicta-mod: automation switched back on: {}",
+                switched.join(", ")
+            ),
         );
     }
     Ok(json!({"switched_on": switched}))
@@ -98,7 +110,10 @@ fn enable_all() -> Result<Json, String> {
 extern "C" fn on_bookkeeping(ctx: *const c_void) -> i32 {
     drop(owned_object(ctx as isize as i32));
     if let Err(e) = enable_all() {
-        log(LogLevel::Warn, &format!("terrainvicta-mod: automation at phase start: {e}"));
+        log(
+            LogLevel::Warn,
+            &format!("terrainvicta-mod: automation at phase start: {e}"),
+        );
     }
     0
 }

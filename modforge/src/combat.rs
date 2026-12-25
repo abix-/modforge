@@ -25,7 +25,9 @@ pub enum WeaponClass {
 
 /// Whether an actor currently has their weapon drawn in hand or holstered on
 /// their hip/back. Shared by the player and every NPC.
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Hash, serde::Serialize, serde::Deserialize)]
+#[derive(
+    Clone, Copy, PartialEq, Eq, Debug, Default, Hash, serde::Serialize, serde::Deserialize,
+)]
 pub enum WeaponStance {
     #[default]
     Holstered,
@@ -133,7 +135,10 @@ pub fn should_npc_draw(def_name: &str, in_combat_or_alert: bool) -> bool {
     if in_combat_or_alert {
         return true;
     }
-    matches!(def_name, "turret" | "holdout" | "besieger" | "lookout" | "wolf" | "storm hunter" | "burrower")
+    matches!(
+        def_name,
+        "turret" | "holdout" | "besieger" | "lookout" | "wolf" | "storm hunter" | "burrower"
+    )
 }
 
 /// What kind of hurt a hit is. Resistances multiply per type.
@@ -253,7 +258,11 @@ pub struct Health {
 
 impl Health {
     pub fn new(max: f32) -> Self {
-        Self { current: max, max, body: Default::default() }
+        Self {
+            current: max,
+            max,
+            body: Default::default(),
+        }
     }
 
     pub fn is_dead(&self) -> bool {
@@ -970,12 +979,21 @@ mod tests {
         };
         // Only what is worn on the area hit guards it: the chest 5 + 2 +
         // 30, the head 5 + 1 + 10, the legs nothing worn.
-        assert_eq!(base.worn(&worn, &items, &layers, BodyArea::Chest).armor, 37.0);
-        assert_eq!(base.worn(&worn, &items, &layers, BodyArea::Head).armor, 16.0);
+        assert_eq!(
+            base.worn(&worn, &items, &layers, BodyArea::Chest).armor,
+            37.0
+        );
+        assert_eq!(
+            base.worn(&worn, &items, &layers, BodyArea::Head).armor,
+            16.0
+        );
         assert_eq!(base.worn(&worn, &items, &layers, BodyArea::Legs).armor, 5.0);
         // Taking one off takes its protection with it.
         worn.take_off(1);
-        assert_eq!(base.worn(&worn, &items, &layers, BodyArea::Chest).armor, 7.0);
+        assert_eq!(
+            base.worn(&worn, &items, &layers, BodyArea::Chest).armor,
+            7.0
+        );
     }
 
     #[test]
@@ -1208,10 +1226,22 @@ mod tests {
 
     #[test]
     fn weapon_classification_mounts_and_holster_policy() {
-        assert_eq!(weapon_class_for("semi automatic pistol", true, 60.0), WeaponClass::Sidearm);
-        assert_eq!(weapon_class_for("pipe shotgun", true, 20.0), WeaponClass::LongGun);
-        assert_eq!(weapon_class_for("police baton", false, 1.7), WeaponClass::MeleeOneHand);
-        assert_eq!(weapon_class_for("long pole", false, 2.8), WeaponClass::MeleeTwoHand);
+        assert_eq!(
+            weapon_class_for("semi automatic pistol", true, 60.0),
+            WeaponClass::Sidearm
+        );
+        assert_eq!(
+            weapon_class_for("pipe shotgun", true, 20.0),
+            WeaponClass::LongGun
+        );
+        assert_eq!(
+            weapon_class_for("police baton", false, 1.7),
+            WeaponClass::MeleeOneHand
+        );
+        assert_eq!(
+            weapon_class_for("long pole", false, 2.8),
+            WeaponClass::MeleeTwoHand
+        );
         assert_eq!(weapon_mount(WeaponClass::Sidearm).holster_bone, "thigh_r");
         assert_eq!(weapon_mount(WeaponClass::LongGun).holster_bone, "spine_02");
         assert!(!should_npc_draw("police", false));

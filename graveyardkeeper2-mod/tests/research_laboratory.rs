@@ -26,7 +26,10 @@ fn research_laboratory_stations() {
     assert!(data.ok, "get_CraftSystemData: {:?}", data.error);
     let data = handle_of(&data.result).expect("CraftSystemData has no handle");
 
-    let crafts = api.op("read_field", json!({"handle": data, "field": "activeCrafts"}));
+    let crafts = api.op(
+        "read_field",
+        json!({"handle": data, "field": "activeCrafts"}),
+    );
     assert!(crafts.ok, "activeCrafts: {:?}", crafts.error);
     let crafts = handle_of(&crafts.result).expect("activeCrafts has no handle");
 
@@ -44,9 +47,15 @@ fn research_laboratory_stations() {
             continue;
         };
         let status = api.op("read_field", json!({"handle": cc, "field": "status"}));
-        let wgo = api.op("read_field", json!({"handle": cc, "field": "craftableObject"}));
+        let wgo = api.op(
+            "read_field",
+            json!({"handle": cc, "field": "craftableObject"}),
+        );
         let id = handle_of(&wgo.result)
-            .map(|w| api.op("read_field", json!({"handle": w, "field": "id"})).result)
+            .map(|w| {
+                api.op("read_field", json!({"handle": w, "field": "id"}))
+                    .result
+            })
             .unwrap_or(json!(null));
         println!("[{i}] {id} status={}", status.result);
     }
@@ -69,7 +78,9 @@ fn research_laboratory_game_balance_fields() {
     let gb = handle_of(&gb.result).expect("GameBalance has no handle");
 
     let f = fields(&api, gb).expect("inspect_object GameBalance failed");
-    let props = f["properties"].as_array().expect("GameBalance has no properties");
+    let props = f["properties"]
+        .as_array()
+        .expect("GameBalance has no properties");
     println!("GameBalance: {} propertie(s)", props.len());
     for p in props {
         let mut value = p["value"].to_string();
@@ -93,29 +104,45 @@ fn research_laboratory_recipe_data() {
     );
     let gb = handle_of(&gb.result).expect("GameBalance has no handle");
 
-    for field in ["alchemyFormulaDefs", "alchemyMixSourceDefs", "alchemyMixDefsCache"] {
+    for field in [
+        "alchemyFormulaDefs",
+        "alchemyMixSourceDefs",
+        "alchemyMixDefsCache",
+    ] {
         let r = api.op("read_field", json!({"handle": gb, "field": field}));
         let Some(h) = handle_of(&r.result) else {
             println!("{field}: {:?}", r.error);
             continue;
         };
         println!("{field}: {:?} entries", count_of(&api, h));
-        let first = api.op("invoke_method", json!({"handle": h, "method": "get_Item", "args": [0]}));
+        let first = api.op(
+            "invoke_method",
+            json!({"handle": h, "method": "get_Item", "args": [0]}),
+        );
         match handle_of(&first.result) {
             Some(e) => print_fields(&api, &format!("{field}[0]"), e),
             None => println!("{field}[0]: {} {:?}", first.result, first.error),
         }
     }
 
-    let cache = api.op("read_field", json!({"handle": gb, "field": "craftsInCache"}));
+    let cache = api.op(
+        "read_field",
+        json!({"handle": gb, "field": "craftsInCache"}),
+    );
     let cache = handle_of(&cache.result).expect("craftsInCache has no handle");
     let crafts = api.op(
         "invoke_method",
         json!({"handle": cache, "method": "get_Item", "args": ["alchemy_mix"]}),
     );
     match handle_of(&crafts.result) {
-        Some(h) => println!("craftsInCache[alchemy_mix]: {:?} entries", count_of(&api, h)),
-        None => println!("craftsInCache[alchemy_mix]: {} {:?}", crafts.result, crafts.error),
+        Some(h) => println!(
+            "craftsInCache[alchemy_mix]: {:?} entries",
+            count_of(&api, h)
+        ),
+        None => println!(
+            "craftsInCache[alchemy_mix]: {} {:?}",
+            crafts.result, crafts.error
+        ),
     }
 }
 
@@ -133,7 +160,10 @@ fn research_laboratory_recipes() {
         if key.is_empty() {
             return String::new();
         }
-        let r = api.op("invoke_static", json!({"class": "LLBase", "method": "L", "args": [key]}));
+        let r = api.op(
+            "invoke_static",
+            json!({"class": "LLBase", "method": "L", "args": [key]}),
+        );
         r.result.as_str().unwrap_or("?").to_string()
     };
     let gb = api.op(
@@ -143,12 +173,18 @@ fn research_laboratory_recipes() {
     let gb = handle_of(&gb.result).expect("GameBalance has no handle");
 
     // Combinations first, to count them per formula.
-    let sources = api.op("read_field", json!({"handle": gb, "field": "alchemyMixSourceDefs"}));
+    let sources = api.op(
+        "read_field",
+        json!({"handle": gb, "field": "alchemyMixSourceDefs"}),
+    );
     let sources = handle_of(&sources.result).expect("alchemyMixSourceDefs has no handle");
     let n = count_of(&api, sources).expect("alchemyMixSourceDefs has no count");
     let mut combos: Vec<(String, [String; 3])> = Vec::new();
     for i in 0..n {
-        let e = api.op("invoke_method", json!({"handle": sources, "method": "get_Item", "args": [i]}));
+        let e = api.op(
+            "invoke_method",
+            json!({"handle": sources, "method": "get_Item", "args": [i]}),
+        );
         let Some(e) = handle_of(&e.result) else {
             continue;
         };
@@ -179,25 +215,39 @@ fn research_laboratory_recipes() {
         }
     }
 
-    let formulas = api.op("read_field", json!({"handle": gb, "field": "alchemyFormulaDefs"}));
+    let formulas = api.op(
+        "read_field",
+        json!({"handle": gb, "field": "alchemyFormulaDefs"}),
+    );
     let formulas = handle_of(&formulas.result).expect("alchemyFormulaDefs has no handle");
     let m = count_of(&api, formulas).expect("alchemyFormulaDefs has no count");
-    println!("{m} formula(s): id = name | runes r/g/b | tab | hiddenAtStart | stations | combinations");
+    println!(
+        "{m} formula(s): id = name | runes r/g/b | tab | hiddenAtStart | stations | combinations"
+    );
     for i in 0..m {
-        let e = api.op("invoke_method", json!({"handle": formulas, "method": "get_Item", "args": [i]}));
+        let e = api.op(
+            "invoke_method",
+            json!({"handle": formulas, "method": "get_Item", "args": [i]}),
+        );
         let Some(e) = handle_of(&e.result) else {
             continue;
         };
-        let rf = |field: &str| api.op("read_field", json!({"handle": e, "field": field})).result;
+        let rf = |field: &str| {
+            api.op("read_field", json!({"handle": e, "field": field}))
+                .result
+        };
         let id = rf("id").as_str().unwrap_or("").to_string();
         let crafts_in = handle_of(&rf("craftsIn"))
             .map(|h| {
                 let k = count_of(&api, h).unwrap_or(0);
                 (0..k)
                     .map(|j| {
-                        api.op("invoke_method", json!({"handle": h, "method": "get_Item", "args": [j]}))
-                            .result
-                            .to_string()
+                        api.op(
+                            "invoke_method",
+                            json!({"handle": h, "method": "get_Item", "args": [j]}),
+                        )
+                        .result
+                        .to_string()
                     })
                     .collect::<Vec<_>>()
                     .join(",")
@@ -229,7 +279,11 @@ fn research_laboratory_recipes() {
     }
     std::fs::write(&path, csv).expect("write lab_recipes.csv");
     println!("wrote {}", path.display());
-    assert_eq!(combos.len() as i64, n, "some combinations could not be read");
+    assert_eq!(
+        combos.len() as i64,
+        n,
+        "some combinations could not be read"
+    );
 }
 
 /// Where an item's runes live: the full fields of an ItemDef (the first
@@ -245,9 +299,15 @@ fn research_laboratory_item_def_fields() {
         json!({"class": "GameBalance", "method": "get_Me", "args": []}),
     );
     let gb = handle_of(&gb.result).expect("GameBalance has no handle");
-    let formulas = api.op("read_field", json!({"handle": gb, "field": "alchemyFormulaDefs"}));
+    let formulas = api.op(
+        "read_field",
+        json!({"handle": gb, "field": "alchemyFormulaDefs"}),
+    );
     let formulas = handle_of(&formulas.result).expect("alchemyFormulaDefs has no handle");
-    let first = api.op("invoke_method", json!({"handle": formulas, "method": "get_Item", "args": [0]}));
+    let first = api.op(
+        "invoke_method",
+        json!({"handle": formulas, "method": "get_Item", "args": [0]}),
+    );
     let first = handle_of(&first.result).expect("alchemyFormulaDefs[0] has no handle");
     let item = api.op("read_field", json!({"handle": first, "field": "ItemDef"}));
     let item = handle_of(&item.result).expect("ItemDef has no handle");
@@ -277,13 +337,19 @@ fn research_laboratory_runes() {
         return;
     }
     let l = |key: &str| -> String {
-        let r = api.op("invoke_static", json!({"class": "LLBase", "method": "L", "args": [key]}));
+        let r = api.op(
+            "invoke_static",
+            json!({"class": "LLBase", "method": "L", "args": [key]}),
+        );
         r.result.as_str().unwrap_or("?").to_string()
     };
     let item_at = |list: i64, i: i64| -> Option<i64> {
         handle_of(
-            &api.op("invoke_method", json!({"handle": list, "method": "get_Item", "args": [i]}))
-                .result,
+            &api.op(
+                "invoke_method",
+                json!({"handle": list, "method": "get_Item", "args": [i]}),
+            )
+            .result,
         )
     };
     let gb = api.op(
@@ -294,7 +360,10 @@ fn research_laboratory_runes() {
     let list = |field: &str| -> (i64, i64) {
         let r = api.op("read_field", json!({"handle": gb, "field": field}));
         let h = handle_of(&r.result).unwrap_or_else(|| panic!("{field} has no handle"));
-        (h, count_of(&api, h).unwrap_or_else(|| panic!("{field} has no count")))
+        (
+            h,
+            count_of(&api, h).unwrap_or_else(|| panic!("{field} has no count")),
+        )
     };
 
     // Item runes, keyed by id. Every item is read, so ingredients with
@@ -306,10 +375,16 @@ fn research_laboratory_runes() {
         let Some(def) = item_at(defs, i) else {
             continue;
         };
-        let rf = |field: &str| api.op("read_field", json!({"handle": def, "field": field})).result;
+        let rf = |field: &str| {
+            api.op("read_field", json!({"handle": def, "field": field}))
+                .result
+        };
         let id = rf("id").as_str().unwrap_or("").to_string();
         let v = api
-            .op("invoke_method", json!({"handle": def, "method": "GetRunesAsVector3Int", "args": []}))
+            .op(
+                "invoke_method",
+                json!({"handle": def, "method": "GetRunesAsVector3Int", "args": []}),
+            )
             .result;
         let v = parse_runes(&v);
         if rf("canBeUsedInAlchemy") == json!(true) {
@@ -333,9 +408,14 @@ fn research_laboratory_runes() {
             continue;
         };
         let rf = |field: &str| {
-            api.op("read_field", json!({"handle": f, "field": field})).result.as_i64().unwrap_or(-1)
+            api.op("read_field", json!({"handle": f, "field": field}))
+                .result
+                .as_i64()
+                .unwrap_or(-1)
         };
-        let id = api.op("read_field", json!({"handle": f, "field": "id"})).result;
+        let id = api
+            .op("read_field", json!({"handle": f, "field": "id"}))
+            .result;
         cost.insert(
             id.as_str().unwrap_or("").to_string(),
             (rf("runesRed"), rf("runesGreen"), rf("runesBlue")),
@@ -401,7 +481,10 @@ fn research_laboratory_player_has() {
     if ping_or_skip(&api).is_none() {
         return;
     }
-    let mg = api.op("invoke_static", json!({"class": "MainGame", "method": "get_Instance", "args": []}));
+    let mg = api.op(
+        "invoke_static",
+        json!({"class": "MainGame", "method": "get_Instance", "args": []}),
+    );
     let mg = handle_of(&mg.result).expect("MainGame has no handle");
     let walk = |start: i64, path: &[&str]| -> i64 {
         path.iter().fold(start, |h, field| {
@@ -410,21 +493,44 @@ fn research_laboratory_player_has() {
         })
     };
 
-    let items = walk(mg, &["playerController", "playerData", "inventory", "inventoryItem", "inventory"]);
+    let items = walk(
+        mg,
+        &[
+            "playerController",
+            "playerData",
+            "inventory",
+            "inventoryItem",
+            "inventory",
+        ],
+    );
     let n = count_of(&api, items).expect("inventory has no count");
     println!("inventory: {n} item(s)");
     for i in 0..n {
-        let it = api.op("invoke_method", json!({"handle": items, "method": "get_Item", "args": [i]}));
+        let it = api.op(
+            "invoke_method",
+            json!({"handle": items, "method": "get_Item", "args": [i]}),
+        );
         let Some(it) = handle_of(&it.result) else {
             continue;
         };
-        let id = api.op("read_field", json!({"handle": it, "field": "id"})).result;
-        let count = api.op("invoke_method", json!({"handle": it, "method": "get_Count", "args": []})).result;
+        let id = api
+            .op("read_field", json!({"handle": it, "field": "id"}))
+            .result;
+        let count = api
+            .op(
+                "invoke_method",
+                json!({"handle": it, "method": "get_Count", "args": []}),
+            )
+            .result;
         println!("  [{i}] {id} x{count}");
     }
 
     let ks = walk(mg, &["gameSave", "knowledgeSystem"]);
-    for field in ["unlockedAlchemyFormulas", "hiddenAlchemyFormulas", "knownMixCrafts"] {
+    for field in [
+        "unlockedAlchemyFormulas",
+        "hiddenAlchemyFormulas",
+        "knownMixCrafts",
+    ] {
         let r = api.op("read_field", json!({"handle": ks, "field": field}));
         let Some(h) = handle_of(&r.result) else {
             println!("{field}: {} {:?}", r.result, r.error);
@@ -433,9 +539,12 @@ fn research_laboratory_player_has() {
         let k = count_of(&api, h).unwrap_or(-1);
         let all: Vec<String> = (0..k)
             .map(|j| {
-                api.op("invoke_method", json!({"handle": h, "method": "get_Item", "args": [j]}))
-                    .result
-                    .to_string()
+                api.op(
+                    "invoke_method",
+                    json!({"handle": h, "method": "get_Item", "args": [j]}),
+                )
+                .result
+                .to_string()
             })
             .collect();
         println!("{field}: {k}: {}", all.join(" "));
@@ -452,7 +561,10 @@ fn research_laboratory_can_craft() {
     if ping_or_skip(&api).is_none() {
         return;
     }
-    let mg = api.op("invoke_static", json!({"class": "MainGame", "method": "get_Instance", "args": []}));
+    let mg = api.op(
+        "invoke_static",
+        json!({"class": "MainGame", "method": "get_Instance", "args": []}),
+    );
     let mg = handle_of(&mg.result).expect("MainGame has no handle");
     let walk = |start: i64, path: &[&str]| -> i64 {
         path.iter().fold(start, |h, field| {
@@ -464,39 +576,72 @@ fn research_laboratory_can_craft() {
         let k = count_of(&api, list).unwrap_or(0);
         (0..k)
             .filter_map(|j| {
-                api.op("invoke_method", json!({"handle": list, "method": "get_Item", "args": [j]}))
-                    .result
-                    .as_str()
-                    .map(str::to_string)
+                api.op(
+                    "invoke_method",
+                    json!({"handle": list, "method": "get_Item", "args": [j]}),
+                )
+                .result
+                .as_str()
+                .map(str::to_string)
             })
             .collect()
     };
 
     // Alchemy ingredients in the inventory: id -> (runes, count).
-    let items = walk(mg, &["playerController", "playerData", "inventory", "inventoryItem", "inventory"]);
+    let items = walk(
+        mg,
+        &[
+            "playerController",
+            "playerData",
+            "inventory",
+            "inventoryItem",
+            "inventory",
+        ],
+    );
     let n = count_of(&api, items).expect("inventory has no count");
     let mut have: std::collections::BTreeMap<String, ((i64, i64, i64), i64)> = Default::default();
     for i in 0..n {
-        let it = api.op("invoke_method", json!({"handle": items, "method": "get_Item", "args": [i]}));
+        let it = api.op(
+            "invoke_method",
+            json!({"handle": items, "method": "get_Item", "args": [i]}),
+        );
         let Some(it) = handle_of(&it.result) else {
             continue;
         };
-        let def = api.op("invoke_method", json!({"handle": it, "method": "get_Definition", "args": []}));
+        let def = api.op(
+            "invoke_method",
+            json!({"handle": it, "method": "get_Definition", "args": []}),
+        );
         let Some(def) = handle_of(&def.result) else {
             continue;
         };
-        if api.op("read_field", json!({"handle": def, "field": "canBeUsedInAlchemy"})).result != json!(true) {
+        if api
+            .op(
+                "read_field",
+                json!({"handle": def, "field": "canBeUsedInAlchemy"}),
+            )
+            .result
+            != json!(true)
+        {
             continue;
         }
-        let id = api.op("read_field", json!({"handle": it, "field": "id"})).result;
+        let id = api
+            .op("read_field", json!({"handle": it, "field": "id"}))
+            .result;
         let id = id.as_str().unwrap_or("").to_string();
         let count = api
-            .op("invoke_method", json!({"handle": it, "method": "get_Count", "args": []}))
+            .op(
+                "invoke_method",
+                json!({"handle": it, "method": "get_Count", "args": []}),
+            )
             .result
             .as_i64()
             .unwrap_or(0);
         let runes = api
-            .op("invoke_method", json!({"handle": def, "method": "GetRunesAsVector3Int", "args": []}))
+            .op(
+                "invoke_method",
+                json!({"handle": def, "method": "GetRunesAsVector3Int", "args": []}),
+            )
             .result;
         let runes = parse_runes(&runes).expect("runes did not parse");
         have.entry(id).or_insert((runes, 0)).1 += count;
@@ -507,15 +652,24 @@ fn research_laboratory_can_craft() {
     }
 
     // Results and their runes; unlocked results.
-    let gb = api.op("invoke_static", json!({"class": "GameBalance", "method": "get_Me", "args": []}));
+    let gb = api.op(
+        "invoke_static",
+        json!({"class": "GameBalance", "method": "get_Me", "args": []}),
+    );
     let gb = handle_of(&gb.result).expect("GameBalance has no handle");
     let formulas = walk(gb, &["alchemyFormulaDefs"]);
     let m = count_of(&api, formulas).expect("alchemyFormulaDefs has no count");
     let mut results = Vec::new();
     for i in 0..m {
-        let f = api.op("invoke_method", json!({"handle": formulas, "method": "get_Item", "args": [i]}));
+        let f = api.op(
+            "invoke_method",
+            json!({"handle": formulas, "method": "get_Item", "args": [i]}),
+        );
         let f = handle_of(&f.result).expect("formula has no handle");
-        let rf = |field: &str| api.op("read_field", json!({"handle": f, "field": field})).result;
+        let rf = |field: &str| {
+            api.op("read_field", json!({"handle": f, "field": field}))
+                .result
+        };
         results.push((
             rf("id").as_str().unwrap_or("").to_string(),
             (
@@ -525,7 +679,10 @@ fn research_laboratory_can_craft() {
             ),
         ));
     }
-    let unlocked = strings(walk(mg, &["gameSave", "knowledgeSystem", "unlockedAlchemyFormulas"]));
+    let unlocked = strings(walk(
+        mg,
+        &["gameSave", "knowledgeSystem", "unlockedAlchemyFormulas"],
+    ));
     let known = strings(walk(mg, &["gameSave", "knowledgeSystem", "knownMixCrafts"]));
     let table = walk(gb, &["alchemyMixSourcesByIdCache"]);
 
@@ -541,7 +698,8 @@ fn research_laboratory_can_craft() {
         }
     }
     let enough = |mix: &Vec<&String>| {
-        mix.iter().all(|id| have[*id].1 >= mix.iter().filter(|x| *x == id).count() as i64)
+        mix.iter()
+            .all(|id| have[*id].1 >= mix.iter().filter(|x| *x == id).count() as i64)
     };
 
     let (mut total, mut not_in_table) = (0, 0);
@@ -558,7 +716,10 @@ fn research_laboratory_can_craft() {
             let mut sorted: Vec<&str> = mix.iter().map(|s| s.as_str()).collect();
             sorted.sort();
             let key = format!("mix:{}", sorted.join(":"));
-            let hit = api.op("invoke_method", json!({"handle": table, "method": "ContainsKey", "args": [key]}));
+            let hit = api.op(
+                "invoke_method",
+                json!({"handle": table, "method": "ContainsKey", "args": [key]}),
+            );
             if hit.result == json!(true) {
                 found.push(key);
             } else {
@@ -570,7 +731,11 @@ fn research_laboratory_can_craft() {
             continue;
         }
         total += found.len();
-        let lock = if unlocked.contains(result) { "UNLOCKED" } else { "locked" };
+        let lock = if unlocked.contains(result) {
+            "UNLOCKED"
+        } else {
+            "locked"
+        };
         println!("{result} {cost:?} [{lock}]: {} mix(es)", found.len());
         for key in found {
             let mark = if known.contains(&key) { " (known)" } else { "" };
@@ -588,53 +753,100 @@ fn research_laboratory_growth_elixirs() {
     if ping_or_skip(&api).is_none() {
         return;
     }
-    let gb = api.op("invoke_static", json!({"class": "GameBalance", "method": "get_Me", "args": []}));
+    let gb = api.op(
+        "invoke_static",
+        json!({"class": "GameBalance", "method": "get_Me", "args": []}),
+    );
     let gb = handle_of(&gb.result).expect("GameBalance has no handle");
-    let formulas = api.op("read_field", json!({"handle": gb, "field": "alchemyFormulaDefs"}));
+    let formulas = api.op(
+        "read_field",
+        json!({"handle": gb, "field": "alchemyFormulaDefs"}),
+    );
     let formulas = handle_of(&formulas.result).expect("alchemyFormulaDefs has no handle");
     let m = count_of(&api, formulas).expect("alchemyFormulaDefs has no count");
     for i in 0..m {
-        let f = api.op("invoke_method", json!({"handle": formulas, "method": "get_Item", "args": [i]}));
+        let f = api.op(
+            "invoke_method",
+            json!({"handle": formulas, "method": "get_Item", "args": [i]}),
+        );
         let f = handle_of(&f.result).expect("formula has no handle");
-        let id = api.op("read_field", json!({"handle": f, "field": "id"})).result;
+        let id = api
+            .op("read_field", json!({"handle": f, "field": "id"}))
+            .result;
         if !id.as_str().is_some_and(|s| s.ends_with("growing_elixir")) {
             continue;
         }
         let def = api.op("read_field", json!({"handle": f, "field": "ItemDef"}));
         let def = handle_of(&def.result).expect("ItemDef has no handle");
-        let call = |m: &str| api.op("invoke_method", json!({"handle": def, "method": m, "args": []})).result;
+        let call = |m: &str| {
+            api.op(
+                "invoke_method",
+                json!({"handle": def, "method": m, "args": []}),
+            )
+            .result
+        };
         println!("== {id}");
         println!("header: {}", call("GetHeader"));
         let desc = call("GetDescription");
         let text = api
-            .op("invoke_static", json!({"class": "LLBase", "method": "L", "args": [desc]}))
+            .op(
+                "invoke_static",
+                json!({"class": "LLBase", "method": "L", "args": [desc]}),
+            )
             .result;
         println!("description: {desc} = {text}");
         for cache in ["craftInItemsCache", "craftInItemsCacheShownInTooltips"] {
             let c = api.op("read_field", json!({"handle": gb, "field": cache}));
             let c = handle_of(&c.result).expect("cache has no handle");
-            let r = api.op("invoke_method", json!({"handle": c, "method": "get_Item", "args": [id]}));
+            let r = api.op(
+                "invoke_method",
+                json!({"handle": c, "method": "get_Item", "args": [id]}),
+            );
             let Some(list) = handle_of(&r.result) else {
-                println!("{cache}[{id}]: {} {:?}", r.result, r.error.map(|e| e.chars().take(120).collect::<String>()));
+                println!(
+                    "{cache}[{id}]: {} {:?}",
+                    r.result,
+                    r.error.map(|e| e.chars().take(120).collect::<String>())
+                );
                 continue;
             };
             let k = count_of(&api, list).unwrap_or(-1);
             println!("{cache}[{id}]: {k}");
             for j in 0..k {
-                let e = api.op("invoke_method", json!({"handle": list, "method": "get_Item", "args": [j]}));
+                let e = api.op(
+                    "invoke_method",
+                    json!({"handle": list, "method": "get_Item", "args": [j]}),
+                );
                 let Some(e) = handle_of(&e.result) else {
                     println!("  [{j}] {}", e.result);
                     continue;
                 };
-                let cid = api.op("read_field", json!({"handle": e, "field": "id"})).result;
+                let cid = api
+                    .op("read_field", json!({"handle": e, "field": "id"}))
+                    .result;
                 let name = api
-                    .op("invoke_static", json!({"class": "LLBase", "method": "L", "args": [cid]}))
+                    .op(
+                        "invoke_static",
+                        json!({"class": "LLBase", "method": "L", "args": [cid]}),
+                    )
                     .result;
                 println!("  [{j}] {cid} = {name}");
             }
         }
-        println!("isFertilizer: {}", api.op("read_field", json!({"handle": def, "field": "isFertilizer"})).result);
-        for field in ["itemGroupIds", "canBeUsed", "onUseExpressions", "gameResOnUse"] {
+        println!(
+            "isFertilizer: {}",
+            api.op(
+                "read_field",
+                json!({"handle": def, "field": "isFertilizer"})
+            )
+            .result
+        );
+        for field in [
+            "itemGroupIds",
+            "canBeUsed",
+            "onUseExpressions",
+            "gameResOnUse",
+        ] {
             let r = api.op("read_field", json!({"handle": def, "field": field}));
             let Some(h) = handle_of(&r.result) else {
                 println!("{field}: {}", r.result);
@@ -644,7 +856,10 @@ fn research_laboratory_growth_elixirs() {
                 Some(k) => {
                     println!("{field}: {k} entrie(s)");
                     for j in 0..k {
-                        let e = api.op("invoke_method", json!({"handle": h, "method": "get_Item", "args": [j]}));
+                        let e = api.op(
+                            "invoke_method",
+                            json!({"handle": h, "method": "get_Item", "args": [j]}),
+                        );
                         match handle_of(&e.result) {
                             Some(e) => print_fields(&api, &format!("{field}[{j}]"), e),
                             None => println!("{field}[{j}] = {}", e.result),
@@ -665,24 +880,35 @@ fn research_laboratory_growth_elixir_crafts() {
     if ping_or_skip(&api).is_none() {
         return;
     }
-    let gb = api.op("invoke_static", json!({"class": "GameBalance", "method": "get_Me", "args": []}));
+    let gb = api.op(
+        "invoke_static",
+        json!({"class": "GameBalance", "method": "get_Me", "args": []}),
+    );
     let gb = handle_of(&gb.result).expect("GameBalance has no handle");
     let defs = api.op("read_field", json!({"handle": gb, "field": "craftDefs"}));
     let defs = handle_of(&defs.result).expect("craftDefs has no handle");
     let n = count_of(&api, defs).expect("craftDefs has no count");
     println!("craftDefs: {n}");
     for i in 0..n {
-        let d = api.op("invoke_method", json!({"handle": defs, "method": "get_Item", "args": [i]}));
+        let d = api.op(
+            "invoke_method",
+            json!({"handle": defs, "method": "get_Item", "args": [i]}),
+        );
         let Some(d) = handle_of(&d.result) else {
             continue;
         };
-        let id = api.op("read_field", json!({"handle": d, "field": "id"})).result;
+        let id = api
+            .op("read_field", json!({"handle": d, "field": "id"}))
+            .result;
         let mut hit = id.as_str().is_some_and(|s| s.contains("growing_elixir"));
         let need = api.op("read_field", json!({"handle": d, "field": "needItems"}));
         let mut need_text = Vec::new();
         if let Some(need) = handle_of(&need.result) {
             for j in 0..count_of(&api, need).unwrap_or(0) {
-                let e = api.op("invoke_method", json!({"handle": need, "method": "get_Item", "args": [j]}));
+                let e = api.op(
+                    "invoke_method",
+                    json!({"handle": need, "method": "get_Item", "args": [j]}),
+                );
                 let Some(e) = handle_of(&e.result) else {
                     continue;
                 };
@@ -696,7 +922,10 @@ fn research_laboratory_growth_elixir_crafts() {
         if hit {
             println!("== [{i}] {id}");
             for (j, t) in need_text.iter().enumerate() {
-                println!("  needItems[{j}]: {}", t.chars().take(400).collect::<String>());
+                println!(
+                    "  needItems[{j}]: {}",
+                    t.chars().take(400).collect::<String>()
+                );
             }
             print_fields(&api, "craftDef", d);
         }
@@ -722,26 +951,47 @@ fn research_laboratory_growth_elixir_craft_details() {
         return;
     }
     let l = |key: &serde_json::Value| {
-        api.op("invoke_static", json!({"class": "LLBase", "method": "L", "args": [key]})).result
+        api.op(
+            "invoke_static",
+            json!({"class": "LLBase", "method": "L", "args": [key]}),
+        )
+        .result
     };
-    let gb = api.op("invoke_static", json!({"class": "GameBalance", "method": "get_Me", "args": []}));
+    let gb = api.op(
+        "invoke_static",
+        json!({"class": "GameBalance", "method": "get_Me", "args": []}),
+    );
     let gb = handle_of(&gb.result).expect("GameBalance has no handle");
     let defs = api.op("read_field", json!({"handle": gb, "field": "craftDefs"}));
     let defs = handle_of(&defs.result).expect("craftDefs has no handle");
     // Positions from the scan; each is checked against its id.
     for i in [317, 318, 320, 321, 322, 565] {
-        let d = api.op("invoke_method", json!({"handle": defs, "method": "get_Item", "args": [i]}));
+        let d = api.op(
+            "invoke_method",
+            json!({"handle": defs, "method": "get_Item", "args": [i]}),
+        );
         let d = handle_of(&d.result).expect("craftDef has no handle");
-        let rf = |h: i64, field: &str| api.op("read_field", json!({"handle": h, "field": field})).result;
+        let rf = |h: i64, field: &str| {
+            api.op("read_field", json!({"handle": h, "field": field}))
+                .result
+        };
         let id = rf(d, "id");
-        assert!(IDS.contains(&id.as_str().unwrap_or("")), "craftDefs[{i}] is {id}, not one of the scan's");
+        assert!(
+            IDS.contains(&id.as_str().unwrap_or("")),
+            "craftDefs[{i}] is {id}, not one of the scan's"
+        );
         println!("== {id} = {}", l(&id));
         println!("description: {}", l(&rf(d, "description")));
         if let Some(h) = handle_of(&rf(d, "craftsIn")) {
             let k = count_of(&api, h).unwrap_or(0);
             let stations: Vec<String> = (0..k)
                 .map(|j| {
-                    let s = api.op("invoke_method", json!({"handle": h, "method": "get_Item", "args": [j]})).result;
+                    let s = api
+                        .op(
+                            "invoke_method",
+                            json!({"handle": h, "method": "get_Item", "args": [j]}),
+                        )
+                        .result;
                     format!("{s} ({})", l(&s))
                 })
                 .collect();
@@ -749,11 +999,24 @@ fn research_laboratory_growth_elixir_craft_details() {
         }
         if let Some(h) = handle_of(&rf(d, "needItems")) {
             for j in 0..count_of(&api, h).unwrap_or(0) {
-                let e = api.op("invoke_method", json!({"handle": h, "method": "get_Item", "args": [j]}));
-                let Some(e) = handle_of(&e.result) else { continue };
+                let e = api.op(
+                    "invoke_method",
+                    json!({"handle": h, "method": "get_Item", "args": [j]}),
+                );
+                let Some(e) = handle_of(&e.result) else {
+                    continue;
+                };
                 let nid = rf(e, "id");
-                let count = api.op("invoke_method", json!({"handle": e, "method": "GetCount", "args": [null]}));
-                println!("needs: {nid} ({}) x{} {:?}", l(&nid), count.result, count.error.map(|s| s.chars().take(80).collect::<String>()));
+                let count = api.op(
+                    "invoke_method",
+                    json!({"handle": e, "method": "GetCount", "args": [null]}),
+                );
+                println!(
+                    "needs: {nid} ({}) x{} {:?}",
+                    l(&nid),
+                    count.result,
+                    count.error.map(|s| s.chars().take(80).collect::<String>())
+                );
             }
         }
         if let Some(h) = handle_of(&rf(d, "outputItems")) {
@@ -771,23 +1034,41 @@ fn research_laboratory_fertilizer_effect() {
     if ping_or_skip(&api).is_none() {
         return;
     }
-    let rf = |h: i64, field: &str| api.op("read_field", json!({"handle": h, "field": field})).result;
-    let gb = api.op("invoke_static", json!({"class": "GameBalance", "method": "get_Me", "args": []}));
+    let rf = |h: i64, field: &str| {
+        api.op("read_field", json!({"handle": h, "field": field}))
+            .result
+    };
+    let gb = api.op(
+        "invoke_static",
+        json!({"class": "GameBalance", "method": "get_Me", "args": []}),
+    );
     let gb = handle_of(&gb.result).expect("GameBalance has no handle");
     let defs = handle_of(&rf(gb, "craftDefs")).expect("craftDefs has no handle");
 
     // Output item ids of the five fertilizer crafts (positions from the scan).
     let mut outputs = Vec::new();
     for i in [317, 318, 320, 321, 322] {
-        let d = api.op("invoke_method", json!({"handle": defs, "method": "get_Item", "args": [i]}));
+        let d = api.op(
+            "invoke_method",
+            json!({"handle": defs, "method": "get_Item", "args": [i]}),
+        );
         let d = handle_of(&d.result).expect("craftDef has no handle");
         let id = rf(d, "id");
-        assert!(id.as_str().is_some_and(|s| s.starts_with("create_fertilizer")), "craftDefs[{i}] is {id}");
+        assert!(
+            id.as_str()
+                .is_some_and(|s| s.starts_with("create_fertilizer")),
+            "craftDefs[{i}] is {id}"
+        );
         let out = handle_of(&rf(d, "outputItems")).expect("no outputItems");
         let list = handle_of(&rf(out, "chanceOutputItems")).expect("no chanceOutputItems");
         for j in 0..count_of(&api, list).unwrap_or(0) {
-            let e = api.op("invoke_method", json!({"handle": list, "method": "get_Item", "args": [j]}));
-            let Some(e) = handle_of(&e.result) else { continue };
+            let e = api.op(
+                "invoke_method",
+                json!({"handle": list, "method": "get_Item", "args": [j]}),
+            );
+            let Some(e) = handle_of(&e.result) else {
+                continue;
+            };
             if j == 0 && outputs.is_empty() {
                 print_fields(&api, "chanceOutputItems[0]", e);
             }
@@ -805,16 +1086,36 @@ fn research_laboratory_fertilizer_effect() {
     let items = handle_of(&rf(gb, "itemDefs")).expect("itemDefs has no handle");
     let n = count_of(&api, items).expect("itemDefs has no count");
     for i in 0..n {
-        let d = api.op("invoke_method", json!({"handle": items, "method": "get_Item", "args": [i]}));
-        let Some(d) = handle_of(&d.result) else { continue };
+        let d = api.op(
+            "invoke_method",
+            json!({"handle": items, "method": "get_Item", "args": [i]}),
+        );
+        let Some(d) = handle_of(&d.result) else {
+            continue;
+        };
         let id = rf(d, "id");
         if !outputs.iter().any(|o| Some(o.as_str()) == id.as_str()) {
             api.op("release_handle", json!({"handle": d}));
             continue;
         }
-        let name = api.op("invoke_static", json!({"class": "LLBase", "method": "L", "args": [id]})).result;
-        let desc = api.op("invoke_method", json!({"handle": d, "method": "GetDescription", "args": []})).result;
-        let text = api.op("invoke_static", json!({"class": "LLBase", "method": "L", "args": [desc]})).result;
+        let name = api
+            .op(
+                "invoke_static",
+                json!({"class": "LLBase", "method": "L", "args": [id]}),
+            )
+            .result;
+        let desc = api
+            .op(
+                "invoke_method",
+                json!({"handle": d, "method": "GetDescription", "args": []}),
+            )
+            .result;
+        let text = api
+            .op(
+                "invoke_static",
+                json!({"class": "LLBase", "method": "L", "args": [desc]}),
+            )
+            .result;
         println!("== {id} = {name}; description {desc} = {text}");
         let f = fields(&api, d).expect("inspect_object failed");
         for p in f["properties"].as_array().expect("no properties") {
@@ -833,7 +1134,12 @@ fn research_laboratory_fertilizer_effect() {
                 }
                 let all: Vec<String> = (0..k)
                     .map(|j| {
-                        let e = api.op("invoke_method", json!({"handle": h, "method": "get_Item", "args": [j]})).result;
+                        let e = api
+                            .op(
+                                "invoke_method",
+                                json!({"handle": h, "method": "get_Item", "args": [j]}),
+                            )
+                            .result;
                         match handle_of(&e) {
                             Some(eh) => fields(&api, eh).map(|x| x.to_string()).unwrap_or_default(),
                             None => e.to_string(),
@@ -850,7 +1156,11 @@ fn research_laboratory_fertilizer_effect() {
         }
     }
 
-    for class in ["GardenInteractionHandler", "FertilizerSystem", "GardenSystem"] {
+    for class in [
+        "GardenInteractionHandler",
+        "FertilizerSystem",
+        "GardenSystem",
+    ] {
         let r = api.op("list_methods", json!({"class": class}));
         if !r.ok {
             println!("list_methods({class}): {:?}", r.error);
@@ -895,7 +1205,12 @@ fn research_laboratory_localized_names() {
     if ping_or_skip(&api).is_none() {
         return;
     }
-    for key in ["furnace_2", "crematorium_1", "brick_kiln_1", "builder_alchemy_lab"] {
+    for key in [
+        "furnace_2",
+        "crematorium_1",
+        "brick_kiln_1",
+        "builder_alchemy_lab",
+    ] {
         let text = api.op(
             "invoke_static",
             json!({"class": "LLBase", "method": "L", "args": [key]}),
@@ -933,9 +1248,14 @@ fn research_laboratory_wgo_defs() {
         let Some(def) = handle_of(&def.result) else {
             continue;
         };
-        let id = api.op("read_field", json!({"handle": def, "field": "id"})).result;
+        let id = api
+            .op("read_field", json!({"handle": def, "field": "id"}))
+            .result;
         let name = api
-            .op("invoke_static", json!({"class": "LLBase", "method": "L", "args": [id]}))
+            .op(
+                "invoke_static",
+                json!({"class": "LLBase", "method": "L", "args": [id]}),
+            )
             .result;
         if name.as_str().is_some_and(|s| s.contains("aborator")) {
             println!("[{i}] {id} = {name}");

@@ -411,7 +411,9 @@ fn run_install(args: CommonArgs) -> Result<()> {
     })?;
     println!(
         "    wrote {}",
-        dst.file_name().map(|n| n.to_string_lossy()).unwrap_or_default()
+        dst.file_name()
+            .map(|n| n.to_string_lossy())
+            .unwrap_or_default()
     );
 
     if let Some(example) = &cfg.example_settings

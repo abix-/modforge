@@ -48,7 +48,12 @@ fn slot(icon: &MonoObject, field: &str) -> Result<UnitStats, String> {
     let s = object(icon.read_field(field)?).ok_or_else(|| format!("no {field}"))?;
     let card = object(s.read_field("cardData")?).ok_or_else(|| format!("{field}: no cardData"))?;
     let id = card.read_field("id")?.as_i64().ok_or("card id")?;
-    let purchases: u32 = text(&s, "countText").chars().filter(char::is_ascii_digit).collect::<String>().parse().unwrap_or(1);
+    let purchases: u32 = text(&s, "countText")
+        .chars()
+        .filter(char::is_ascii_digit)
+        .collect::<String>()
+        .parse()
+        .unwrap_or(1);
     let mut u = units::unit(id)?;
     u.count *= purchases;
     let shown = text(&s, "nameText");
@@ -67,8 +72,13 @@ fn choices() -> Result<Json, String> {
     let icons = object(win.read_field("advanceTeamIcons")?).ok_or("no advanceTeamIcons")?;
     let mut out = Vec::new();
     for i in 0..icons.list_len_or_zero()? {
-        let Some(icon) = object(icons.invoke("get_Item", &json!([i]))?) else { continue };
-        let group = vec![slot(&icon, "asyncUnitTop")?, slot(&icon, "asyncUnitBottom")?];
+        let Some(icon) = object(icons.invoke("get_Item", &json!([i]))?) else {
+            continue;
+        };
+        let group = vec![
+            slot(&icon, "asyncUnitTop")?,
+            slot(&icon, "asyncUnitBottom")?,
+        ];
         let t = totals(&group);
         out.push(json!({
             "choice": i,
@@ -79,7 +89,12 @@ fn choices() -> Result<Json, String> {
             "totals": t,
         }));
     }
-    out.sort_by(|a, b| b["totals"]["dps"].as_f64().partial_cmp(&a["totals"]["dps"].as_f64()).unwrap_or(std::cmp::Ordering::Equal));
+    out.sort_by(|a, b| {
+        b["totals"]["dps"]
+            .as_f64()
+            .partial_cmp(&a["totals"]["dps"].as_f64())
+            .unwrap_or(std::cmp::Ordering::Equal)
+    });
     Ok(Json::Array(out))
 }
 
@@ -90,7 +105,8 @@ fn choices() -> Result<Json, String> {
 fn choose(n: i64) -> Result<Json, String> {
     let win = window()?.ok_or("the lineup screen is not open")?;
     let icons = object(win.read_field("advanceTeamIcons")?).ok_or("no advanceTeamIcons")?;
-    let icon = object(icons.invoke("get_Item", &json!([n]))?).ok_or_else(|| format!("no choice {n}"))?;
+    let icon =
+        object(icons.invoke("get_Item", &json!([n]))?).ok_or_else(|| format!("no choice {n}"))?;
     crate::act::press(&icon)?;
     Ok(json!({"chose": n}))
 }

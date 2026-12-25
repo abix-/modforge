@@ -117,7 +117,11 @@ mod tests {
     #[test]
     fn forensics_solves_uncleaned_scenes_and_stalls_on_scrubbed_scenes() {
         let mut lab = ForensicsLab::default();
-        let s1 = lab.record_scene("town", "killer_a", vec![TraceKind::Ballistics, TraceKind::BootPrint]);
+        let s1 = lab.record_scene(
+            "town",
+            "killer_a",
+            vec![TraceKind::Ballistics, TraceKind::BootPrint],
+        );
         let s2 = lab.record_scene("town", "smart_thief", vec![TraceKind::Toolmarks]);
         assert!(lab.scrub_scene(s2));
 

@@ -39,4 +39,3 @@ fn on_init() {
         &format!("hobotoughlife-mod: ready (runtime={kind})"),
     );
 }
-

@@ -49,7 +49,12 @@ impl TerritoryBoard {
 
     /// Contest a district in a turf war; if `attacker_strength` exceeds defense,
     /// control flips and unrest spikes.
-    pub fn contest_district(&mut self, district_id: u64, attacker: &str, attacker_strength: f32) -> bool {
+    pub fn contest_district(
+        &mut self,
+        district_id: u64,
+        attacker: &str,
+        attacker_strength: f32,
+    ) -> bool {
         let Some(d) = self.districts.get_mut(&district_id) else {
             return false;
         };
@@ -66,10 +71,13 @@ impl TerritoryBoard {
     }
 
     pub fn tax_bills(&self, tax_rate: f32) -> impl Iterator<Item = (&str, &str, u32)> {
-        self.districts.values().filter(|d| d.unrest < 0.85).map(move |d| {
-            let amount = (d.prosperity * 200.0 * tax_rate.clamp(0.0, 0.5)).round() as u32;
-            (d.society.as_str(), d.owner_faction.as_str(), amount)
-        })
+        self.districts
+            .values()
+            .filter(|d| d.unrest < 0.85)
+            .map(move |d| {
+                let amount = (d.prosperity * 200.0 * tax_rate.clamp(0.0, 0.5)).round() as u32;
+                (d.society.as_str(), d.owner_faction.as_str(), amount)
+            })
     }
 
     /// Nominal assessments only. The daily ledger settles each payer separately.

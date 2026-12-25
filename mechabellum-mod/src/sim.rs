@@ -74,7 +74,11 @@ impl Outcome {
 
     /// Share of our units still alive, 0 to 1.
     pub fn left(&self) -> f64 {
-        if self.ours_total > 0 { self.ours_alive as f64 / self.ours_total as f64 } else { 0.0 }
+        if self.ours_total > 0 {
+            self.ours_alive as f64 / self.ours_total as f64
+        } else {
+            0.0
+        }
     }
 
     /// Higher is better: any win above any loss, then the share of our
@@ -91,7 +95,9 @@ fn get(list: &MonoObject, i: i64) -> Result<Option<MonoObject>, String> {
 }
 
 fn int(o: &MonoObject, f: &str) -> Result<i64, String> {
-    o.read_field(f)?.as_i64().ok_or_else(|| format!("{f} is not a number"))
+    o.read_field(f)?
+        .as_i64()
+        .ok_or_else(|| format!("{f} is not a number"))
 }
 
 /// The record's units for `seat` in `round`: playerRecords[seat] (not
@@ -103,7 +109,9 @@ fn record_units(rec: &MonoObject, seat: i64, round: i64) -> Result<Vec<MonoObjec
     let rr = object(pr.invoke("GetRoundRecord", &json!([round]))?).ok_or("no round record")?;
     let pd = field(&rr, "playerData")?.ok_or("no playerData")?;
     let units = field(&pd, "units")?.ok_or("no units")?;
-    (0..units.list_len_or_zero()?).filter_map(|i| get(&units, i).transpose()).collect()
+    (0..units.list_len_or_zero()?)
+        .filter_map(|i| get(&units, i).transpose())
+        .collect()
 }
 
 /// Everything a try needs, and our units as pieces. Main thread only.
@@ -113,21 +121,34 @@ fn hold() -> Result<(Held, Vec<Piece>), String> {
     let recorder = field(&pc, "replaySystem")?
         .and_then(|rs| field(&rs, "battleRecorder").ok().flatten())
         .ok_or("no replaySystem.battleRecorder")?;
-    let live = object(recorder.invoke("GetCurrentRecord", &json!([]))?).ok_or("no current battle record")?;
-    let base = object(live.invoke("GetDeepCopy", &json!([]))?).ok_or("GetDeepCopy gave no record")?;
+    let live = object(recorder.invoke("GetCurrentRecord", &json!([]))?)
+        .ok_or("no current battle record")?;
+    let base =
+        object(live.invoke("GetDeepCopy", &json!([]))?).ok_or("GetDeepCopy gave no record")?;
     let seat = int(&base, "_Seat_k__BackingField")?;
-    let round = (base.invoke("GetRoundCount", &json!([]))?.as_i64().unwrap_or(0) - 1).max(0);
+    let round = (base
+        .invoke("GetRoundCount", &json!([]))?
+        .as_i64()
+        .unwrap_or(0)
+        - 1)
+    .max(0);
     let map = base.invoke("GetMapID", &json!([]))?;
 
     let cfg = crate::units::config()?;
-    let setting = object(cfg.invoke("GetMatchSetting", &json!([map]))?).ok_or("Config.GetMatchSetting gave nothing")?;
+    let setting = object(cfg.invoke("GetMatchSetting", &json!([map]))?)
+        .ok_or("Config.GetMatchSetting gave nothing")?;
     let territory = field(&pc, "territoryManager")?.ok_or("no territoryManager")?;
 
     let recs = record_units(&base, seat, round)?;
-    let live_cards = field(&pc, "unitManager")?.and_then(|um| field(&um, "units").ok().flatten()).ok_or("no unitManager.units")?;
+    let live_cards = field(&pc, "unitManager")?
+        .and_then(|um| field(&um, "units").ok().flatten())
+        .ok_or("no unitManager.units")?;
     let n = live_cards.list_len_or_zero()?;
     if n < recs.len() as i64 {
-        return Err(format!("{n} cards on the field, {} in the record", recs.len()));
+        return Err(format!(
+            "{n} cards on the field, {} in the record",
+            recs.len()
+        ));
     }
     let mut pieces = Vec::new();
     let mut cards = Vec::new();
@@ -135,7 +156,10 @@ fn hold() -> Result<(Held, Vec<Piece>), String> {
     let mut added = Vec::new();
     for i in 0..n as usize {
         let card = get(&live_cards, i as i64)?.ok_or("missing card")?;
-        let id = field(&card, "unitData")?.map(|d| int(&d, "id")).transpose()?.unwrap_or(0);
+        let id = field(&card, "unitData")?
+            .map(|d| int(&d, "id"))
+            .transpose()?
+            .unwrap_or(0);
         let b = field(&card, "mapElement")?
             .and_then(|me| me.read_field("bound").ok())
             .and_then(|v| v.as_str().and_then(bound))
@@ -143,22 +167,43 @@ fn hold() -> Result<(Held, Vec<Piece>), String> {
         let (x, y) = match recs.get(i) {
             Some(r) => {
                 if id != int(r, "id")? {
-                    return Err(format!("card {i}: field has {id}, record has {}", int(r, "id")?));
+                    return Err(format!(
+                        "card {i}: field has {id}, record has {}",
+                        int(r, "id")?
+                    ));
                 }
                 let pos = r.read_field("position")?;
-                (pos["x"].as_i64().unwrap_or(0) as i32, pos["y"].as_i64().unwrap_or(0) as i32)
+                (
+                    pos["x"].as_i64().unwrap_or(0) as i32,
+                    pos["y"].as_i64().unwrap_or(0) as i32,
+                )
             }
             // Bought this round: where it stands now (bound is from the
             // corner), at the card's own level.
             None => {
                 let level = card.invoke("GetLevel", &json!([]))?.as_i64().unwrap_or(0);
-                let price = card.invoke("GetSellSupply", &json!([]))?.as_i64().unwrap_or(0);
+                let price = card
+                    .invoke("GetSellSupply", &json!([]))?
+                    .as_i64()
+                    .unwrap_or(0);
                 let count = crate::units::unit(id)?.count as i64;
-                added.push(Buy { slot: -1, card: id, level, record_level: level, price, count });
+                added.push(Buy {
+                    slot: -1,
+                    card: id,
+                    level,
+                    record_level: level,
+                    price,
+                    count,
+                });
                 ((b[0] + b[2] / 2.0) as i32, (b[1] + b[3] / 2.0) as i32)
             }
         };
-        pieces.push(Piece { x, y, w: b[2] as i32, h: b[3] as i32 });
+        pieces.push(Piece {
+            x,
+            y,
+            w: b[2] as i32,
+            h: b[3] as i32,
+        });
         card_ids.push(id);
         cards.push(card);
     }
@@ -172,7 +217,10 @@ fn hold() -> Result<(Held, Vec<Piece>), String> {
         setting: keep(setting),
         territory: keep(territory),
         cards: cards.into_iter().map(keep).collect(),
-        units: card_ids.iter().map(|&id| crate::units::unit(id).map(|u| u.count as i64)).sum::<Result<i64, _>>()?,
+        units: card_ids
+            .iter()
+            .map(|&id| crate::units::unit(id).map(|u| u.count as i64))
+            .sum::<Result<i64, _>>()?,
         added,
         card_ids,
         seat,
@@ -195,7 +243,12 @@ fn release(h: Held) {
 /// refused x 300 and y -40 (research_deploy can_move_unit), so x -300
 /// to 300 and y -310 to -50. Used for a unit not bought yet, which has
 /// no CardElement to ask the game about.
-const OUR_AREA: Area = Area { x0: -300, x1: 300, y0: -310, y1: -50 };
+const OUR_AREA: Area = Area {
+    x0: -300,
+    x1: 300,
+    y0: -310,
+    y1: -50,
+};
 
 /// Whether the game lets piece `i` stand there: the game's own check
 /// for a unit on the field, OUR_AREA for one being bought. Main thread
@@ -205,7 +258,10 @@ fn allowed(h: &Held, i: usize, p: &Piece) -> Result<bool, String> {
         return Ok(OUR_AREA.holds(p));
     };
     with_object(h.territory, |tm| {
-        let r = tm.invoke("CanMoveUnit", &json!([{"$handle": card}, {"x": p.x, "y": p.y}, false]))?;
+        let r = tm.invoke(
+            "CanMoveUnit",
+            &json!([{"$handle": card}, {"x": p.x, "y": p.y}, false]),
+        )?;
         Ok(r.as_i64() == Some(0))
     })
 }
@@ -234,24 +290,40 @@ pub(crate) struct Buy {
 pub(crate) fn shop() -> Result<(Vec<Buy>, i64), String> {
     let m = current_match()?;
     let pc = field(&m, "localPlayerController")?.ok_or("no localPlayerController")?;
-    let supply = field(&pc, "player")?.map(|p| int(&p, "supply")).transpose()?.ok_or("no player")?;
+    let supply = field(&pc, "player")?
+        .map(|p| int(&p, "supply"))
+        .transpose()?
+        .ok_or("no player")?;
     let rs = field(&pc, "reinforcementShopManager")?.ok_or("no reinforcementShopManager")?;
     let items = field(&rs, "reinforceItems")?.ok_or("no reinforceItems")?;
     let mut out = Vec::new();
     for i in 0..items.list_len_or_zero()? {
         let Some(it) = get(&items, i)? else { continue };
-        let Some(cfg) = field(&it, "_config_k__BackingField")? else { continue };
+        let Some(cfg) = field(&it, "_config_k__BackingField")? else {
+            continue;
+        };
         // handCardType 2 is a unit (all five on 2026-11-07 were cards).
         if int(&cfg, "handCardType")? != 2 {
             continue;
         }
-        if rs.invoke("HasBuyItem", &json!([{"$handle": it.handle().0}]))?.as_bool() == Some(true) {
+        if rs
+            .invoke("HasBuyItem", &json!([{"$handle": it.handle().0}]))?
+            .as_bool()
+            == Some(true)
+        {
             continue;
         }
         let card = int(&cfg, "relatedID")?;
         let count = crate::units::unit(card)?.count as i64;
         let level = int(&cfg, "level")?;
-        out.push(Buy { slot: i, card, level, record_level: (level - 1).max(0), price: int(&it, "reinforcePrice")?, count });
+        out.push(Buy {
+            slot: i,
+            card,
+            level,
+            record_level: (level - 1).max(0),
+            price: int(&it, "reinforcePrice")?,
+            count,
+        });
     }
     Ok((out, supply))
 }
@@ -283,11 +355,15 @@ fn switches(extra: &MonoObject) -> Result<Vec<(String, bool)>, String> {
 /// put back too.
 fn simulate(h: &Held, pieces: &[Piece], buys: &[Buy]) -> Result<Outcome, String> {
     const FIGHT: &str = "Il2CppGameRiver.Fight.FightController";
-    let extra = object(crate::units::config()?.invoke("get_extraSettings", &json!([]))?).ok_or("no Config.extraSettings")?;
+    let extra = object(crate::units::config()?.invoke("get_extraSettings", &json!([]))?)
+        .ok_or("no Config.extraSettings")?;
     let saved = switches(&extra)?;
     let current = object(invoke_static(FIGHT, "get_Current", &json!([]))?);
     let r = simulate_once(h, pieces, buys);
-    let back = current.as_ref().map(|c| json!({"$handle": c.handle().0})).unwrap_or(Json::Null);
+    let back = current
+        .as_ref()
+        .map(|c| json!({"$handle": c.handle().0}))
+        .unwrap_or(Json::Null);
     invoke_static(FIGHT, "set_Current", &json!([back]))?;
     let now = switches(&extra)?;
     for (k, v) in &saved {
@@ -312,13 +388,18 @@ fn simulate_once(h: &Held, pieces: &[Piece], buys: &[Buy]) -> Result<Outcome, St
     if !new.is_empty() {
         let prs = field(&rec, "playerRecords")?.ok_or("no playerRecords")?;
         let pr = get(&prs, h.seat)?.ok_or("no player record")?;
-        let rr = object(pr.invoke("GetRoundRecord", &json!([h.round]))?).ok_or("no round record")?;
+        let rr =
+            object(pr.invoke("GetRoundRecord", &json!([h.round]))?).ok_or("no round record")?;
         let pd = field(&rr, "playerData")?.ok_or("no playerData")?;
         let units = field(&pd, "units")?.ok_or("no units")?;
         let mut index = int(&pd, "unitIndex")?;
         for (b, p) in new.iter().zip(&pieces[first_new..]) {
-            let u = object(invoke_static("Unityforge.Shim.Il2CppBridge", "NewObject", &json!(["Il2CppGameRiver.NewUnitData", "[]"]))?)
-                .ok_or("new NewUnitData gave nothing")?;
+            let u = object(invoke_static(
+                "Unityforge.Shim.Il2CppBridge",
+                "NewObject",
+                &json!(["Il2CppGameRiver.NewUnitData", "[]"]),
+            )?)
+            .ok_or("new NewUnitData gave nothing")?;
             u.write_field("id", &json!(b.card))?;
             u.write_field("index", &json!(index))?;
             u.write_field("level", &json!(b.record_level))?;
@@ -330,13 +411,24 @@ fn simulate_once(h: &Held, pieces: &[Piece], buys: &[Buy]) -> Result<Outcome, St
         pd.write_field("unitIndex", &json!(index))?;
     }
     let ctor = json!([2, {"$handle": h.setting}, {"$handle": rec.handle().0}, false, h.seat, h.round, null]).to_string();
-    let bs = object(invoke_static("Unityforge.Shim.Il2CppBridge", "NewObject", &json!(["Il2CppGameRiver.BattleSetting", ctor]))?)
-        .ok_or("new BattleSetting gave nothing")?;
-    let sim = object(invoke_static("Il2CppGameRiver.Client.MatchUtility", "StartFastBattleSimulation", &json!([{"$handle": bs.handle().0}]))?)
-        .ok_or("StartFastBattleSimulation gave nothing")?;
+    let bs = object(invoke_static(
+        "Unityforge.Shim.Il2CppBridge",
+        "NewObject",
+        &json!(["Il2CppGameRiver.BattleSetting", ctor]),
+    )?)
+    .ok_or("new BattleSetting gave nothing")?;
+    let sim = object(invoke_static(
+        "Il2CppGameRiver.Client.MatchUtility",
+        "StartFastBattleSimulation",
+        &json!([{"$handle": bs.handle().0}]),
+    )?)
+    .ok_or("StartFastBattleSimulation gave nothing")?;
     let fr = object(sim.invoke("GetFightResult", &json!([]))?).ok_or("no FightResult")?;
     let reports = field(&fr, "reports")?.ok_or("no reports")?;
-    let mut out = Outcome { ours_total: h.units + buys.iter().map(|b| b.count).sum::<i64>(), ..Default::default() };
+    let mut out = Outcome {
+        ours_total: h.units + buys.iter().map(|b| b.count).sum::<i64>(),
+        ..Default::default()
+    };
     let n = reports.list_len_or_zero()?;
     if n == 0 {
         return Err(format!("the fight gave no reports: {}", fr.dump()?));
@@ -352,8 +444,15 @@ fn simulate_once(h: &Held, pieces: &[Piece], buys: &[Buy]) -> Result<Outcome, St
         }
     }
     if out.ours_alive == 0 && out.enemy_alive == 0 {
-        let rs: Vec<Json> = (0..n).filter_map(|i| get(&reports, i).ok().flatten()).filter_map(|r| r.dump().ok()).collect();
-        return Err(format!("no side alive: result {} reports {}", fr.dump()?, Json::Array(rs)));
+        let rs: Vec<Json> = (0..n)
+            .filter_map(|i| get(&reports, i).ok().flatten())
+            .filter_map(|r| r.dump().ok())
+            .collect();
+        return Err(format!(
+            "no side alive: result {} reports {}",
+            fr.dump()?,
+            Json::Array(rs)
+        ));
     }
     Ok(out)
 }
@@ -367,7 +466,13 @@ struct Searched {
     error: Option<String>,
 }
 
-fn search(held: &Arc<Held>, start: Vec<Piece>, buys: &[Buy], budget: usize, steps: &[i32]) -> Searched {
+fn search(
+    held: &Arc<Held>,
+    start: Vec<Piece>,
+    buys: &[Buy],
+    budget: usize,
+    steps: &[i32],
+) -> Searched {
     let mut error = None;
     let mut best = Outcome::default();
     let mut best_value = f64::NEG_INFINITY;
@@ -378,11 +483,17 @@ fn search(held: &Arc<Held>, start: Vec<Piece>, buys: &[Buy], budget: usize, step
         budget,
         |i, p| {
             let (h, p) = (held.clone(), *p);
-            MAIN_QUEUE.run_result("sim allowed", Duration::from_secs(5), move || allowed(&h, i, &p)).unwrap_or(false)
+            MAIN_QUEUE
+                .run_result("sim allowed", Duration::from_secs(5), move || {
+                    allowed(&h, i, &p)
+                })
+                .unwrap_or(false)
         },
         |ps| {
             let (h, ps, bs) = (held.clone(), ps.to_vec(), buys.to_vec());
-            match MAIN_QUEUE.run_result("sim try", Duration::from_secs(60), move || simulate(&h, &ps, &bs)) {
+            match MAIN_QUEUE.run_result("sim try", Duration::from_secs(60), move || {
+                simulate(&h, &ps, &bs)
+            }) {
                 Ok(o) => {
                     start_outcome.get_or_insert(o);
                     if o.value() > best_value {
@@ -397,7 +508,12 @@ fn search(held: &Arc<Held>, start: Vec<Piece>, buys: &[Buy], budget: usize, step
             }
         },
     );
-    Searched { found, start: start_outcome, best, error }
+    Searched {
+        found,
+        start: start_outcome,
+        best,
+        error,
+    }
 }
 
 fn take(held: Arc<Held>) {
@@ -407,7 +523,10 @@ fn take(held: Arc<Held>) {
 }
 
 fn units_json(ids: &[i64], ps: &[Piece]) -> Vec<Json> {
-    ids.iter().zip(ps).map(|(id, p)| json!({"card": id, "x": p.x, "y": p.y, "w": p.w, "h": p.h})).collect()
+    ids.iter()
+        .zip(ps)
+        .map(|(id, p)| json!({"card": id, "x": p.x, "y": p.y, "w": p.w, "h": p.h}))
+        .collect()
 }
 
 /// The placement search on the field's units only. Nothing on the
@@ -435,26 +554,47 @@ pub(crate) fn plan_placement(budget: usize, steps: Vec<i32>) -> Result<Json, Str
 /// (modforge::buying, each shop slot once), each bought unit put at the
 /// free spot nearest our units, then a placement search per choice.
 /// Ranked best first. Nothing is bought and nothing on the field moves.
-pub(crate) fn plan_deploy(budget_each: usize, steps: Vec<i32>, most_baskets: usize) -> Result<Json, String> {
+pub(crate) fn plan_deploy(
+    budget_each: usize,
+    steps: Vec<i32>,
+    most_baskets: usize,
+) -> Result<Json, String> {
     let t = Instant::now();
     let (held, start) = MAIN_QUEUE.run_result("sim hold", Duration::from_secs(10), hold)?;
     let (items, supply) = MAIN_QUEUE.run_result("sim shop", Duration::from_secs(10), shop)?;
     let sizes = {
         let ids: Vec<i64> = items.iter().map(|b| b.card).collect();
         MAIN_QUEUE.run_result("sim sizes", Duration::from_secs(30), move || {
-            ids.iter().map(|&id| crate::units::card_size(id)).collect::<Result<Vec<_>, _>>()
+            ids.iter()
+                .map(|&id| crate::units::card_size(id))
+                .collect::<Result<Vec<_>, _>>()
         })?
     };
-    let offers: Vec<Offer> = items.iter().map(|b| Offer { id: b.slot, cost: b.price, unlock: None, most: Some(1) }).collect();
+    let offers: Vec<Offer> = items
+        .iter()
+        .map(|b| Offer {
+            id: b.slot,
+            cost: b.price,
+            unlock: None,
+            most: Some(1),
+        })
+        .collect();
     let all = baskets(&offers, supply, usize::MAX, 0);
     let held = Arc::new(held);
     let near = {
         let n = start.len().max(1) as i32;
-        (start.iter().map(|p| p.x).sum::<i32>() / n, start.iter().map(|p| p.y).sum::<i32>() / n)
+        (
+            start.iter().map(|p| p.x).sum::<i32>() / n,
+            start.iter().map(|p| p.y).sum::<i32>() / n,
+        )
     };
     let mut plans = Vec::new();
     for basket in all.iter().take(most_baskets) {
-        let buys: Vec<Buy> = basket.buys.iter().filter_map(|s| items.iter().find(|b| b.slot == *s).copied()).collect();
+        let buys: Vec<Buy> = basket
+            .buys
+            .iter()
+            .filter_map(|s| items.iter().find(|b| b.slot == *s).copied())
+            .collect();
         let mut pieces = start.clone();
         let mut fits = true;
         for b in &buys {
@@ -496,7 +636,12 @@ pub(crate) fn plan_deploy(budget_each: usize, steps: Vec<i32>, most_baskets: usi
 pub(crate) fn steps_arg(args: &Json) -> Vec<i32> {
     args.get("steps")
         .and_then(Json::as_array)
-        .map(|a| a.iter().filter_map(Json::as_i64).map(|s| s as i32).collect())
+        .map(|a| {
+            a.iter()
+                .filter_map(Json::as_i64)
+                .map(|s| s as i32)
+                .collect()
+        })
         .unwrap_or_else(|| vec![100, 50, 20, 10])
 }
 
@@ -527,16 +672,44 @@ mod tests {
 
     #[test]
     fn any_win_beats_any_loss_then_survivors_count() {
-        let win = Outcome { ours_alive: 1, ours_total: 10, enemy_alive: 0, ..Default::default() };
-        let big_loss = Outcome { ours_alive: 0, ours_total: 10, enemy_alive: 16, ..Default::default() };
-        let close_loss = Outcome { ours_alive: 0, ours_total: 10, enemy_alive: 2, ..Default::default() };
-        let better_win = Outcome { ours_alive: 9, ours_total: 10, enemy_alive: 0, ..Default::default() };
+        let win = Outcome {
+            ours_alive: 1,
+            ours_total: 10,
+            enemy_alive: 0,
+            ..Default::default()
+        };
+        let big_loss = Outcome {
+            ours_alive: 0,
+            ours_total: 10,
+            enemy_alive: 16,
+            ..Default::default()
+        };
+        let close_loss = Outcome {
+            ours_alive: 0,
+            ours_total: 10,
+            enemy_alive: 2,
+            ..Default::default()
+        };
+        let better_win = Outcome {
+            ours_alive: 9,
+            ours_total: 10,
+            enemy_alive: 0,
+            ..Default::default()
+        };
         assert!(win.value() > close_loss.value());
         assert!(close_loss.value() > big_loss.value());
         assert!(better_win.value() > win.value());
         // 40 of 48 left (83%) beats 42 of 60 left (70%).
-        let few_lost = Outcome { ours_alive: 40, ours_total: 48, ..Default::default() };
-        let many_alive = Outcome { ours_alive: 42, ours_total: 60, ..Default::default() };
+        let few_lost = Outcome {
+            ours_alive: 40,
+            ours_total: 48,
+            ..Default::default()
+        };
+        let many_alive = Outcome {
+            ours_alive: 42,
+            ours_total: 60,
+            ..Default::default()
+        };
         assert!(few_lost.value() > many_alive.value());
     }
 }

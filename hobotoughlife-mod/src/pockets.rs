@@ -40,8 +40,7 @@ pub fn install() {
 
 /// The capacity stat of the player, or None outside a loaded save.
 fn capacity() -> Result<Option<MonoObject>, String> {
-    let ty = MonoType::find("Il2CppGame.Character")
-        .ok_or("type Il2CppGame.Character not found")?;
+    let ty = MonoType::find("Il2CppGame.Character").ok_or("type Il2CppGame.Character not found")?;
     let list = ty.walk(true)?;
     let instances = list
         .get("instances")

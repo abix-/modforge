@@ -85,14 +85,15 @@ pub fn start() {
         rows: STATS.iter().map(|_| None).collect(),
         next_find: Instant::now(),
     });
-    let handle = modforge::rpg::poller::spawn_interval("queensdomain/weapon_level", INTERVAL, || {
-        if let Err(e) = modforge::seh::guard(tick) {
-            ueforge::log!("weapon_level: tick faulted: {e}");
-            if let Some(st) = STATE.lock().as_mut() {
-                st.save = None;
+    let handle =
+        modforge::rpg::poller::spawn_interval("queensdomain/weapon_level", INTERVAL, || {
+            if let Err(e) = modforge::seh::guard(tick) {
+                ueforge::log!("weapon_level: tick faulted: {e}");
+                if let Some(st) = STATE.lock().as_mut() {
+                    st.save = None;
+                }
             }
-        }
-    });
+        });
     *POLLER.lock() = Some(handle);
     // Order 260: after the poller (250) has stopped.
     modforge::shutdown::SHUTDOWN_REGISTRY
@@ -131,8 +132,12 @@ fn tick() {
     // SAFETY: checked live above; the poller is the only writer of these fields.
     let save_obj = unsafe { &*(save.addr as *const UObject) };
     for (row, slot) in STATS.iter().zip(st.rows.iter_mut()) {
-        let Some(applied) = slot.as_mut() else { continue };
-        let Some(level) = read_level(save_obj, save.levels, row.item) else { continue };
+        let Some(applied) = slot.as_mut() else {
+            continue;
+        };
+        let Some(level) = read_level(save_obj, save.levels, row.item) else {
+            continue;
+        };
         if level == applied.level {
             continue;
         }
@@ -152,7 +157,11 @@ fn tick() {
 fn find_save() -> Option<Save> {
     let obj = SAVE_CLASS.find_instance(|_| true)?;
     let levels = field_offset(obj, LEVELS_FIELD)?;
-    ueforge::log!("weapon_level: save {} at {:#x}", obj.name(), obj.as_ptr() as usize);
+    ueforge::log!(
+        "weapon_level: save {} at {:#x}",
+        obj.name(),
+        obj.as_ptr() as usize
+    );
     Some(Save {
         addr: obj.as_ptr() as usize,
         levels,
@@ -164,7 +173,11 @@ fn find_stats(row: &LevelScaledStatDef) -> Option<Applied> {
     let offset = field_offset(obj, row.field)?;
     // SAFETY: a reflected f32 field of a live object.
     let vanilla: f32 = unsafe { obj.read_field(offset) };
-    ueforge::log!("weapon_level: {} {} vanilla {vanilla}", row.stats, row.field);
+    ueforge::log!(
+        "weapon_level: {} {} vanilla {vanilla}",
+        row.stats,
+        row.field
+    );
     Some(Applied {
         addr: obj.as_ptr() as usize,
         offset,
@@ -205,9 +218,14 @@ pub fn register_ops() {
         "run one step of the weapon level watcher, read only",
         "{step: class|save|stats|level}",
         |args| {
-            let step = args.get("step").and_then(|v| v.as_str()).unwrap_or("").to_string();
+            let step = args
+                .get("step")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .to_string();
             ueforge::log!("weapon_level_step {step}: start");
-            let out = modforge::seh::guard(|| run_step(&step)).map_err(|e| format!("{step} faulted: {e}"))?;
+            let out = modforge::seh::guard(|| run_step(&step))
+                .map_err(|e| format!("{step} faulted: {e}"))?;
             ueforge::log!("weapon_level_step {step}: done {out:?}");
             out
         },
@@ -227,7 +245,9 @@ fn run_step(step: &str) -> Result<serde_json::Value, String> {
         }
         "stats" => {
             let a = find_stats(row).ok_or("no stats asset")?;
-            Ok(serde_json::json!({"addr": a.addr, "offset": a.offset, "vanilla": a.vanilla, "live": is_live(a.addr)}))
+            Ok(
+                serde_json::json!({"addr": a.addr, "offset": a.offset, "vanilla": a.vanilla, "live": is_live(a.addr)}),
+            )
         }
         "level" => {
             let s = find_save().ok_or("no save")?;
@@ -240,7 +260,9 @@ fn run_step(step: &str) -> Result<serde_json::Value, String> {
 }
 
 fn restore() {
-    let Some(st) = STATE.lock().take() else { return };
+    let Some(st) = STATE.lock().take() else {
+        return;
+    };
     for (row, applied) in STATS.iter().zip(st.rows) {
         let Some(a) = applied else { continue };
         if a.level == 0 || !is_live(a.addr) {
@@ -248,6 +270,11 @@ fn restore() {
         }
         // SAFETY: live stats asset, reflected f32 field.
         unsafe { (*(a.addr as *const UObject)).write_field(a.offset, a.vanilla) };
-        ueforge::log!("weapon_level: {} {} restored to {}", row.stats, row.field, a.vanilla);
+        ueforge::log!(
+            "weapon_level: {} {} restored to {}",
+            row.stats,
+            row.field,
+            a.vanilla
+        );
     }
 }

@@ -19,7 +19,9 @@ pub fn tier_stat_scale(tier: u32) -> f32 {
 /// Scrap cost to study an item of `tier` at the Research Table.
 pub fn research_scrap_cost(tier: u32) -> u32 {
     let t = tier.max(1);
-    25u32.saturating_mul(t).saturating_add(t.saturating_mul(t).saturating_mul(5))
+    25u32
+        .saturating_mul(t)
+        .saturating_add(t.saturating_mul(t).saturating_mul(5))
 }
 
 /// Per-faction blueprint library & endless workbench tier tracker.
@@ -44,7 +46,13 @@ impl BlueprintLibrary {
 
     /// Study a sample item into a permanent Blueprint if `scrap_available >= cost`.
     /// Returns `Some(scrap_spent)` on success.
-    pub fn study_sample(&mut self, faction: &str, item: &str, item_tier: u32, scrap_available: u32) -> Option<u32> {
+    pub fn study_sample(
+        &mut self,
+        faction: &str,
+        item: &str,
+        item_tier: u32,
+        scrap_available: u32,
+    ) -> Option<u32> {
         if self.knows(faction, item) {
             return None;
         }
@@ -74,7 +82,9 @@ impl BlueprintLibrary {
     /// item blueprint name and stat multiplier for any `(seed, tier, category)`.
     pub fn generate_tier_blueprint(seed: u64, tier: u32, category: &str) -> (String, f32) {
         const PREFIXES: [&str; 6] = ["Reinforced", "Cryo", "Voltaic", "Aegis", "Quantum", "Void"];
-        let h = seed.wrapping_mul(0x9E37_79B9_7F4A_7C15).wrapping_add(tier as u64 * 31);
+        let h = seed
+            .wrapping_mul(0x9E37_79B9_7F4A_7C15)
+            .wrapping_add(tier as u64 * 31);
         let prefix = PREFIXES[(h as usize) % PREFIXES.len()];
         let name = format!("Mk.{tier} {prefix} {category}");
         (name, tier_stat_scale(tier))

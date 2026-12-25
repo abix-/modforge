@@ -50,7 +50,10 @@ pub enum DeliveryKind {
     Pizza,
     FarmCrate,
     /// Carry the original request through daily noticeboard refreshes.
-    FavorParcel { favor_id: u64, requester_id: u64 },
+    FavorParcel {
+        favor_id: u64,
+        requester_id: u64,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -78,24 +81,42 @@ impl PhysicalDelivery {
     const PREFIX: &'static str = "Delivery #";
 
     pub fn label(id: u64, recipient: &str) -> crate::item::Note {
-        crate::item::Note { signed: format!("{}{id}", Self::PREFIX), text: format!("Deliver to {recipient}") }
+        crate::item::Note {
+            signed: format!("{}{id}", Self::PREFIX),
+            text: format!("Deliver to {recipient}"),
+        }
     }
 
     /// Used by automatic supply selection. Only the recipient and active
     /// contract can authorize payment, never the number by itself.
     pub fn marked(stack: &crate::item::ItemStack) -> bool {
-        Self::number(stack).is_some() && stack.note.as_ref().is_some_and(|note| note.text.starts_with("Deliver to "))
+        Self::number(stack).is_some()
+            && stack
+                .note
+                .as_ref()
+                .is_some_and(|note| note.text.starts_with("Deliver to "))
     }
 
     pub(crate) fn number(stack: &crate::item::ItemStack) -> Option<u64> {
-        stack.note.as_ref()?.signed.strip_prefix(Self::PREFIX)?.parse().ok()
+        stack
+            .note
+            .as_ref()?
+            .signed
+            .strip_prefix(Self::PREFIX)?
+            .parse()
+            .ok()
     }
 
     fn active_for(&self, account: u64) -> bool {
         !self.completed && self.carrier.is_some() && self.accepted_by == Some(account)
     }
 
-    pub fn receive(&mut self, actor: u64, destination: &str, cargo: crate::item::ItemStack) -> bool {
+    pub fn receive(
+        &mut self,
+        actor: u64,
+        destination: &str,
+        cargo: crate::item::ItemStack,
+    ) -> bool {
         if !self.active_for(actor) || self.target_anchor != destination || !self.accepts(&cargo) {
             return false;
         }
@@ -104,9 +125,16 @@ impl PhysicalDelivery {
         true
     }
 
-    pub fn carried(&self, bag: &crate::item::Inventory, belt: Option<&crate::item::Inventory>) -> bool {
-        bag.slots.iter().chain(belt.into_iter().flat_map(|b| b.slots.iter()))
-            .flatten().any(|stack| self.accepts(stack))
+    pub fn carried(
+        &self,
+        bag: &crate::item::Inventory,
+        belt: Option<&crate::item::Inventory>,
+    ) -> bool {
+        bag.slots
+            .iter()
+            .chain(belt.into_iter().flat_map(|b| b.slots.iter()))
+            .flatten()
+            .any(|stack| self.accepts(stack))
     }
 
     pub fn accepts(&self, stack: &crate::item::ItemStack) -> bool {
@@ -114,8 +142,7 @@ impl PhysicalDelivery {
     }
 
     fn matches_label(&self, stack: &crate::item::ItemStack) -> bool {
-        stack.count == 1 && stack.note.as_ref()
-            == Some(&Self::label(self.id, &self.recipient_name))
+        stack.count == 1 && stack.note.as_ref() == Some(&Self::label(self.id, &self.recipient_name))
     }
 }
 
@@ -144,31 +171,93 @@ mod saved_deliveries {
         Assigned(DeliveryKind, Option<u64>, Option<[u64; 2]>, R),
     }
 
-    pub(super) fn serialize<S: Serializer>(rows: &[PhysicalDelivery], serializer: S) -> Result<S::Ok, S::Error> {
-        if serializer.is_human_readable() { return rows.serialize(serializer); }
-        serializer.collect_seq(rows.iter().map(|d| (
-            d.id, Kind::Assigned(d.kind, d.carrier, d.candidates, &d.received),
-            &d.origin_anchor, &d.target_anchor, &d.recipient_name, d.reward_cash, d.accepted_by, d.completed,
-        )))
+    pub(super) fn serialize<S: Serializer>(
+        rows: &[PhysicalDelivery],
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        if serializer.is_human_readable() {
+            return rows.serialize(serializer);
+        }
+        serializer.collect_seq(rows.iter().map(|d| {
+            (
+                d.id,
+                Kind::Assigned(d.kind, d.carrier, d.candidates, &d.received),
+                &d.origin_anchor,
+                &d.target_anchor,
+                &d.recipient_name,
+                d.reward_cash,
+                d.accepted_by,
+                d.completed,
+            )
+        }))
     }
 
-    pub(super) fn deserialize<'de, D: Deserializer<'de>>(reader: D) -> Result<Vec<PhysicalDelivery>, D::Error> {
-        if reader.is_human_readable() { return Vec::deserialize(reader); }
-        type Row = (u64, Kind<Option<crate::item::ItemStack>>, String, String, String, i64, Option<u64>, bool);
+    pub(super) fn deserialize<'de, D: Deserializer<'de>>(
+        reader: D,
+    ) -> Result<Vec<PhysicalDelivery>, D::Error> {
+        if reader.is_human_readable() {
+            return Vec::deserialize(reader);
+        }
+        type Row = (
+            u64,
+            Kind<Option<crate::item::ItemStack>>,
+            String,
+            String,
+            String,
+            i64,
+            Option<u64>,
+            bool,
+        );
         let rows = Vec::<Row>::deserialize(reader)?;
-        Ok(rows.into_iter().map(|(id, saved, origin_anchor, target_anchor, recipient_name, reward_cash,
-            accepted_by, completed)| {
-            let (kind, carrier, candidates, received) = match saved {
-                Kind::Parcel => (DeliveryKind::Parcel, None, None, None),
-                Kind::Pizza => (DeliveryKind::Pizza, None, None, None),
-                Kind::FarmCrate => (DeliveryKind::FarmCrate, None, None, None),
-                Kind::FavorParcel { favor_id, requester_id } =>
-                    (DeliveryKind::FavorParcel { favor_id, requester_id }, None, None, None),
-                Kind::Assigned(kind, carrier, candidates, received) => (kind, carrier, candidates, received),
-            };
-            PhysicalDelivery { id, kind, origin_anchor, target_anchor, recipient_name, reward_cash,
-                accepted_by, carrier, candidates, completed, received }
-        }).collect())
+        Ok(rows
+            .into_iter()
+            .map(
+                |(
+                    id,
+                    saved,
+                    origin_anchor,
+                    target_anchor,
+                    recipient_name,
+                    reward_cash,
+                    accepted_by,
+                    completed,
+                )| {
+                    let (kind, carrier, candidates, received) = match saved {
+                        Kind::Parcel => (DeliveryKind::Parcel, None, None, None),
+                        Kind::Pizza => (DeliveryKind::Pizza, None, None, None),
+                        Kind::FarmCrate => (DeliveryKind::FarmCrate, None, None, None),
+                        Kind::FavorParcel {
+                            favor_id,
+                            requester_id,
+                        } => (
+                            DeliveryKind::FavorParcel {
+                                favor_id,
+                                requester_id,
+                            },
+                            None,
+                            None,
+                            None,
+                        ),
+                        Kind::Assigned(kind, carrier, candidates, received) => {
+                            (kind, carrier, candidates, received)
+                        }
+                    };
+                    PhysicalDelivery {
+                        id,
+                        kind,
+                        origin_anchor,
+                        target_anchor,
+                        recipient_name,
+                        reward_cash,
+                        accepted_by,
+                        carrier,
+                        candidates,
+                        completed,
+                        received,
+                    }
+                },
+            )
+            .collect())
     }
 }
 
@@ -225,7 +314,12 @@ impl LaborBoard {
     }
 
     /// Settle a strike by raising all worker wages by `raise_pct` and resuming production.
-    pub fn settle_strike(&self, enterprise_id: u64, raise_pct: f32, econ: &mut EconomyWorld) -> bool {
+    pub fn settle_strike(
+        &self,
+        enterprise_id: u64,
+        raise_pct: f32,
+        econ: &mut EconomyWorld,
+    ) -> bool {
         let Some(ent) = econ.enterprises.get_mut(&enterprise_id) else {
             return false;
         };
@@ -281,12 +375,20 @@ impl LaborBoard {
 
     pub(crate) fn cancel_deliveries(&mut self, citizen: u64) {
         self.deliveries.retain_mut(|d| {
-            if d.completed { return true; }
-            if d.carrier == Some(citizen) { return false; }
+            if d.completed {
+                return true;
+            }
+            if d.carrier == Some(citizen) {
+                return false;
+            }
             // Exclude a departed candidate without awarding the other person
             // the load. The survivor still needs to present the numbered item.
-            if let Some([a, b]) = d.candidates && (a == citizen || b == citizen) {
-                if a == b { return false; }
+            if let Some([a, b]) = d.candidates
+                && (a == citizen || b == citizen)
+            {
+                if a == b {
+                    return false;
+                }
                 let remaining = if a == citizen { b } else { a };
                 d.candidates = Some([remaining, remaining]);
             }
@@ -295,15 +397,22 @@ impl LaborBoard {
     }
 
     pub fn needs_carrier_evidence(&self) -> bool {
-        self.deliveries.iter().rev().any(|d| !d.completed && (d.carrier.is_some() || d.candidates.is_some()))
+        self.deliveries
+            .iter()
+            .rev()
+            .any(|d| !d.completed && (d.carrier.is_some() || d.candidates.is_some()))
     }
 
     pub(crate) fn prefer_carried(&mut self, carried: &std::collections::BTreeMap<u64, u64>) {
         let mut first = std::collections::BTreeMap::new();
         for index in 0..self.deliveries.len() {
             let d = &self.deliveries[index];
-            if d.completed || d.carrier.is_none() { continue; }
-            let Some(account) = d.accepted_by else { continue };
+            if d.completed || d.carrier.is_none() {
+                continue;
+            }
+            let Some(account) = d.accepted_by else {
+                continue;
+            };
             let position = *first.entry(account).or_insert(index);
             if position != index && carried.get(&account) == Some(&d.id) {
                 self.deliveries.swap(position, index);
@@ -312,9 +421,7 @@ impl LaborBoard {
     }
 
     pub(crate) fn active_delivery_index(&self, actor_id: u64) -> Option<usize> {
-        self.deliveries
-            .iter()
-            .position(|d| d.active_for(actor_id))
+        self.deliveries.iter().position(|d| d.active_for(actor_id))
     }
 
     pub fn active_delivery_for(&self, actor_id: u64) -> Option<&PhysicalDelivery> {
@@ -323,17 +430,22 @@ impl LaborBoard {
 
     /// Older completed flags without physical receipts do not prove proceeds.
     pub fn receipts(&self) -> impl Iterator<Item = &PhysicalDelivery> {
-        self.deliveries.iter().filter(|d| d.completed && d.received.as_ref().is_some_and(|s| d.matches_label(s)))
+        self.deliveries
+            .iter()
+            .filter(|d| d.completed && d.received.as_ref().is_some_and(|s| d.matches_label(s)))
     }
 
     /// Town and household totals come from the same accepted receipts.
     pub fn delivery_totals(&self, kind: DeliveryKind, account: u64) -> (usize, usize) {
-        self.receipts().filter(|d| d.kind == kind)
+        self.receipts()
+            .filter(|d| d.kind == kind)
             .fold((0, 0), |(town, household), d| {
-                (town + 1, household + usize::from(d.accepted_by == Some(account)))
+                (
+                    town + 1,
+                    household + usize::from(d.accepted_by == Some(account)),
+                )
             })
     }
-
 }
 
 #[cfg(test)]
@@ -353,7 +465,15 @@ mod tests {
             recipes: Vec::new(),
             stockpile: BTreeMap::new(),
             treasury: 500,
-            workers: vec![NpcWorker { id: 1, name: "Sam".into(), role: JobRole::Worker, wage_per_day: 20, savings: 10, unrest: 0.2, wants_good: "food".into() }],
+            workers: vec![NpcWorker {
+                id: 1,
+                name: "Sam".into(),
+                role: JobRole::Worker,
+                wage_per_day: 20,
+                savings: 10,
+                unrest: 0.2,
+                wants_good: "food".into(),
+            }],
             ad_spend_per_day: 0,
             unit_price: 8,
             active: true,
@@ -374,6 +494,8 @@ mod tests {
         assert!(labor.organize_strike(eid, &mut econ));
         assert!(!econ.enterprises[&eid].active, "strike halts enterprise");
         assert!(labor.settle_strike(eid, 0.25, &mut econ));
-        assert!(econ.enterprises[&eid].active && econ.enterprises[&eid].workers[0].wage_per_day == 25);
+        assert!(
+            econ.enterprises[&eid].active && econ.enterprises[&eid].workers[0].wage_per_day == 25
+        );
     }
 }

@@ -81,16 +81,15 @@ pub fn parse_manifest_yaml(text: &str) -> Result<ModManifest, String> {
             "author" => author = val.to_string(),
             "description" => description = val.to_string(),
             "load_order" => {
-                load_order = val
-                    .parse::<i32>()
-                    .map_err(|e| format!("line {}: invalid load_order '{val}': {e}", line_idx + 1))?;
+                load_order = val.parse::<i32>().map_err(|e| {
+                    format!("line {}: invalid load_order '{val}': {e}", line_idx + 1)
+                })?;
             }
             "workshop_id" => {
                 if !val.is_empty() && val != "null" && val != "~" {
-                    workshop_id = Some(
-                        val.parse::<u64>()
-                            .map_err(|e| format!("line {}: invalid workshop_id '{val}': {e}", line_idx + 1))?,
-                    );
+                    workshop_id = Some(val.parse::<u64>().map_err(|e| {
+                        format!("line {}: invalid workshop_id '{val}': {e}", line_idx + 1)
+                    })?);
                 }
             }
             "enabled" => {
@@ -206,9 +205,9 @@ fn looks_like_mod_dir(dir: &Path) -> bool {
         for entry in entries.flatten() {
             let p = entry.path();
             if p.is_file()
-                && p.extension()
-                    .and_then(|e| e.to_str())
-                    .is_some_and(|e| e.eq_ignore_ascii_case("yaml") || e.eq_ignore_ascii_case("yml"))
+                && p.extension().and_then(|e| e.to_str()).is_some_and(|e| {
+                    e.eq_ignore_ascii_case("yaml") || e.eq_ignore_ascii_case("yml")
+                })
             {
                 return true;
             }
@@ -307,10 +306,7 @@ impl ModRegistry {
             }
         }
 
-        let mut mods: Vec<LoadedMod> = by_id
-            .into_values()
-            .filter(|m| m.manifest.enabled)
-            .collect();
+        let mut mods: Vec<LoadedMod> = by_id.into_values().filter(|m| m.manifest.enabled).collect();
         mods.sort_by(|a, b| {
             a.manifest
                 .load_order
@@ -419,10 +415,18 @@ enabled: true
             fs::create_dir_all(d).unwrap();
         }
 
-        fs::write(mod_b.join("mod.yaml"), "id: zeta\nname: Zeta\nload_order: 10\n").unwrap();
+        fs::write(
+            mod_b.join("mod.yaml"),
+            "id: zeta\nname: Zeta\nload_order: 10\n",
+        )
+        .unwrap();
         fs::write(mod_b.join("items.yaml"), "items: []\n").unwrap();
 
-        fs::write(mod_a.join("mod.yaml"), "id: alpha\nname: Alpha\nload_order: -1\n").unwrap();
+        fs::write(
+            mod_a.join("mod.yaml"),
+            "id: alpha\nname: Alpha\nload_order: -1\n",
+        )
+        .unwrap();
         fs::write(mod_a.join("items.yaml"), "items: []\n").unwrap();
 
         fs::write(mod_off.join("mod.yaml"), "id: off\nenabled: false\n").unwrap();

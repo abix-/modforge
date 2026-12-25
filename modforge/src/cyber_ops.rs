@@ -129,7 +129,13 @@ impl CyberOpsGrid {
 
     /// Attempt to compromise a node (e.g. wipe DVR, open VaultLock, slice BankLedger,
     /// spoof PoliceDispatch) and record a forensic log entry.
-    pub fn attempt_hack(&mut self, node_id: &str, hacker: &str, skill: f32, has_exploit: bool) -> HackOutcome {
+    pub fn attempt_hack(
+        &mut self,
+        node_id: &str,
+        hacker: &str,
+        skill: f32,
+        has_exploit: bool,
+    ) -> HackOutcome {
         self.attempt_hack_at(node_id, hacker, skill, has_exploit, 0)
     }
 
@@ -174,10 +180,9 @@ impl CyberOpsGrid {
 
     /// Wipe forensic intrusion logs for a compromised node (LOTJ counter-intel).
     pub fn wipe_logs(&mut self, node_id: &str, hacker: &str, skill: f32) -> bool {
-        let ok = self
-            .nodes
-            .get(node_id)
-            .is_some_and(|n| n.compromised_by.as_deref() == Some(hacker) && skill >= n.firewall * 0.8);
+        let ok = self.nodes.get(node_id).is_some_and(|n| {
+            n.compromised_by.as_deref() == Some(hacker) && skill >= n.firewall * 0.8
+        });
         if ok {
             self.forensic_logs.retain(|e| e.node_id != node_id);
         }
@@ -194,20 +199,28 @@ impl CyberOpsGrid {
         speaker: &str,
         message: &str,
     ) {
-        let ch = self.channels.entry(freq_mhz).or_insert_with(|| ComlinkChannel {
-            frequency_mhz: freq_mhz,
-            owner_org: owner_org.to_string(),
-            encryption_strength: encryption.clamp(0.0, 1.0),
-            recent_transmissions: Vec::new(),
-        });
-        ch.recent_transmissions.push((tick, speaker.to_string(), message.to_string()));
+        let ch = self
+            .channels
+            .entry(freq_mhz)
+            .or_insert_with(|| ComlinkChannel {
+                frequency_mhz: freq_mhz,
+                owner_org: owner_org.to_string(),
+                encryption_strength: encryption.clamp(0.0, 1.0),
+                recent_transmissions: Vec::new(),
+            });
+        ch.recent_transmissions
+            .push((tick, speaker.to_string(), message.to_string()));
         if ch.recent_transmissions.len() > 24 {
             ch.recent_transmissions.remove(0);
         }
     }
 
     /// Scan and intercept an encrypted comlink channel if `slicing_skill >= encryption`.
-    pub fn intercept_comlink(&self, freq_mhz: u32, slicing_skill: f32) -> Option<Vec<(u64, String, String)>> {
+    pub fn intercept_comlink(
+        &self,
+        freq_mhz: u32,
+        slicing_skill: f32,
+    ) -> Option<Vec<(u64, String, String)>> {
         let ch = self.channels.get(&freq_mhz)?;
         if slicing_skill >= ch.encryption_strength {
             Some(ch.recent_transmissions.clone())
@@ -217,8 +230,16 @@ impl CyberOpsGrid {
     }
 
     /// Endgame LOTJ 3: Plant a physical RF tracker bug on a target actor or vehicle.
-    pub fn plant_tracker(&mut self, planter_actor_id: u64, target_actor_id: u64, tick: u64, battery_ticks: u64) {
-        self.trackers.retain(|t| !(t.planter_actor_id == planter_actor_id && t.target_actor_id == target_actor_id));
+    pub fn plant_tracker(
+        &mut self,
+        planter_actor_id: u64,
+        target_actor_id: u64,
+        tick: u64,
+        battery_ticks: u64,
+    ) {
+        self.trackers.retain(|t| {
+            !(t.planter_actor_id == planter_actor_id && t.target_actor_id == target_actor_id)
+        });
         self.trackers.push(PlantedTracker {
             target_actor_id,
             planter_actor_id,
@@ -232,7 +253,11 @@ impl CyberOpsGrid {
     pub fn active_trackers_for(&self, planter_actor_id: u64, now_tick: u64) -> Vec<u64> {
         self.trackers
             .iter()
-            .filter(|t| t.active && t.planter_actor_id == planter_actor_id && now_tick.saturating_sub(t.installed_tick) < t.battery_ticks)
+            .filter(|t| {
+                t.active
+                    && t.planter_actor_id == planter_actor_id
+                    && now_tick.saturating_sub(t.installed_tick) < t.battery_ticks
+            })
             .map(|t| t.target_actor_id)
             .collect()
     }
@@ -298,15 +323,29 @@ mod tests {
     fn cyber_ops_jamming_hacking_and_trace_alerts_work_dry() {
         let mut grid = CyberOpsGrid::default();
         grid.register_node("bank_dvr", "town", CyberNodeKind::CctvDvr, 0.7);
-        grid.register_node("alien_drone_1", "alien_network", CyberNodeKind::SecurityDrone, 0.9);
+        grid.register_node(
+            "alien_drone_1",
+            "alien_network",
+            CyberNodeKind::SecurityDrone,
+            0.9,
+        );
 
-        assert_eq!(grid.attempt_hack("alien_drone_1", "player", 0.4, false), HackOutcome::TraceAlertTriggered);
+        assert_eq!(
+            grid.attempt_hack("alien_drone_1", "player", 0.4, false),
+            HackOutcome::TraceAlertTriggered
+        );
         assert!(grid.nodes["alien_drone_1"].trace_alert > 0.0);
 
         assert!(grid.jam_node("bank_dvr", 30.0));
         assert!(grid.is_jammed("bank_dvr"));
-        assert_eq!(grid.attempt_hack("bank_dvr", "player", 0.6, false), HackOutcome::Compromised);
-        assert_eq!(grid.nodes["bank_dvr"].compromised_by.as_deref(), Some("player"));
+        assert_eq!(
+            grid.attempt_hack("bank_dvr", "player", 0.6, false),
+            HackOutcome::Compromised
+        );
+        assert_eq!(
+            grid.nodes["bank_dvr"].compromised_by.as_deref(),
+            Some("player")
+        );
 
         grid.tick(35.0);
         assert!(!grid.is_jammed("bank_dvr"));

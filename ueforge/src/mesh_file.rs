@@ -265,7 +265,10 @@ fn girth(pts: &[DVec2]) -> Option<f64> {
             m[i][3] += row[i] * z;
         }
     }
-    let size = m.iter().flat_map(|r| r[..3].iter()).fold(0.0f64, |a, v| a.max(v.abs()));
+    let size = m
+        .iter()
+        .flat_map(|r| r[..3].iter())
+        .fold(0.0f64, |a, v| a.max(v.abs()));
     // Gaussian elimination with partial pivoting.
     for k in 0..3 {
         let p = (k..3).max_by(|a, b| m[*a][k].abs().total_cmp(&m[*b][k].abs()))?;
@@ -351,7 +354,9 @@ impl Mesh {
             let pose = self.ref_pose_worked();
             let inv = pose
                 .iter()
-                .map(|r| glam::DAffine3::from_scale_rotation_translation(r.scale, r.rot, r.pos).inverse())
+                .map(|r| {
+                    glam::DAffine3::from_scale_rotation_translation(r.scale, r.rot, r.pos).inverse()
+                })
                 .collect();
             (pose, inv)
         })
@@ -441,9 +446,8 @@ impl Mesh {
         let mut skin: Vec<Option<glam::DAffine3>> = vec![None; rest.len()];
         let mut done: Vec<Option<Xform>> = vec![None; rest.len()];
         let mut skin_of = |b: usize| -> glam::DAffine3 {
-            *skin[b].get_or_insert_with(|| {
-                affine(&self.posed(pose, rest, &mut done, b)) * rest_inv[b]
-            })
+            *skin[b]
+                .get_or_insert_with(|| affine(&self.posed(pose, rest, &mut done, b)) * rest_inv[b])
         };
         which
             .iter()

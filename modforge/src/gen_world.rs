@@ -19,7 +19,9 @@ use serde::{Deserialize, Serialize};
 use crate::actor::{ActorDef, Behaviour, Lineage, Mutation, Rarity, Sentience};
 use crate::chemistry::MatterProps;
 use crate::combat::Protection;
-use crate::economy::{ChainRecipe, EconomyWorld, Enterprise, JobRole, NpcWorker, RobKind, RobTarget};
+use crate::economy::{
+    ChainRecipe, EconomyWorld, Enterprise, JobRole, NpcWorker, RobKind, RobTarget,
+};
 use crate::faction::{EnforcerKind, FactionWorld, Government, LawEntry, LawKind, ProtectedClass};
 use crate::roll::salted_index;
 use crate::rules::RuleGraph;
@@ -67,11 +69,18 @@ pub struct SynthesizedItem {
 }
 
 /// Synthesize a unique item from `seed`, `tier`, and a material's `MatterProps`.
-pub fn synthesize_item(seed: u64, tier: u32, material_name: &str, matter: MatterProps) -> SynthesizedItem {
+pub fn synthesize_item(
+    seed: u64,
+    tier: u32,
+    material_name: &str,
+    matter: MatterProps,
+) -> SynthesizedItem {
     let form = ItemForm::ALL[salted_index(seed, 1, ItemForm::ALL.len() as u64) as usize];
     let t = tier.max(1) as f32;
     let damage = match form {
-        ItemForm::Blade | ItemForm::Barrel | ItemForm::Core => (12.0 + t * 7.0) * (1.0 + matter.conductivity * 0.4),
+        ItemForm::Blade | ItemForm::Barrel | ItemForm::Core => {
+            (12.0 + t * 7.0) * (1.0 + matter.conductivity * 0.4)
+        }
         ItemForm::Vial => (8.0 + t * 5.0) * (1.0 + matter.toxicity + matter.flammability * 0.5),
         _ => 4.0 + t * 2.0,
     };
@@ -79,7 +88,11 @@ pub fn synthesize_item(seed: u64, tier: u32, material_name: &str, matter: Matter
         ItemForm::Frame | ItemForm::Garment => (6.0 + t * 4.5) * (1.5 - matter.flammability * 0.5),
         _ => 0.0,
     };
-    let fuel_value = if matter.flammability >= 0.3 { matter.flammability * 100.0 * t } else { 0.0 };
+    let fuel_value = if matter.flammability >= 0.3 {
+        matter.flammability * 100.0 * t
+    } else {
+        0.0
+    };
     let rule_count = if tier >= 3 { 2 } else { usize::from(tier >= 2) };
     SynthesizedItem {
         name: format!("{material_name} {form:?} T{tier}"),
@@ -113,7 +126,11 @@ pub fn generate_supply_network(
     const PREFIXES: [&str; 6] = ["Apex", "Valley", "Strata", "Orbit", "Cinder", "Prime"];
     const SUFFIXES: [&str; 6] = ["Foundry", "Works", "Synth", "Exchange", "Guild", "Co"];
     let mut created = Vec::new();
-    let raws: Vec<&str> = if raw_resources.is_empty() { vec!["scrap", "grain", "crystal"] } else { raw_resources.to_vec() };
+    let raws: Vec<&str> = if raw_resources.is_empty() {
+        vec!["scrap", "grain", "crystal"]
+    } else {
+        raw_resources.to_vec()
+    };
 
     for (i, raw) in raws.iter().enumerate() {
         let s = seed ^ ((i as u64 + 1) * 0x9E37_79B9);
@@ -164,7 +181,11 @@ pub fn generate_supply_network(
         econ.rob_targets.push(RobTarget {
             id: target_id,
             name: format!("{pre} {raw} Vault"),
-            kind: if is_alien { RobKind::AlienTerminal } else { RobKind::ShopRegister },
+            kind: if is_alien {
+                RobKind::AlienTerminal
+            } else {
+                RobKind::ShopRegister
+            },
             society: society.to_string(),
             owner_faction: Some(owner_faction.to_string()),
             victim_species: species.to_string(),
@@ -259,8 +280,20 @@ pub struct CultureProfile {
 
 impl CultureProfile {
     pub fn generate(seed: u64, species: &str) -> Self {
-        const REVERED: [&str; 6] = ["water", "broadcast crystal", "bread", "fuel", "relic", "medicine"];
-        const TABOOS: [LawKind; 4] = [LawKind::LifeSacred, LawKind::NoTheft, LawKind::NoWallBreach, LawKind::NoContraband];
+        const REVERED: [&str; 6] = [
+            "water",
+            "broadcast crystal",
+            "bread",
+            "fuel",
+            "relic",
+            "medicine",
+        ];
+        const TABOOS: [LawKind; 4] = [
+            LawKind::LifeSacred,
+            LawKind::NoTheft,
+            LawKind::NoWallBreach,
+            LawKind::NoContraband,
+        ];
         Self {
             species: species.to_string(),
             hospitality: 0.2 + (salted_index(seed, 1, 75) as f32) / 100.0,
@@ -367,24 +400,77 @@ pub fn generate_government(
         Government::town_default(society, ruler)
     };
     let (enforcer, protects, funding, tax) = match regime {
-        RegimeKind::Republic => (EnforcerKind::TownPolice, ProtectedClass::AllSapients, 1.0, 0.12),
-        RegimeKind::CorporateOligarchy => (EnforcerKind::DefenseDrones, ProtectedClass::CitizensOnly, 1.5, 0.20),
-        RegimeKind::MilitaryJunta => (EnforcerKind::BunkerGarrison, ProtectedClass::Species(species.to_string()), 1.7, 0.25),
-        RegimeKind::GuildCouncil => (EnforcerKind::BountyHunters, ProtectedClass::CitizensOnly, 1.1, 0.15),
-        RegimeKind::Commune => (EnforcerKind::MobJustice, ProtectedClass::AllSapients, 0.7, 0.05),
-        RegimeKind::Theocracy => (EnforcerKind::AlienSecurity, ProtectedClass::Species(species.to_string()), 1.4, 0.18),
+        RegimeKind::Republic => (
+            EnforcerKind::TownPolice,
+            ProtectedClass::AllSapients,
+            1.0,
+            0.12,
+        ),
+        RegimeKind::CorporateOligarchy => (
+            EnforcerKind::DefenseDrones,
+            ProtectedClass::CitizensOnly,
+            1.5,
+            0.20,
+        ),
+        RegimeKind::MilitaryJunta => (
+            EnforcerKind::BunkerGarrison,
+            ProtectedClass::Species(species.to_string()),
+            1.7,
+            0.25,
+        ),
+        RegimeKind::GuildCouncil => (
+            EnforcerKind::BountyHunters,
+            ProtectedClass::CitizensOnly,
+            1.1,
+            0.15,
+        ),
+        RegimeKind::Commune => (
+            EnforcerKind::MobJustice,
+            ProtectedClass::AllSapients,
+            0.7,
+            0.05,
+        ),
+        RegimeKind::Theocracy => (
+            EnforcerKind::AlienSecurity,
+            ProtectedClass::Species(species.to_string()),
+            1.4,
+            0.18,
+        ),
     };
     gov.enforcer_funding = funding;
     gov.tax_rate = tax;
     gov.laws = vec![
-        LawEntry { law: LawKind::LifeSacred, protects: protects.clone(), bounty: if is_alien { 4500 } else { 1100 }, enforcer },
-        LawEntry { law: LawKind::NoTheft, protects, bounty: 180, enforcer },
+        LawEntry {
+            law: LawKind::LifeSacred,
+            protects: protects.clone(),
+            bounty: if is_alien { 4500 } else { 1100 },
+            enforcer,
+        },
+        LawEntry {
+            law: LawKind::NoTheft,
+            protects,
+            bounty: 180,
+            enforcer,
+        },
     ];
-    if matches!(regime, RegimeKind::CorporateOligarchy | RegimeKind::GuildCouncil) {
-        gov.laws.push(LawEntry { law: LawKind::PayRent, protects: ProtectedClass::AllSapients, bounty: 90, enforcer });
+    if matches!(
+        regime,
+        RegimeKind::CorporateOligarchy | RegimeKind::GuildCouncil
+    ) {
+        gov.laws.push(LawEntry {
+            law: LawKind::PayRent,
+            protects: ProtectedClass::AllSapients,
+            bounty: 90,
+            enforcer,
+        });
     }
     if matches!(regime, RegimeKind::MilitaryJunta | RegimeKind::Theocracy) {
-        gov.laws.push(LawEntry { law: LawKind::NoContraband, protects: ProtectedClass::AllSapients, bounty: 350, enforcer });
+        gov.laws.push(LawEntry {
+            law: LawKind::NoContraband,
+            protects: ProtectedClass::AllSapients,
+            bounty: 350,
+            enforcer,
+        });
     }
     (regime, gov)
 }
@@ -403,7 +489,10 @@ pub struct WorldMission {
 
 /// Synthesize organic chores, supply runs, bounties, and heist tips directly
 /// from live `FactionWorld` and `EconomyWorld` state (ZERO scripted quests).
-pub fn generate_missions_from_world(factions: &FactionWorld, econ: &EconomyWorld) -> Vec<WorldMission> {
+pub fn generate_missions_from_world(
+    factions: &FactionWorld,
+    econ: &EconomyWorld,
+) -> Vec<WorldMission> {
     let mut out = Vec::new();
     // 1. Starving/low-readiness factions post urgent supply runs.
     for f in factions.factions.values() {
@@ -548,9 +637,13 @@ pub fn synthesize_ecosystem(seed: u64, biome_tag: &str, heat: f32) -> Vec<(EcoNi
         let s = seed ^ ((i as u64 + 1) * 0xA24B_AED4);
         let root = ROOTS[salted_index(s, 1, ROOTS.len() as u64) as usize];
         let (sentience, behaviour, hp) = match niche {
-            EcoNiche::Producer | EcoNiche::Grazer => (Sentience::Beast, Behaviour::Guard, 45.0 + heat * 30.0),
+            EcoNiche::Producer | EcoNiche::Grazer => {
+                (Sentience::Beast, Behaviour::Guard, 45.0 + heat * 30.0)
+            }
             EcoNiche::Scavenger => (Sentience::Beast, Behaviour::Hunter, 55.0 + heat * 40.0),
-            EcoNiche::PackPredator | EcoNiche::Parasite => (Sentience::Apex, Behaviour::Hunter, 85.0 + heat * 90.0),
+            EcoNiche::PackPredator | EcoNiche::Parasite => {
+                (Sentience::Apex, Behaviour::Hunter, 85.0 + heat * 90.0)
+            }
         };
         let m = Mutation::ALL[salted_index(s, 2, Mutation::ALL.len() as u64) as usize];
         let def = ActorDef {
@@ -562,7 +655,11 @@ pub fn synthesize_ecosystem(seed: u64, biome_tag: &str, heat: f32) -> Vec<(EcoNi
                 0.2 + (salted_index(s, 5, 70) as f32) / 100.0,
             ]),
             sentience,
-            intelligence: if sentience == Sentience::Apex { 0.45 } else { 0.15 },
+            intelligence: if sentience == Sentience::Apex {
+                0.45
+            } else {
+                0.15
+            },
             faction: None,
             behaviour,
             max_health: hp,
@@ -573,7 +670,11 @@ pub fn synthesize_ecosystem(seed: u64, biome_tag: &str, heat: f32) -> Vec<(EcoNi
             reach: 1.6,
             carries: Vec::new(),
             mutations: if heat >= 0.4 { vec![m] } else { Vec::new() },
-            rarity: if heat >= 0.8 && niche == EcoNiche::PackPredator { Rarity::Unique } else { Rarity::Normal },
+            rarity: if heat >= 0.8 && niche == EcoNiche::PackPredator {
+                Rarity::Unique
+            } else {
+                Rarity::Normal
+            },
             creature_goal: None,
             rules: RuleGraph::generate(s ^ 0xEC0, usize::from(heat >= 0.5)),
             lineage: Lineage::default(),
@@ -617,7 +718,15 @@ pub struct RumorBoard {
 }
 
 impl RumorBoard {
-    pub fn post(&mut self, kind: RumorKind, subject: &str, source: &str, reliability: f32, day: u32, text: impl Into<String>) -> u64 {
+    pub fn post(
+        &mut self,
+        kind: RumorKind,
+        subject: &str,
+        source: &str,
+        reliability: f32,
+        day: u32,
+        text: impl Into<String>,
+    ) -> u64 {
         self.next_id += 1;
         let id = self.next_id;
         self.rumors.push(Rumor {
@@ -684,7 +793,9 @@ impl KnowledgeLedger {
     }
 
     pub fn discover_species(&mut self, faction: &str, species: &str) {
-        self.of_mut(faction).known_species.insert(species.to_string());
+        self.of_mut(faction)
+            .known_species
+            .insert(species.to_string());
     }
 
     pub fn discover_business(&mut self, faction: &str, ent_id: u64) {
@@ -696,7 +807,9 @@ impl KnowledgeLedger {
     }
 
     pub fn discover_society(&mut self, faction: &str, society: &str) {
-        self.of_mut(faction).known_societies.insert(society.to_string());
+        self.of_mut(faction)
+            .known_societies
+            .insert(society.to_string());
     }
 
     pub fn discover_chaos(&mut self, faction: &str, chaos_id: u64) {
@@ -713,7 +826,9 @@ impl KnowledgeLedger {
 
     /// Allied factions share all discovered intelligence symmetrically.
     pub fn share_knowledge(&mut self, from: &str, to: &str) {
-        let Some(src) = self.by_faction.get(from).cloned() else { return };
+        let Some(src) = self.by_faction.get(from).cloned() else {
+            return;
+        };
         let dst = self.of_mut(to);
         dst.known_storms.extend(src.known_storms);
         dst.known_societies.extend(src.known_societies);
@@ -726,11 +841,13 @@ impl KnowledgeLedger {
     }
 
     pub fn knows_society(&self, faction: &str, society: &str) -> bool {
-        self.of(faction).is_some_and(|k| k.known_societies.contains(society))
+        self.of(faction)
+            .is_some_and(|k| k.known_societies.contains(society))
     }
 
     pub fn knows_chaos(&self, faction: &str, chaos_id: u64) -> bool {
-        self.of(faction).is_some_and(|k| k.known_chaos_ids.contains(&chaos_id))
+        self.of(faction)
+            .is_some_and(|k| k.known_chaos_ids.contains(&chaos_id))
     }
 
     pub fn knows_alien_show(&self, faction: &str) -> bool {
@@ -738,13 +855,23 @@ impl KnowledgeLedger {
     }
 
     /// Return a society's `Government` ONLY if `faction` has discovered it.
-    pub fn visible_government<'a>(&self, faction: &str, gov: &'a Government) -> Option<&'a Government> {
+    pub fn visible_government<'a>(
+        &self,
+        faction: &str,
+        gov: &'a Government,
+    ) -> Option<&'a Government> {
         self.knows_society(faction, &gov.society).then_some(gov)
     }
 
     /// Return only the `ChaosPhenomenon` entries that `faction` has witnessed/researched.
-    pub fn visible_chaos<'a>(&self, faction: &str, all: &'a [crate::chaos::ChaosPhenomenon]) -> Vec<&'a crate::chaos::ChaosPhenomenon> {
-        all.iter().filter(|p| self.knows_chaos(faction, p.id)).collect()
+    pub fn visible_chaos<'a>(
+        &self,
+        faction: &str,
+        all: &'a [crate::chaos::ChaosPhenomenon],
+    ) -> Vec<&'a crate::chaos::ChaosPhenomenon> {
+        all.iter()
+            .filter(|p| self.knows_chaos(faction, p.id))
+            .collect()
     }
 }
 
@@ -761,7 +888,16 @@ mod tests {
 
         // 2. Supply-chain DAGs & RobTargets
         let mut econ = EconomyWorld::default();
-        let ents = generate_supply_network(&mut econ, 99, "bunker_east", "town", "human", &["sulfur", "grain"], 2, false);
+        let ents = generate_supply_network(
+            &mut econ,
+            99,
+            "bunker_east",
+            "town",
+            "human",
+            &["sulfur", "grain"],
+            2,
+            false,
+        );
         assert_eq!(ents.len(), 2);
         assert_eq!(econ.rob_targets.len(), 2);
 
@@ -782,7 +918,10 @@ mod tests {
         fw.add_faction(starved);
         fw.report_crime("town", "raiders", LawKind::NoTheft);
         let missions = generate_missions_from_world(&fw, &econ);
-        assert!(missions.len() >= 3, "synthesizes supply, bounty, and heist missions from live state");
+        assert!(
+            missions.len() >= 3,
+            "synthesizes supply, bounty, and heist missions from live state"
+        );
 
         // 6. Infinite post-Episode-1 realities
         let mind = MindProfile::default();
@@ -803,7 +942,10 @@ mod tests {
         ledger.discover_society("player", "town");
         ledger.discover_chaos("player", 42);
         assert!(ledger.knows_society("player", "town"));
-        assert!(!ledger.knows_society("bunker_east", "town"), "each faction tracks its own discoveries");
+        assert!(
+            !ledger.knows_society("bunker_east", "town"),
+            "each faction tracks its own discoveries"
+        );
         assert!(ledger.knows_chaos("player", 42));
         ledger.discover_alien_show("bunker_east");
         assert!(ledger.knows_alien_show("bunker_east") && !ledger.knows_alien_show("player"));

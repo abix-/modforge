@@ -53,7 +53,10 @@ pub fn install() {
     // will not fire again.
     if let Ok(Some(faction)) = player() {
         if let Err(e) = reapply(&faction) {
-            log(LogLevel::Warn, &format!("terrainvicta-mod: org missions reapply: {e}"));
+            log(
+                LogLevel::Warn,
+                &format!("terrainvicta-mod: org missions reapply: {e}"),
+            );
         }
     }
 }
@@ -79,11 +82,16 @@ fn list(obj: &MonoObject) -> Result<Vec<MonoObject>, String> {
 }
 
 fn text(obj: &MonoObject, name: &str) -> String {
-    member(obj, name).ok().and_then(|v| v.as_str().map(str::to_string)).unwrap_or_default()
+    member(obj, name)
+        .ok()
+        .and_then(|v| v.as_str().map(str::to_string))
+        .unwrap_or_default()
 }
 
 fn player() -> Result<Option<MonoObject>, String> {
-    let Some(control) = json_handle(&invoke_static("GameControl", "get_control", &json!([]))?).map(owned_object) else {
+    let Some(control) =
+        json_handle(&invoke_static("GameControl", "get_control", &json!([]))?).map(owned_object)
+    else {
         return Ok(None);
     };
     member_object(&control, "activePlayer")
@@ -128,7 +136,10 @@ fn mission_template(faction: &MonoObject, mission: &str) -> Result<Option<MonoOb
 /// Add `template` to the org's granted missions unless it has it.
 fn add_to_org(org: &MonoObject, template: &MonoObject, mission: &str) -> Result<bool, String> {
     let granted = member_object(org, "missionsGranted")?.ok_or("org has no missionsGranted")?;
-    if list(&granted)?.iter().any(|m| text(m, "dataName") == mission) {
+    if list(&granted)?
+        .iter()
+        .any(|m| text(m, "dataName") == mission)
+    {
         return Ok(false);
     }
     granted.invoke("Add", &json!([{"$handle": template.handle().0}]))?;
@@ -172,30 +183,43 @@ extern "C" fn on_campaign_loaded(ctx: *const c_void) -> i32 {
     match player() {
         Ok(Some(faction)) => {
             if let Err(e) = reapply(&faction) {
-                log(LogLevel::Warn, &format!("terrainvicta-mod: org missions reapply: {e}"));
+                log(
+                    LogLevel::Warn,
+                    &format!("terrainvicta-mod: org missions reapply: {e}"),
+                );
             }
         }
         Ok(None) => {}
-        Err(e) => log(LogLevel::Warn, &format!("terrainvicta-mod: org missions: {e}")),
+        Err(e) => log(
+            LogLevel::Warn,
+            &format!("terrainvicta-mod: org missions: {e}"),
+        ),
     }
     0
 }
 
 fn stat_of(councilor: &MonoObject, stat: &str) -> Result<i64, String> {
     councilor
-        .invoke("GetAttribute", &json!([stat, true, true, true, false, false, false]))?
+        .invoke(
+            "GetAttribute",
+            &json!([stat, true, true, true, false, false, false]),
+        )?
         .as_i64()
         .ok_or_else(|| "GetAttribute: not a number".to_string())
 }
 
 fn grant(mission: &str, count: usize, stat: &str) -> Result<Json, String> {
     let faction = player()?.ok_or("no active player")?;
-    let template = mission_template(&faction, mission)?
-        .ok_or_else(|| format!("none of the player's councilors can run {mission}, so its template was not found"))?;
+    let template = mission_template(&faction, mission)?.ok_or_else(|| {
+        format!("none of the player's councilors can run {mission}, so its template was not found")
+    })?;
     let councilors = member_object(&faction, "councilors")?.ok_or("no councilors")?;
     let mut candidates = Vec::new();
     for c in list(&councilors)? {
-        if possible_missions(&c)?.iter().any(|m| text(m, "dataName") == mission) {
+        if possible_missions(&c)?
+            .iter()
+            .any(|m| text(m, "dataName") == mission)
+        {
             continue;
         }
         candidates.push((stat_of(&c, stat)?, c));
@@ -218,7 +242,9 @@ fn grant(mission: &str, count: usize, stat: &str) -> Result<Json, String> {
         if !entry.iter().any(|m| m == mission) {
             entry.push(mission.to_string());
         }
-        let now_can = possible_missions(&c)?.iter().any(|m| text(m, "dataName") == mission);
+        let now_can = possible_missions(&c)?
+            .iter()
+            .any(|m| text(m, "dataName") == mission);
         done.push(json!({
             "councilor": who,
             stat: value,
