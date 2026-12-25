@@ -918,7 +918,7 @@ pub mod raid_breach {
 
         pub fn record_breach(&mut self, barrier_tier: u32) {
             self.breaches_completed = self.breaches_completed.saturating_add(1);
-            if self.breaches_completed % 2 == 0 || barrier_tier >= self.skill_level + 2 {
+            if self.breaches_completed.is_multiple_of(2) || barrier_tier >= self.skill_level + 2 {
                 self.skill_level = self.skill_level.saturating_add(1);
             }
         }

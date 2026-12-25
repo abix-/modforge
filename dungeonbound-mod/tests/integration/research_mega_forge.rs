@@ -250,8 +250,10 @@ fn research_mega_forge_sets() {
         sets.push((total - biggest, set));
     }
     let counted = sets.len();
+    type LaidSet = (usize, Vec<usize>, Vec<(i64, i64, i64)>, f64);
+    type PreviewSet = (usize, Vec<usize>, Vec<(i64, i64, i64)>);
     // Biggest first: the game takes the shape from the biggest piece.
-    let mut laid: Vec<(usize, Vec<usize>, Vec<(i64, i64, i64)>, f64)> = sets
+    let mut laid: Vec<LaidSet> = sets
         .into_iter()
         .filter_map(|(saved, mut set)| {
             set.sort_by(|a, b| pieces[*b].cells.cmp(&pieces[*a].cells));
@@ -272,7 +274,7 @@ fn research_mega_forge_sets() {
          previewing the {PREVIEWS} that save the most cells (ties: most hp + armor + atk)",
         laid.len()
     );
-    let mut sets: Vec<(usize, Vec<usize>, Vec<(i64, i64, i64)>)> = laid
+    let mut sets: Vec<PreviewSet> = laid
         .into_iter()
         .map(|(s, set, spots, _)| (s, set, spots))
         .collect();

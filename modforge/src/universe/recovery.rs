@@ -855,17 +855,30 @@ pub enum Inspection {
     },
 }
 
+/// Observer and report details for [`super::UniverseSim::inspect_street`].
+#[derive(Clone, Copy, Debug)]
+pub struct StreetInspection<'a> {
+    pub observer: u64,
+    pub household: u64,
+    pub shift: u32,
+    pub observation: Inspection,
+    pub feature: &'a str,
+}
+
 impl super::UniverseSim {
     pub fn inspect_street(
         &self,
-        observer: u64,
-        household: u64,
-        shift: u32,
+        inspection: StreetInspection<'_>,
         aftermath: &mut crate::world_lifecycle::WorldShiftAftermath,
         changes: &StreetChanges,
-        observation: Inspection,
-        feature: &str,
     ) -> bool {
+        let StreetInspection {
+            observer,
+            household,
+            shift,
+            observation,
+            feature,
+        } = inspection;
         if feature.is_empty()
             || aftermath.inspected_outside
             || self
@@ -1233,7 +1246,9 @@ impl StormHistory {
         if citizen == 0 || matches!(strike, Strike::Quiet) {
             return;
         }
-        if matches!(strike, Strike::Exposed(_)) && !(damage > 0.0) {
+        if matches!(strike, Strike::Exposed(_))
+            && damage.partial_cmp(&0.0) != Some(std::cmp::Ordering::Greater)
+        {
             return;
         }
         let row = self.0.entry(citizen).or_insert_with(|| StormRecord {

@@ -60,10 +60,8 @@ fn format_slot(value: &serde_json::Value) -> Option<String> {
         }
     } else if let Some(n) = value.as_i64() {
         Some(format!("{n}"))
-    } else if let Some(n) = value.as_u64() {
-        Some(format!("{n}"))
     } else {
-        None
+        value.as_u64().map(|n| format!("{n}"))
     }
 }
 

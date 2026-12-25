@@ -948,9 +948,7 @@ impl NpcFinanceLedger {
                 properties,
                 banks,
                 town,
-                seed,
-                day,
-                None,
+                (seed, day, None),
                 None,
                 &mut utilities,
             )
@@ -1033,12 +1031,11 @@ impl NpcFinanceLedger {
         properties: &mut PropertyLedger,
         banks: &mut BankingSystem,
         town: &mut ConservedTownStock,
-        seed: u64,
-        day: u32,
-        household: Option<(&str, u64)>,
+        day_ctx: (u64, u32, Option<(&str, u64)>),
         collateral: Option<&mut Collateral<'_>>,
         utilities: &mut UtilityLedger,
     ) -> (FinanceDayReport, HouseholdClose) {
+        let (seed, day, household) = day_ctx;
         self.close_day_with_rates(
             properties,
             banks,

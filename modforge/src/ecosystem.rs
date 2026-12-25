@@ -266,9 +266,7 @@ impl EcosystemWorld {
         if storm_danger {
             return false;
         }
-        self.populations
-            .get("Songbird")
-            .map_or(true, |p| p.count > 0)
+        self.populations.get("Songbird").is_none_or(|p| p.count > 0)
     }
 }
 

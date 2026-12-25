@@ -293,14 +293,17 @@ impl Harvest<'_> {
         self,
         stock: &mut ConservedTownStock,
         source: Pool<'_>,
-        site: [i32; 3],
-        expected: u32,
-        goods: &[(&str, u32)],
+        harvest: PoolHarvest<'_>,
         history: &mut super::trade::SupplyHistory,
-        citizen: u64,
-        name: &str,
-        delay: u64,
     ) -> Result<(), String> {
+        let PoolHarvest {
+            site,
+            expected,
+            goods,
+            citizen,
+            name,
+            delay,
+        } = harvest;
         let tick = self.tick;
         if !source.ready(history, site, tick, delay) {
             return Err("This site was just harvested.".into());
@@ -327,6 +330,17 @@ impl Harvest<'_> {
             true
         })
     }
+}
+
+/// Site and actor details for [`SupplyPickup::pool`].
+#[derive(Clone, Copy, Debug)]
+pub struct PoolHarvest<'a> {
+    pub site: [i32; 3],
+    pub expected: u32,
+    pub goods: &'a [(&'a str, u32)],
+    pub citizen: u64,
+    pub name: &'a str,
+    pub delay: u64,
 }
 
 /// A rebuilt prop must consult the original site's receipt. A noncash

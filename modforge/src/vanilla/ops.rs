@@ -228,7 +228,7 @@ mod tests {
             ArgValue::Bool(true)
         ));
         assert!(matches!(
-            parse_arg(&json!({"kind":"f64","value":3.14})).unwrap(),
+            parse_arg(&json!({"kind":"f64","value":std::f64::consts::PI})).unwrap(),
             ArgValue::F64(_)
         ));
     }

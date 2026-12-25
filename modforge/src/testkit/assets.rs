@@ -103,12 +103,12 @@ pub fn find_asset_in_dirs(
             ));
         }
     }
-    if let Some(min) = cfg.expect_min_size {
-        if size < min {
-            return Err(anyhow!(
-                "asset {found:?} is {size} bytes, expected >= {min}"
-            ));
-        }
+    if let Some(min) = cfg.expect_min_size
+        && size < min
+    {
+        return Err(anyhow!(
+            "asset {found:?} is {size} bytes, expected >= {min}"
+        ));
     }
 
     Ok(AssetFound { path: found, size })

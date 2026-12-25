@@ -1112,8 +1112,10 @@ pub fn read_fstring_bytes<S: DeserializeOwned>(api: &Api<S>, bytes: &[u8]) -> St
     }
     let raw = read_bytes(api, ptr, 0, num as u64 * 2);
     let units: Vec<u16> = raw
-        .chunks_exact(2)
-        .map(|c| u16::from_le_bytes([c[0], c[1]]))
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .map(|&c| u16::from_le_bytes(c))
         .take_while(|c| *c != 0)
         .collect();
     String::from_utf16_lossy(&units)

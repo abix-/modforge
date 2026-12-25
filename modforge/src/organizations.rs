@@ -838,12 +838,15 @@ impl OrganizationLedger {
         finances: &mut crate::npc_finances::NpcFinanceLedger,
         properties: &PropertyLedger,
         prices: &mut BTreeMap<String, f32>,
-        seed: u64,
-        kind: OrgKind,
-        actor: u64,
-        capital: i64,
-        district: &str,
+        charter: BusinessCharter<'_>,
     ) -> Option<u64> {
+        let BusinessCharter {
+            seed,
+            kind,
+            actor,
+            capital,
+            district,
+        } = charter;
         if capital <= 0
             || finances.worker(actor).is_none()
             || self.has_membership(actor)
@@ -890,9 +893,7 @@ impl OrganizationLedger {
     ) -> BTreeMap<u64, i64> {
         self.reconcile_deeds(properties);
         self.step_pulse_with(
-            &BTreeMap::new(),
-            market_prices,
-            seed,
+            (&BTreeMap::new(), market_prices, seed),
             |_| true,
             |_, _| true,
             None,
@@ -907,14 +908,13 @@ impl OrganizationLedger {
     /// payee or full account leaves the money with the original employer.
     pub(crate) fn step_pulse_with(
         &mut self,
-        receipts: &BTreeMap<u64, i64>,
-        market_prices: &mut BTreeMap<String, f32>,
-        seed: u64,
+        market: (&BTreeMap<u64, i64>, &mut BTreeMap<String, f32>, u64),
         production_powered: impl Fn(u64) -> bool,
         assigned: impl Fn(u64, u64) -> bool,
         mut paid_on_site: Option<FactoryDay<'_>>,
         mut transfer: impl FnMut(&mut i64, u64, i64, bool) -> bool,
     ) -> BTreeMap<u64, i64> {
+        let (receipts, market_prices, seed) = market;
         let relations_snapshot = self.relations.clone();
         let mut payouts: BTreeMap<u64, i64> = BTreeMap::new();
         let mut pay = |funds: &mut i64, actor: u64, amount: i64, salary: bool| {
@@ -1087,10 +1087,10 @@ impl OrganizationLedger {
         };
         let shift = (delta_legitimacy * (0.5 + reach)).clamp(-0.5, 0.5);
         target.public_legitimacy = (target.public_legitimacy + shift).clamp(-1.0, 1.0);
-        if let Some(ref ticker) = target.ticker {
-            if let Some(price) = market_prices.get_mut(ticker) {
-                *price = (*price * (1.0 + shift * 0.35)).clamp(10.0, 5_000.0);
-            }
+        if let Some(ref ticker) = target.ticker
+            && let Some(price) = market_prices.get_mut(ticker)
+        {
+            *price = (*price * (1.0 + shift * 0.35)).clamp(10.0, 5_000.0);
         }
         news.publish(
             tick,
@@ -1150,13 +1150,16 @@ impl OrganizationLedger {
     pub fn hostile_takeover(
         &mut self,
         finances: &crate::npc_finances::NpcFinanceLedger,
-        buyer_actor_id: u64,
-        target_org_id: u64,
-        buyer_shares: i64,
-        total_shares: i64,
+        bid: TakeoverBid,
         news: &mut crate::broadcast::ProceduralNewsFeed,
-        tick: u64,
     ) -> bool {
+        let TakeoverBid {
+            buyer_actor_id,
+            target_org_id,
+            buyer_shares,
+            total_shares,
+            tick,
+        } = bid;
         if finances.worker(buyer_actor_id).is_none()
             || self
                 .orgs
@@ -1211,17 +1214,15 @@ impl OrganizationLedger {
     /// LOTJ Real 1: Autonomous rival NPC organization lifecycle. Wealthy NPCs
     /// found their own orgs, hire ranked specialists, claim unclaimed parcels,
     /// sign trade pacts, and run media smear campaigns against rivals (including the player!).
-    pub fn step_autonomous_orgs(
-        &mut self,
-        sanctions: &crate::treaty_sanctions::SanctionsBoard,
-        finances: &mut crate::npc_finances::NpcFinanceLedger,
-        properties: &mut PropertyLedger,
-        banks: &mut crate::banking::BankingSystem,
-        market_prices: &mut BTreeMap<String, f32>,
-        news: &mut crate::broadcast::ProceduralNewsFeed,
-        seed: u64,
-        tick: u64,
-    ) {
+    pub fn step_autonomous_orgs(&mut self, world: AutonomousOrgWorld<'_>, seed: u64, tick: u64) {
+        let AutonomousOrgWorld {
+            sanctions,
+            finances,
+            properties,
+            banks,
+            market_prices,
+            news,
+        } = world;
         // 1. Autonomous founding by wealthy unaligned NPCs (up to 6 active town orgs).
         if self.orgs.len() < 6 {
             let candidate = finances
@@ -1244,11 +1245,13 @@ impl OrganizationLedger {
                     finances,
                     properties,
                     market_prices,
-                    seed ^ founder_id,
-                    kind,
-                    founder_id,
-                    5_000,
-                    district,
+                    BusinessCharter {
+                        seed: seed ^ founder_id,
+                        kind,
+                        actor: founder_id,
+                        capital: 5_000,
+                        district,
+                    },
                 ) && let Some(org) = self.orgs.get(&oid)
                 {
                     news.publish(
@@ -1316,10 +1319,10 @@ impl OrganizationLedger {
                 }
             }
             // Run a media smear OR trade pact against another org deterministically.
-            if org_ids.len() >= 2 && ((seed ^ oid ^ tick) % 5 == 0) {
+            if org_ids.len() >= 2 && (seed ^ oid ^ tick).is_multiple_of(5) {
                 let target_id = org_ids[((seed ^ oid) as usize) % org_ids.len()];
                 if target_id != oid {
-                    let hostile = ((seed ^ oid ^ target_id) % 2) == 0;
+                    let hostile = (seed ^ oid ^ target_id).is_multiple_of(2);
                     if hostile {
                         self.set_relation(oid, target_id, DiplomaticStance::War);
                         let target_name = self
@@ -1433,7 +1436,7 @@ impl OrganizationLedger {
                 )
             })
             .collect();
-        rows.sort_by(|a, b| b.3.cmp(&a.3));
+        rows.sort_by_key(|a| std::cmp::Reverse(a.3));
         rows
     }
 
@@ -1448,6 +1451,36 @@ impl OrganizationLedger {
         org.treasury += amount;
         true
     }
+}
+
+/// Charter details for [`OrganizationLedger::start_business`].
+#[derive(Clone, Copy, Debug)]
+pub struct BusinessCharter<'a> {
+    pub seed: u64,
+    pub kind: OrgKind,
+    pub actor: u64,
+    pub capital: i64,
+    pub district: &'a str,
+}
+
+/// Bid details for [`OrganizationLedger::hostile_takeover`].
+#[derive(Clone, Copy, Debug)]
+pub struct TakeoverBid {
+    pub buyer_actor_id: u64,
+    pub target_org_id: u64,
+    pub buyer_shares: i64,
+    pub total_shares: i64,
+    pub tick: u64,
+}
+
+/// World ledgers borrowed by [`OrganizationLedger::step_autonomous_orgs`].
+pub struct AutonomousOrgWorld<'a> {
+    pub sanctions: &'a crate::treaty_sanctions::SanctionsBoard,
+    pub finances: &'a mut crate::npc_finances::NpcFinanceLedger,
+    pub properties: &'a mut PropertyLedger,
+    pub banks: &'a mut crate::banking::BankingSystem,
+    pub market_prices: &'a mut BTreeMap<String, f32>,
+    pub news: &'a mut crate::broadcast::ProceduralNewsFeed,
 }
 
 #[cfg(test)]

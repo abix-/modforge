@@ -78,19 +78,27 @@ fn buy_rows() -> Result<Vec<String>, String> {
     let mut global = read::node("/root/Global")?;
     let mut out = Vec::new();
     let id = global.get("selected_character_id");
-    while read::call(&mut global, "can_buy_equip_row", &[id.clone()])?
+    while read::call(&mut global, "can_buy_equip_row", std::slice::from_ref(&id))?
         .try_to::<bool>()
         .unwrap_or(false)
     {
-        let cost = read::call(&mut global, "next_equip_row_cost", &[id.clone()])?;
-        let ok = read::call(&mut global, "buy_equip_row", &[id.clone()])?
+        let cost = read::call(
+            &mut global,
+            "next_equip_row_cost",
+            std::slice::from_ref(&id),
+        )?;
+        let ok = read::call(&mut global, "buy_equip_row", std::slice::from_ref(&id))?
             .try_to::<bool>()
             .unwrap_or(false);
-        let rows = read::call(&mut global, "equip_rows_open", &[id.clone()])?;
+        let rows = read::call(&mut global, "equip_rows_open", std::slice::from_ref(&id))?;
         out.push(format!(
             "rows: bought an equipment row for {cost} gold: {}; {rows} rows open, next row {} gold",
             if ok { "done" } else { "refused" },
-            read::call(&mut global, "next_equip_row_cost", &[id.clone()])?
+            read::call(
+                &mut global,
+                "next_equip_row_cost",
+                std::slice::from_ref(&id),
+            )?
         ));
         if !ok {
             break;

@@ -155,16 +155,16 @@ pub fn find_fn_by_rdata_string(
         }
     }
 
-    if let Some(want) = cfg.expect_fn_rva {
-        if !entries.iter().any(|e| e.entry_rva == want) {
-            return Err(anyhow!(
-                "EXPECT_FN_RVA=0x{want:x} not in candidates: {:?}",
-                entries
-                    .iter()
-                    .map(|e| format!("0x{:x}", e.entry_rva))
-                    .collect::<Vec<_>>()
-            ));
-        }
+    if let Some(want) = cfg.expect_fn_rva
+        && !entries.iter().any(|e| e.entry_rva == want)
+    {
+        return Err(anyhow!(
+            "EXPECT_FN_RVA=0x{want:x} not in candidates: {:?}",
+            entries
+                .iter()
+                .map(|e| format!("0x{:x}", e.entry_rva))
+                .collect::<Vec<_>>()
+        ));
     }
 
     Ok(entries)

@@ -111,18 +111,30 @@ pub fn synthesize_item(
 // Gen World 2: Generative Enterprises, Goods & Supply-Chain DAGs
 // ---------------------------------------------------------------------------
 
+/// Parameters for [`generate_supply_network`].
+#[derive(Clone, Copy, Debug)]
+pub struct SupplyNetworkSpec<'a> {
+    pub seed: u64,
+    pub owner_faction: &'a str,
+    pub society: &'a str,
+    pub species: &'a str,
+    pub raw_resources: &'a [&'a str],
+    pub tech_tier: u32,
+    pub is_alien: bool,
+}
+
 /// Generate a multi-tier supply-chain DAG (extractors -> refiners -> consumer
 /// workshops) plus matching `RobTarget`s straight into `econ`.
-pub fn generate_supply_network(
-    econ: &mut EconomyWorld,
-    seed: u64,
-    owner_faction: &str,
-    society: &str,
-    species: &str,
-    raw_resources: &[&str],
-    tech_tier: u32,
-    is_alien: bool,
-) -> Vec<u64> {
+pub fn generate_supply_network(econ: &mut EconomyWorld, spec: SupplyNetworkSpec<'_>) -> Vec<u64> {
+    let SupplyNetworkSpec {
+        seed,
+        owner_faction,
+        society,
+        species,
+        raw_resources,
+        tech_tier,
+        is_alien,
+    } = spec;
     const PREFIXES: [&str; 6] = ["Apex", "Valley", "Strata", "Orbit", "Cinder", "Prime"];
     const SUFFIXES: [&str; 6] = ["Foundry", "Works", "Synth", "Exchange", "Guild", "Co"];
     let mut created = Vec::new();
@@ -890,13 +902,15 @@ mod tests {
         let mut econ = EconomyWorld::default();
         let ents = generate_supply_network(
             &mut econ,
-            99,
-            "bunker_east",
-            "town",
-            "human",
-            &["sulfur", "grain"],
-            2,
-            false,
+            SupplyNetworkSpec {
+                seed: 99,
+                owner_faction: "bunker_east",
+                society: "town",
+                species: "human",
+                raw_resources: &["sulfur", "grain"],
+                tech_tier: 2,
+                is_alien: false,
+            },
         );
         assert_eq!(ents.len(), 2);
         assert_eq!(econ.rob_targets.len(), 2);

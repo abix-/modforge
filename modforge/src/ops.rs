@@ -66,7 +66,7 @@ impl OpRegistry {
     }
 
     /// Register one op. Callers (the framework's `register_builtins`
-    /// + each game crate's worker init) push their declarations
+    /// and each game crate's worker init) push their declarations
     /// once at startup.
     pub fn register(&self, def: OpDef) {
         self.entries.lock().push(def);
@@ -182,11 +182,11 @@ pub fn metrics_json() -> Json {
     let g = metrics_map().lock();
     let mut items: Vec<(String, OpMetrics)> =
         g.iter().map(|(k, v)| (k.clone(), v.clone())).collect();
-    items.sort_by(|a, b| b.1.total_ns.cmp(&a.1.total_ns));
+    items.sort_by_key(|a| std::cmp::Reverse(a.1.total_ns));
     let entries: Vec<Json> = items
         .into_iter()
         .map(|(name, m)| {
-            let avg_ns = if m.calls > 0 { m.total_ns / m.calls } else { 0 };
+            let avg_ns = m.total_ns.checked_div(m.calls).unwrap_or(0);
             serde_json::json!({
                 "name": name,
                 "calls": m.calls,

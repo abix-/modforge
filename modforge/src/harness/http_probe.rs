@@ -24,7 +24,7 @@ pub fn post(probe: &HttpProbe, op: &str, args_json: &str) -> Result<String, ureq
         req = req.header("X-Ueforge-Auth", tok);
     }
     let mut resp = req.content_type("application/json").send(body.as_str())?;
-    Ok(resp.body_mut().read_to_string()?)
+    resp.body_mut().read_to_string()
 }
 
 /// Poll `ping` until it succeeds or the deadline elapses.

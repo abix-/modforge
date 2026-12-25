@@ -49,28 +49,31 @@ pub struct ExpeditionBoard {
     pub expeditions: Vec<Expedition>,
 }
 
+/// Parameters for [`ExpeditionBoard::dispatch`].
+#[derive(Clone, Copy, Debug)]
+pub struct ExpeditionOrder<'a> {
+    pub faction: &'a str,
+    pub leader: &'a str,
+    pub kind: ExpeditionKind,
+    pub target_region: &'a str,
+    pub days: u32,
+    pub risk: f32,
+    pub supplies: u32,
+}
+
 impl ExpeditionBoard {
-    pub fn dispatch(
-        &mut self,
-        faction: &str,
-        leader: &str,
-        kind: ExpeditionKind,
-        target_region: &str,
-        days: u32,
-        risk: f32,
-        supplies: u32,
-    ) -> u64 {
+    pub fn dispatch(&mut self, order: ExpeditionOrder<'_>) -> u64 {
         self.next_id += 1;
         let id = self.next_id;
         self.expeditions.push(Expedition {
             id,
-            faction: faction.to_string(),
-            leader: leader.to_string(),
-            kind,
-            target_region: target_region.to_string(),
-            days_left: days.max(1),
-            risk: risk.clamp(0.05, 0.95),
-            supplies_packed: supplies,
+            faction: order.faction.to_string(),
+            leader: order.leader.to_string(),
+            kind: order.kind,
+            target_region: order.target_region.to_string(),
+            days_left: order.days.max(1),
+            risk: order.risk.clamp(0.05, 0.95),
+            supplies_packed: order.supplies,
             status: ExpeditionStatus::Outbound,
             loot_credits: 0,
         });
@@ -131,15 +134,15 @@ mod tests {
     fn wall_scouting_expedition_returns_with_loot_and_discovers_alien_show() {
         let mut board = ExpeditionBoard::default();
         let mut ledger = KnowledgeLedger::default();
-        let id = board.dispatch(
-            "player",
-            "Roxanne",
-            ExpeditionKind::ScoutWall,
-            "alien_network",
-            2,
-            0.2,
-            15,
-        );
+        let id = board.dispatch(ExpeditionOrder {
+            faction: "player",
+            leader: "Roxanne",
+            kind: ExpeditionKind::ScoutWall,
+            target_region: "alien_network",
+            days: 2,
+            risk: 0.2,
+            supplies: 15,
+        });
         assert!(board.step_day(42, 1, &mut ledger).is_empty());
         let done = board.step_day(42, 2, &mut ledger);
         assert_eq!(done.len(), 1);

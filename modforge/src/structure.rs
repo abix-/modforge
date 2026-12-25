@@ -1211,11 +1211,8 @@ pub fn tile_plan_at(def: &StructureDef, level: f32) -> Vec<TileRun> {
     // simultaneously hides a partition whenever both halves have a door.
     // A second pass checks the full two-tile approach to framed doors:
     // a one-tile slit can vanish after navigation mesh erosion.
-    fn door_groups(
-        tiles: &Tiles,
-        doorways: &[((i32, i32), (i32, i32))],
-        wide: bool,
-    ) -> (usize, usize) {
+    type DoorwaySpan = ((i32, i32), (i32, i32));
+    fn door_groups(tiles: &Tiles, doorways: &[DoorwaySpan], wide: bool) -> (usize, usize) {
         let open = |t| {
             tiles
                 .get(&t)
@@ -1420,8 +1417,8 @@ pub fn tile_plan_at(def: &StructureDef, level: f32) -> Vec<TileRun> {
         if covers.is_empty() {
             covers.push((f.center.x.floor() as i32, f.center.z.floor() as i32));
         }
-        let before: Vec<((i32, i32), Option<(TileKind, Rgb, u8)>)> =
-            covers.iter().map(|t| (*t, tiles.get(t).copied())).collect();
+        type SavedTile = ((i32, i32), Option<(TileKind, Rgb, u8)>);
+        let before: Vec<SavedTile> = covers.iter().map(|t| (*t, tiles.get(t).copied())).collect();
         for t in covers.iter().filter(|t| !keep_clear.contains(t)) {
             put(
                 &mut tiles,

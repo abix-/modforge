@@ -94,6 +94,7 @@ pub fn register_all() {
                 let mut scanned: usize = 0;
                 let mut hits: Vec<serde_json::Value> = Vec::new();
                 let mut addr: usize = 0;
+                // SAFETY: MEMORY_BASIC_INFORMATION is a plain C struct where all-zeroes is valid.
                 let mut info: MEMORY_BASIC_INFORMATION = unsafe { std::mem::zeroed() };
                 let info_size = std::mem::size_of::<MEMORY_BASIC_INFORMATION>();
                 loop {
@@ -211,6 +212,7 @@ pub fn register_all() {
                 // Resolver returns the static `.data` slot; deref to the live
                 // heap table base (allocated after the save loads).
                 let table = if is_addr_readable(slot + 8) {
+                    // SAFETY: slot + 8 readability checked above.
                     unsafe { *(slot as *const usize) }
                 } else {
                     0
@@ -224,9 +226,11 @@ pub fn register_all() {
                     "entry_readable": entry_readable,
                 });
                 if entry_readable {
-                    // SAFETY: readability checked above.
+                    // SAFETY: entry + 0x88 readability checked above.
                     let first_qword = unsafe { *(entry as *const usize) };
+                    // SAFETY: entry + 0x88 readability checked above.
                     let qw_at_18 = unsafe { *((entry + 0x18) as *const usize) };
+                    // SAFETY: entry + 0x88 readability checked above.
                     let byte_at_40 = unsafe { *((entry + 0x40) as *const u8) };
                     let preview: Vec<String> = (0..0x40)
                         .map(|i| {
@@ -290,8 +294,9 @@ pub fn register_all() {
                         && is_addr_readable(sub_ptr + 0x130)
                         && is_addr_readable(sub_ptr + 0x138)
                     {
-                        // SAFETY: both endpoints readability checked above.
+                        // SAFETY: sub_ptr + 0x130 readability checked above.
                         let begin = unsafe { *((sub_ptr + 0x130) as *const usize) };
+                        // SAFETY: sub_ptr + 0x138 readability checked above.
                         let end = unsafe { *((sub_ptr + 0x138) as *const usize) };
                         if end >= begin {
                             let span = end - begin;
@@ -400,8 +405,9 @@ pub fn register_all() {
                         "map_state": format!("0x{map_state:x}")
                     }));
                 }
-                // SAFETY: map_state+0x138 readability checked just above.
+                // SAFETY: map_state+0x138 readability checked just above; +0x130 is earlier.
                 let begin = unsafe { *((map_state + 0x130) as *const usize) };
+                // SAFETY: map_state+0x138 readability checked just above.
                 let end = unsafe { *((map_state + 0x138) as *const usize) };
                 let mut trailer: Vec<usize> = Vec::new();
                 if begin != 0
@@ -588,15 +594,20 @@ pub fn register_all() {
                     .get("kind")
                     .and_then(Json::as_str)
                     .unwrap_or("u32");
-                // SAFETY: caller-controlled address; misuse crashes
-                // the host (acceptable for a test-only op).
                 let value = match kind {
-                    "u8" => json!(unsafe { (addr as *const u8).read_unaligned() }),
-                    "u32" => json!(unsafe { (addr as *const u32).read_unaligned() }),
-                    "u64" => json!(format!(
-                        "0x{:x}",
-                        unsafe { (addr as *const u64).read_unaligned() }
-                    )),
+                    "u8" => {
+                        // SAFETY: caller-controlled address; misuse crashes the host (test-only op).
+                        json!(unsafe { (addr as *const u8).read_unaligned() })
+                    }
+                    "u32" => {
+                        // SAFETY: caller-controlled address; misuse crashes the host (test-only op).
+                        json!(unsafe { (addr as *const u32).read_unaligned() })
+                    }
+                    "u64" => {
+                        // SAFETY: caller-controlled address; misuse crashes the host (test-only op).
+                        let v = unsafe { (addr as *const u64).read_unaligned() };
+                        json!(format!("0x{v:x}"))
+                    }
                     other => return Err(format!("unknown kind: {other}")),
                 };
                 Ok(json!({
@@ -771,18 +782,21 @@ pub fn register_all() {
                 if a == 0 || b == 0 {
                     return Err("zero address rejected".to_string());
                 }
-                // SAFETY: caller-controlled raw addresses. The op is
-                // intended only for `.data` byte globals; misuse
-                // crashes the host (acceptable for a test-only op).
                 let pa = a as *mut u8;
                 let pb = b as *const u8;
+                // SAFETY: caller-controlled `.data` byte address (test-only op); saving original byte.
                 let original = unsafe { *pa };
                 let probe1 = 0xAB_u8;
                 let probe2 = 0xCD_u8;
+                // SAFETY: caller-controlled `.data` byte address (test-only op); writing probe1.
                 unsafe { *pa = probe1; }
+                // SAFETY: caller-controlled `.data` byte address (test-only op); reading after probe1.
                 let read1 = unsafe { *pb };
+                // SAFETY: caller-controlled `.data` byte address (test-only op); writing probe2.
                 unsafe { *pa = probe2; }
+                // SAFETY: caller-controlled `.data` byte address (test-only op); reading after probe2.
                 let read2 = unsafe { *pb };
+                // SAFETY: caller-controlled `.data` byte address (test-only op); restoring original byte.
                 unsafe { *pa = original; }
                 let same = read1 == probe1 && read2 == probe2;
                 Ok(json!({
@@ -2126,8 +2140,8 @@ Body: {sig: string, disp32_offset: u32, instr_len: u32, context_bytes: u32 (defa
                 let mut addrs = sleuth::scan_all_matches(&sig).map_err(|e| e.to_string())?;
                 addrs.truncate(max_hits);
                 let entries: Vec<Json> = addrs.into_iter().map(|instr_addr| {
-                    // SAFETY: instr_addr is inside `.text`, mapped.
                     let disp_ptr = (instr_addr + disp_off) as *const i32;
+                    // SAFETY: instr_addr + disp_off is inside `.text`, mapped.
                     let disp32 = unsafe { disp_ptr.read_unaligned() } as isize;
                     let next_ip = instr_addr.wrapping_add(instr_len);
                     let target = next_ip.wrapping_add(disp32 as usize);
@@ -2224,7 +2238,7 @@ to derive test signatures from known-good function entries. Body: \
                 let arr_ptr = unsafe { *(arr_slot as *const usize) };
                 // When asid == -1 (overworld), probe slot 0x00 (owned).
                 let slot_off: usize = match asid {
-                    Some(id) if id >= 0 && id < 256 => (id as usize) * 8,
+                    Some(id) if (0..256).contains(&id) => (id as usize) * 8,
                     _ => 0,
                 };
                 let slot_addr = arr_ptr.wrapping_add(slot_off);
@@ -2249,10 +2263,12 @@ to derive test signatures from known-good function entries. Body: \
                         "loc_ptr": format!("0x{loc_ptr:x}"),
                     }));
                 }
-                // SAFETY: loc_ptr..loc_ptr+0x240 readability checked.
+                // SAFETY: loc_ptr..loc_ptr+0x240 readability checked above.
                 let vtable_ptr = unsafe { *(loc_ptr as *const usize) };
                 let vtable_rva = vtable_ptr.saturating_sub(image_base);
+                // SAFETY: loc_ptr..loc_ptr+0x240 readability checked above.
                 let vec_begin = unsafe { *((loc_ptr + 0x130) as *const usize) };
+                // SAFETY: loc_ptr..loc_ptr+0x240 readability checked above.
                 let vec_end = unsafe { *((loc_ptr + 0x138) as *const usize) };
                 let horse_count = if vec_end >= vec_begin {
                     let span = vec_end - vec_begin;
@@ -2260,10 +2276,14 @@ to derive test signatures from known-good function entries. Body: \
                 } else { None };
                 // LOC[0x26 .. 0x2f] are qword-indexed in the decomp;
                 // byte offset = idx * 8.
+                // SAFETY: loc_ptr..loc_ptr+0x240 readability checked above; 0x2d * 8 = 0x168.
                 let drag_idx = unsafe { *((loc_ptr + 0x2d * 8) as *const i32) };
+                // SAFETY: loc_ptr..loc_ptr+0x240 readability checked above; 0x2e * 8 = 0x170.
                 let cand_idx = unsafe { *((loc_ptr + 0x2e * 8) as *const i32) };
+                // SAFETY: loc_ptr..loc_ptr+0x240 readability checked above; 0x2c * 8 = 0x160.
                 let armed    = unsafe { *((loc_ptr + 0x2c * 8) as *const u8) };
                 // Dump 0x240 bytes starting at loc_ptr for offline inspection.
+                // SAFETY: loc_ptr..loc_ptr+0x240 readability checked above.
                 let bytes = unsafe {
                     std::slice::from_raw_parts(loc_ptr as *const u8, 0x240)
                 };
@@ -2322,7 +2342,9 @@ to derive test signatures from known-good function entries. Body: \
                         // SAFETY: readability of sub_ptr and +0x138 checked above.
                         let vtable_ptr = unsafe { *(sub_ptr as *const usize) };
                         let vtable_rva = vtable_ptr.saturating_sub(image_base);
+                        // SAFETY: readability of sub_ptr and +0x138 checked above; +0x130 is in range.
                         let begin = unsafe { *((sub_ptr + 0x130) as *const usize) };
+                        // SAFETY: readability of sub_ptr + 0x138 checked above.
                         let end = unsafe { *((sub_ptr + 0x138) as *const usize) };
                         let count: Option<usize> = if end >= begin {
                             let span = end - begin;
@@ -2380,9 +2402,11 @@ to derive test signatures from known-good function entries. Body: \
                     if sub_ptr == 0 || !is_addr_readable(sub_ptr + 0x138) {
                         slot_off += 8; continue;
                     }
-                    // SAFETY: readability checked.
+                    // SAFETY: sub_ptr + 0x138 readability checked above.
                     let vtable_ptr = unsafe { *(sub_ptr as *const usize) };
+                    // SAFETY: sub_ptr + 0x138 readability checked above; +0x130 is in range.
                     let begin = unsafe { *((sub_ptr + 0x130) as *const usize) };
+                    // SAFETY: sub_ptr + 0x138 readability checked above.
                     let end = unsafe { *((sub_ptr + 0x138) as *const usize) };
                     if end < begin || end - begin > 0x10000 || (end - begin) % 8 != 0 {
                         slot_off += 8; continue;

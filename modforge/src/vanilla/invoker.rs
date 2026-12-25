@@ -119,8 +119,9 @@ impl<'r> Invoker<'r> {
     /// from call sites that have proven correctness through other
     /// means (e.g. inside a hot render trampoline).
     ///
-    /// SAFETY: target's signature must actually match the
-    /// function at the resolved address.
+    /// # Safety
+    /// Target's signature must actually match the function at the
+    /// resolved address.
     pub unsafe fn call_unsafe(
         &self,
         name: &str,

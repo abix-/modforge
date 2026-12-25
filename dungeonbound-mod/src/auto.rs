@@ -172,7 +172,7 @@ fn scene() -> Result<Gd<Node>, String> {
 /// The first node named `name` under `under`, `depth` levels down.
 fn named(under: &Gd<Node>, name: &str, depth: u32) -> Option<Gd<Object>> {
     for c in under.get_children().iter_shared() {
-        if c.get_name().to_string() == name {
+        if c.get_name() == name {
             return Some(c.upcast());
         }
         if depth > 1
@@ -472,7 +472,7 @@ fn predict() -> Result<(), String> {
 fn loot() -> Result<bool, String> {
     enum Look {
         Off,
-        Sell(read::Seen),
+        Sell(Box<read::Seen>),
         Done,
     }
     let look = on_main("auto loot", || {
@@ -507,7 +507,7 @@ fn loot() -> Result<bool, String> {
             }
             if !room {
                 say("  no room in the bag for the loot");
-                return Ok(Look::Sell(read::seen()?));
+                return Ok(Look::Sell(Box::new(read::seen()?)));
             }
         }
         let mut done = false;
@@ -530,7 +530,7 @@ fn loot() -> Result<bool, String> {
         let (pick2, tray2) = left(&mut inv)?;
         if (pick && pick2) || (!pick && tray2 >= tray && tray2 > 0) {
             say("  bag full: the loot did not all go in");
-            return Ok(Look::Sell(read::seen()?));
+            return Ok(Look::Sell(Box::new(read::seen()?)));
         }
         Ok(Look::Done)
     })?;
@@ -667,7 +667,8 @@ fn dismantle() -> Result<bool, String> {
                 // ItemType CONSUMABLE 2 (equipment_item.gd).
                 || int(&i.get("item_type")) == 2
         };
-        let mut out: Vec<(i64, String, Vec<(String, f64)>)> = Vec::new();
+        type DismantleCandidate = (i64, String, Vec<(String, f64)>);
+        let mut out: Vec<DismantleCandidate> = Vec::new();
         for i in owned_items(skip)? {
             let gains: Vec<(String, f64)> =
                 list(read::call(&mut s, "absorbed", &[i.to_variant()])?)

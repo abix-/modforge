@@ -334,14 +334,20 @@ static BRIDGE: OnceLock<BridgeTable> = OnceLock::new();
 /// Install the bridge table (called from the C# shim via
 /// `unityforge_init`). Verifies magic + version + runtime_kind;
 /// refuses on mismatch. Idempotent.
-pub fn install(bridge: *const BridgeTable) -> bool {
+///
+/// # Safety
+///
+/// If non-null, `bridge` must point to a valid, properly aligned
+/// `BridgeTable` (or previous-version prefix matching its `version`
+/// header) readable for the duration of this call.
+pub unsafe fn install(bridge: *const BridgeTable) -> bool {
     if bridge.is_null() {
         return false;
     }
+    let head = bridge as *const u32;
     // SAFETY: magic/version/runtime_kind live in the first 12
     // bytes of every table version; read them raw before deciding
     // how many bytes the shim actually allocated.
-    let head = bridge as *const u32;
     let (magic, version, runtime_kind) = unsafe { (*head, *head.add(1), *head.add(2)) };
     if magic != BRIDGE_MAGIC {
         return false;

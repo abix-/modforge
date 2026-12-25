@@ -928,7 +928,7 @@ pub mod show_stunts {
                 return None;
             }
             self.viral_clips = self.viral_clips.saturating_add(1);
-            if self.viral_clips % 5 == 0 {
+            if self.viral_clips.is_multiple_of(5) {
                 self.showman_tier = self.showman_tier.saturating_add(1);
             }
             let tier_mult = 1.0 + (self.showman_tier.saturating_sub(1) as f32) * 0.20;

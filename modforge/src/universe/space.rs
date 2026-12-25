@@ -327,16 +327,28 @@ impl StandingRoom {
         live: &ActorSpatialIndex<H>,
         plans: &ActorSpatialIndex<H>,
         failures: &super::movement::RouteMemory<H>,
-        actor: H,
-        now: u64,
-        here: Vec3,
-        goal: Vec3,
+        query: StandingQuery<H>,
     ) -> bool {
+        let StandingQuery {
+            actor,
+            now,
+            here,
+            goal,
+        } = query;
         !self.reached(here, goal)
             && !failures.avoids(actor, goal, now)
             && self.vacant(live, actor, goal)
             && plans.clear(actor, goal, self.spacing, self.height)
     }
+}
+
+/// Actor position and target checked against [`StandingRoom`] / [`StandingPlans`].
+#[derive(Clone, Copy, Debug)]
+pub struct StandingQuery<H> {
+    pub actor: H,
+    pub now: u64,
+    pub here: Vec3,
+    pub goal: Vec3,
 }
 
 /// A sidestep lasts one steering pass. It must neither displace an errand
@@ -380,14 +392,11 @@ impl<H: Copy + Eq + std::hash::Hash> StandingPlans<H> {
         room: StandingRoom,
         live: &ActorSpatialIndex<H>,
         failures: &super::movement::RouteMemory<H>,
-        actor: H,
-        now: u64,
-        feet: Vec3,
-        at: Vec3,
+        query: StandingQuery<H>,
     ) -> bool {
         // Steering is rebuilt in actor order. Never let last tick's temporary
         // gap influence a new trip, including the first decision after load.
-        room.available(live, &self.goals, failures, actor, now, feet, at)
+        room.available(live, &self.goals, failures, query)
     }
 
     /// A person already in service range need not walk away and come back.
@@ -397,15 +406,12 @@ impl<H: Copy + Eq + std::hash::Hash> StandingPlans<H> {
         room: StandingRoom,
         live: &ActorSpatialIndex<H>,
         failures: &super::movement::RouteMemory<H>,
-        actor: H,
-        now: u64,
-        feet: Vec3,
-        at: Vec3,
+        query: StandingQuery<H>,
     ) -> bool {
-        if feet == at {
-            room.fits(live, actor, feet)
+        if query.here == query.goal {
+            room.fits(live, query.actor, query.here)
         } else {
-            self.free(room, live, failures, actor, now, feet, at)
+            self.free(room, live, failures, query)
         }
     }
 
@@ -414,18 +420,17 @@ impl<H: Copy + Eq + std::hash::Hash> StandingPlans<H> {
         room: StandingRoom,
         live: &ActorSpatialIndex<H>,
         failures: &super::movement::RouteMemory<H>,
-        actor: H,
         id: u64,
-        now: u64,
-        feet: Vec3,
-        at: Vec3,
+        query: StandingQuery<H>,
     ) -> bool {
-        if !self.free(room, live, failures, actor, now, feet, at)
-            || !self.steps.clear(actor, at, room.spacing, room.height)
+        if !self.free(room, live, failures, query)
+            || !self
+                .steps
+                .clear(query.actor, query.goal, room.spacing, room.height)
         {
             return false;
         }
-        self.steps.upsert(actor, id, at);
+        self.steps.upsert(query.actor, id, query.goal);
         true
     }
 }
@@ -691,10 +696,8 @@ impl WorldFootprints {
             return 0;
         }
         let mut count = 0usize;
-        for i in 0..self.rects.len() {
-            let a = self.rects[i];
-            for j in (i + 1)..self.rects.len() {
-                let b = self.rects[j];
+        for (i, &a) in self.rects.iter().enumerate() {
+            for &b in &self.rects[(i + 1)..] {
                 let matches = ((a.kind & a_mask) != 0 && (b.kind & b_mask) != 0)
                     || ((a.kind & b_mask) != 0 && (b.kind & a_mask) != 0);
                 if matches && a.overlaps(b) {

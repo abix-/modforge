@@ -78,6 +78,7 @@ fn arg0(args: *const c_char) -> Option<MonoObject> {
     if args.is_null() {
         return None;
     }
+    // SAFETY: `args` was null-checked above and points to a NUL-terminated UTF-8 JSON C string from the Harmony shim for this callback.
     unsafe { CStr::from_ptr(args) }
         .to_str()
         .ok()
@@ -118,6 +119,7 @@ extern "C" fn on_selection_open(instance: *const c_void, args: *const c_char) ->
 }
 
 fn own(h: i32) -> MonoObject {
+    // SAFETY: callers only pass live owned handles obtained from the bridge or Harmony callbacks.
     unsafe { MonoObject::from_handle(MonoHandle(h)) }
 }
 
@@ -174,18 +176,18 @@ pub fn on_tick() {
         }
     }
     let w = PENDING_WINDOW.swap(0, Ordering::AcqRel);
-    if w != 0 {
-        if let Err(e) = auto_autopsy(&own(w)) {
-            PRESSING.store(false, Ordering::Release);
-            let left = std::mem::take(&mut *SELECTIONS.lock());
-            for h in left
-                .into_iter()
-                .chain(std::mem::take(&mut *POCKET_YES.lock()))
-            {
-                drop(own(h));
-            }
-            log(LogLevel::Warn, &format!("autopsy: {e}"));
+    if w != 0
+        && let Err(e) = auto_autopsy(&own(w))
+    {
+        PRESSING.store(false, Ordering::Release);
+        let left = std::mem::take(&mut *SELECTIONS.lock());
+        for h in left
+            .into_iter()
+            .chain(std::mem::take(&mut *POCKET_YES.lock()))
+        {
+            drop(own(h));
         }
+        log(LogLevel::Warn, &format!("autopsy: {e}"));
     }
 }
 

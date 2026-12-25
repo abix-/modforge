@@ -32,12 +32,19 @@ impl HorseyInputSurface {
     }
 }
 
+impl Default for HorseyInputSurface {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 fn screen_to_client_self(x: i32, y: i32) -> Result<(i32, i32), String> {
-    let hwnd = modforge::input::find_hwnd_by_pid(unsafe {
-        windows_sys::Win32::System::Threading::GetCurrentProcessId()
-    })
-    .ok_or("no visible top-level window for self pid (game not yet windowed?)")?;
+    // SAFETY: GetCurrentProcessId has no preconditions and always succeeds.
+    let pid = unsafe { windows_sys::Win32::System::Threading::GetCurrentProcessId() };
+    let hwnd = modforge::input::find_hwnd_by_pid(pid)
+        .ok_or("no visible top-level window for self pid (game not yet windowed?)")?;
     let mut p = POINT { x, y };
+    // SAFETY: hwnd is a valid window handle for this process and &mut p is a valid POINT.
     let ok = unsafe { ScreenToClient(hwnd as _, &mut p) };
     if ok == 0 {
         return Err(format!(

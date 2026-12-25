@@ -75,9 +75,11 @@ pub fn inspect_file_function(path: &std::path::Path, rva: u32) -> Result<Vec<Str
                     line.push_str(&format!("  data {prefix:02X?}"));
                 }
                 let wide: Vec<u16> = bytes
-                    .chunks_exact(2)
+                    .as_chunks::<2>()
+                    .0
+                    .iter()
                     .take(96)
-                    .map(|pair| u16::from_le_bytes([pair[0], pair[1]]))
+                    .map(|&pair| u16::from_le_bytes(pair))
                     .take_while(|unit| *unit != 0)
                     .collect();
                 if !wide.is_empty() && wide.iter().all(|unit| (32..127).contains(unit)) {
@@ -1035,6 +1037,7 @@ fn read_i32_at(addr: u64) -> Result<i32> {
     if !crate::winproc::is_addr_readable(addr as usize) {
         return Err(anyhow!("addr 0x{addr:x} not readable"));
     }
+    // SAFETY: `is_addr_readable` confirmed the page at `addr` is committed and readable.
     let bytes = unsafe { std::slice::from_raw_parts(addr as *const u8, 4) };
     Ok(i32::from_le_bytes(bytes.try_into().expect("4-byte slice")))
 }
@@ -1047,6 +1050,7 @@ fn read_imm_at(addr: u64, size: u8) -> Result<u64> {
     if n == 0 || n > 8 {
         return Err(anyhow!("invalid imm size {n}"));
     }
+    // SAFETY: `is_addr_readable` confirmed the page at `addr` is committed and readable, and `1 <= n <= 8`.
     let bytes = unsafe { std::slice::from_raw_parts(addr as *const u8, n) };
     let mut buf = [0u8; 8];
     buf[..n].copy_from_slice(bytes);
@@ -1070,12 +1074,13 @@ fn decode_histogram(
             if !crate::winproc::is_addr_readable(p as usize) {
                 break;
             }
+            // SAFETY: `is_addr_readable` confirmed the page at `p` is committed and readable.
             let bytes = unsafe { std::slice::from_raw_parts(p as *const u8, 4) };
             let v = i32::from_le_bytes(bytes.try_into().expect("4-byte slice")) as i64;
             let pass = match predicate {
                 HistPredicate::InRange { lo, hi } => v >= lo && v <= hi,
                 HistPredicate::PositiveAlignedTo { stride } => {
-                    v > 0 && (v as u64 % stride as u64) == 0
+                    v > 0 && (v as u64).is_multiple_of(stride as u64)
                 }
             };
             if pass {
@@ -1118,8 +1123,8 @@ fn run_validators(def: &TargetDef, value: u64, ctx: &ValidationCtx) -> Result<()
 /// validators their `ValidationCtx`.
 fn current_image_base() -> u64 {
     use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
-    let h = unsafe { GetModuleHandleW(std::ptr::null()) } as u64;
-    h
+    // SAFETY: `GetModuleHandleW(null)` returns the current executable's HMODULE.
+    unsafe { GetModuleHandleW(std::ptr::null()) as u64 }
 }
 
 /// Make a memory-reading closure for the ValidationCtx. Uses the
@@ -1135,6 +1140,7 @@ fn make_read_bytes_closure() -> impl Fn(u64, usize) -> Option<Vec<u8>> {
         if !crate::winproc::is_addr_readable(addr as usize + n - 1) {
             return None;
         }
+        // SAFETY: both endpoints `[addr, addr + n - 1]` were verified readable with `n <= 0x1000`.
         let bytes = unsafe { std::slice::from_raw_parts(addr as *const u8, n) };
         Some(bytes.to_vec())
     }

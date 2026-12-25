@@ -125,6 +125,7 @@ pub fn scan_loaded_image(pattern: &str) -> Option<usize> {
 
 fn locate_text_section() -> Option<(usize, usize)> {
     use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
+    // SAFETY: `GetModuleHandleW(null)` returns the current executable's HMODULE.
     let image_base = unsafe { GetModuleHandleW(std::ptr::null()) } as usize;
     if image_base == 0 {
         return None;

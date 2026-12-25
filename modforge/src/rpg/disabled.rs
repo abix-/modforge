@@ -112,6 +112,6 @@ mod tests {
 
     #[test]
     fn const_constructible() {
-        const _D: DisabledSkills = DisabledSkills::new();
+        static _D: DisabledSkills = DisabledSkills::new();
     }
 }

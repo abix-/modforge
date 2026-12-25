@@ -249,7 +249,7 @@ pub fn get_ext_gene(ext_idx: usize) -> Option<ExtGene> {
 /// Read an extended gene by full-range index (240..TOTAL_GENE_COUNT).
 /// Returns None for vanilla indices and out-of-range.
 pub fn get_gene_by_total_idx(total_idx: usize) -> Option<ExtGene> {
-    if total_idx < 240 || total_idx >= TOTAL_GENE_COUNT {
+    if !(240..TOTAL_GENE_COUNT).contains(&total_idx) {
         return None;
     }
     get_ext_gene(total_idx - 240)
@@ -557,7 +557,9 @@ pub fn swap_ext_alleles(ext_idx: usize, a: usize, b: usize) {
 /// `genes-extended.xml` with an out-of-range slot can't corrupt
 /// stack neighbours.
 ///
-/// SAFETY: caller guarantees `buf` is a valid `*mut f32` of length
+/// # Safety
+///
+/// Caller guarantees `buf` is a valid `*mut f32` of length
 /// `buf_len`, live for the duration of this call.
 pub unsafe fn apply_render_to_buf(buf: *mut f32, buf_len: usize, horse_id: u64) -> usize {
     let mut applied = 0usize;

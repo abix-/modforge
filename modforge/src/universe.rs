@@ -1353,10 +1353,7 @@ impl UniverseSim {
     ) -> UniverseDayReport {
         // Standalone towns have no physical attendance observations.
         let report = self.advance_day(
-            seed,
-            max_bunker_depth,
-            storm_shifts,
-            storm_active,
+            (seed, max_bunker_depth, storm_shifts, storm_active),
             recipient,
             false,
             None,
@@ -1436,10 +1433,7 @@ impl UniverseSim {
         let payer = terms.representative.account;
         let recipient = Some(("player", payer));
         let mut report = self.advance_day(
-            seed,
-            max_bunker_depth,
-            storm_shifts,
-            storm_active,
+            (seed, max_bunker_depth, storm_shifts, storm_active),
             recipient,
             true,
             collateral,
@@ -1466,14 +1460,12 @@ impl UniverseSim {
 
     fn advance_day(
         &mut self,
-        seed: u64,
-        max_bunker_depth: u32,
-        storm_shifts: u32,
-        storm_active: bool,
+        day_input: (u64, u32, u32, bool),
         recipient: Option<(&str, u64)>,
         use_attendance: bool,
         collateral: Option<&mut crate::npc_finances::Collateral<'_>>,
     ) -> UniverseDayReport {
+        let (seed, max_bunker_depth, storm_shifts, storm_active) = day_input;
         let mut payments = DailyPayments::default();
         // 1. Trade routes, dynamic market prices, cartels, loans, and production chains.
         self.factions.step_trade();
@@ -1496,9 +1488,7 @@ impl UniverseSim {
         let operating = self.operating_factories();
         let ledger = &mut self.npc_finances;
         payments.payroll = self.orgs.step_pulse_with(
-            &receipts,
-            &mut self.economy.market.prices,
-            seed,
+            (&receipts, &mut self.economy.market.prices, seed),
             |id| operating.contains(&id),
             |org, actor| assigned.get(&actor) == Some(&org),
             shifts,
@@ -1517,12 +1507,14 @@ impl UniverseSim {
         self.train_workers(&assigned);
         // LOTJ Real 1: Autonomous rival NPC orgs found, hire, claim parcels & wage media wars!
         self.orgs.step_autonomous_orgs(
-            &self.sanctions,
-            &mut self.npc_finances,
-            &mut self.properties,
-            &mut self.banks,
-            &mut self.economy.market.prices,
-            &mut self.news_feed,
+            crate::organizations::AutonomousOrgWorld {
+                sanctions: &self.sanctions,
+                finances: &mut self.npc_finances,
+                properties: &mut self.properties,
+                banks: &mut self.banks,
+                market_prices: &mut self.economy.market.prices,
+                news: &mut self.news_feed,
+            },
             seed,
             seed,
         );
@@ -1996,7 +1988,7 @@ impl UniverseSim {
         let rumors_propagated = self.rumors.rumors.len().min(6);
         self.civic_legitimacy =
             (self.civic_legitimacy + if storm_active { -0.02 } else { 0.01 }).clamp(0.1, 1.0);
-        let new_slang = if day > 0 && day % 3 == 0 {
+        let new_slang = if day > 0 && day.is_multiple_of(3) {
             const ROOTS: [&str; 6] = [
                 "sol-drift",
                 "cobble-run",
@@ -2287,25 +2279,28 @@ mod tests {
         uni.factions.governments.insert("town".into(), town_gov);
         let _ = generate_supply_network(
             &mut uni.economy,
-            101,
-            "bunker_east",
-            "town",
-            "human",
-            &["grain", "scrap"],
-            2,
-            false,
+            crate::gen_world::SupplyNetworkSpec {
+                seed: 101,
+                owner_faction: "bunker_east",
+                society: "town",
+                species: "human",
+                raw_resources: &["grain", "scrap"],
+                tech_tier: 2,
+                is_alien: false,
+            },
         );
         let web = synthesize_ecosystem(101, "valley", 0.5);
         uni.ecosystem.seed_from_web(&web);
-        uni.expeditions.dispatch(
-            "bunker_east",
-            "Scout",
-            ExpeditionKind::ScoutWall,
-            "alien_network",
-            3,
-            0.2,
-            15,
-        );
+        uni.expeditions
+            .dispatch(crate::expedition::ExpeditionOrder {
+                faction: "bunker_east",
+                leader: "Scout",
+                kind: ExpeditionKind::ScoutWall,
+                target_region: "alien_network",
+                days: 3,
+                risk: 0.2,
+                supplies: 15,
+            });
         uni.espionage
             .plant_sleeper("bunker_east", "alien_network", "Mole");
 
@@ -2331,23 +2326,25 @@ mod tests {
 
     #[test]
     fn nth_degree_parity_day_runs_all_domains_symmetrically() {
-        let mut uni = UniverseSim::default();
-        uni.rival_bunkers = vec![
-            RivalBunkerState {
-                faction: "bunker_east".into(),
-                living_members: 4,
-                show_research: 0.90,
-                wall_breached: false,
-                extinct: false,
-            },
-            RivalBunkerState {
-                faction: "bunker_lost".into(),
-                living_members: 0,
-                show_research: 0.2,
-                wall_breached: false,
-                extinct: false,
-            },
-        ];
+        let mut uni = UniverseSim {
+            rival_bunkers: vec![
+                RivalBunkerState {
+                    faction: "bunker_east".into(),
+                    living_members: 4,
+                    show_research: 0.90,
+                    wall_breached: false,
+                    extinct: false,
+                },
+                RivalBunkerState {
+                    faction: "bunker_lost".into(),
+                    living_members: 0,
+                    show_research: 0.2,
+                    wall_breached: false,
+                    extinct: false,
+                },
+            ],
+            ..Default::default()
+        };
         let rep = uni.step_nth_degree_parity_day(3, true, 777);
         assert!(rep.livestock_sheltered);
         assert!(rep.new_slang.is_some());
@@ -2390,9 +2387,11 @@ mod tests {
 
     #[test]
     fn universe_concrete_serde_helpers_roundtrip_identically() {
-        let mut uni = UniverseSim::default();
-        uni.silo_depth = 4;
-        uni.completed_matches = 7;
+        let uni = UniverseSim {
+            silo_depth: 4,
+            completed_matches: 7,
+            ..Default::default()
+        };
 
         let compressed = uni
             .encode_compressed_snapshot(crate::ram_index::DEFAULT_ZSTD_LEVEL)

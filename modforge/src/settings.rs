@@ -28,7 +28,7 @@
 //! Threading: mutations and reads are mutex-guarded. The save
 //! step happens inside the mutex, so concurrent updates serialize
 //! cleanly. Every update writes the entire struct via a temp file
-//! + rename for atomicity (POSIX semantics; on Windows
+//! and rename for atomicity (POSIX semantics; on Windows
 //! `std::fs::rename` over an existing file is also atomic since
 //! 1809).
 

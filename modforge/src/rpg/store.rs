@@ -383,8 +383,8 @@ mod tests {
     fn invalid_slot_routes_to_sentinel() {
         // We can't easily test path() without dll_dir set, so
         // verify the slot validator alone.
-        assert_eq!(is_valid_slot("../escape"), false);
-        assert_eq!(is_valid_slot("normal_save"), true);
+        assert!(!is_valid_slot("../escape"));
+        assert!(is_valid_slot("normal_save"));
     }
 
     /// Per-test scratch directory under the OS temp dir. Cleaned

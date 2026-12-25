@@ -1355,15 +1355,18 @@ where
     /// engine classes, and spawning. Only successful spawns consume the cap.
     pub fn execute<C>(
         &mut self,
-        phenomena: &[usize],
-        defs: &[PhenomenonDef],
-        centre: (f64, f64),
-        half_extent: f64,
+        batch: PhenomenonBatch<'_>,
         mut ground: impl FnMut(f64, f64) -> Option<f64>,
         mut variant_count: impl FnMut(usize) -> usize,
         mut resolve: impl FnMut(usize, usize) -> Option<C>,
         mut spawn: impl FnMut(PhenomenonSpawn<C>) -> bool,
     ) -> usize {
+        let PhenomenonBatch {
+            phenomena,
+            defs,
+            centre,
+            half_extent,
+        } = batch;
         let mut ordered = phenomena.to_vec();
         ordered.sort_by_key(|&index| match defs[index].nature {
             PhenomenonNature::Reward => 0,
@@ -1429,6 +1432,15 @@ where
     pub fn phenomena_total(&self) -> usize {
         self.phenomena_total
     }
+}
+
+/// Input batch for [`PhenomenonPlanner::execute`].
+#[derive(Clone, Copy, Debug)]
+pub struct PhenomenonBatch<'a> {
+    pub phenomena: &'a [usize],
+    pub defs: &'a [PhenomenonDef],
+    pub centre: (f64, f64),
+    pub half_extent: f64,
 }
 
 /// One caller-observed target for adaptive pressure. The caller
@@ -1585,6 +1597,10 @@ where
 
     pub fn len(&self) -> usize {
         self.active.lock().len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.active.lock().is_empty()
     }
 }
 

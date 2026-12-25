@@ -1023,10 +1023,8 @@ impl Town {
                     -1.0
                 };
                 let curb = nearest + side_dir * sign * (s.width * 0.5 + 1.1);
-                if !self.on_any_street(curb, 0.15) {
-                    if best.is_none_or(|(bd, _)| dist < bd) {
-                        best = Some((dist, curb));
-                    }
+                if !self.on_any_street(curb, 0.15) && best.is_none_or(|(bd, _)| dist < bd) {
+                    best = Some((dist, curb));
                 }
             }
         }

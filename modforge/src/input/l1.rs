@@ -26,6 +26,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 use super::{Button, Key, SYNTHETIC_EXTRA_INFO};
 
 fn send(input: &INPUT) -> Result<(), String> {
+    // SAFETY: `input` is a valid reference to a single initialized `INPUT` struct.
     let n = unsafe { SendInput(1, input as *const INPUT, size_of::<INPUT>() as i32) };
     if n == 1 {
         Ok(())
@@ -38,9 +39,13 @@ fn send(input: &INPUT) -> Result<(), String> {
 fn screen_to_normalized(x: i32, y: i32) -> (i32, i32) {
     // MOUSEEVENTF_ABSOLUTE expects 0..65535 normalized to the virtual
     // screen (multi-monitor aware via MOUSEEVENTF_VIRTUALDESK).
+    // SAFETY: `GetSystemMetrics` takes only integer metric IDs and has no pointer preconditions.
     let vx = unsafe { GetSystemMetrics(SM_XVIRTUALSCREEN) };
+    // SAFETY: `GetSystemMetrics` takes only integer metric IDs and has no pointer preconditions.
     let vy = unsafe { GetSystemMetrics(SM_YVIRTUALSCREEN) };
+    // SAFETY: `GetSystemMetrics` takes only integer metric IDs and has no pointer preconditions.
     let vw = unsafe { GetSystemMetrics(SM_CXVIRTUALSCREEN) }.max(1);
+    // SAFETY: `GetSystemMetrics` takes only integer metric IDs and has no pointer preconditions.
     let vh = unsafe { GetSystemMetrics(SM_CYVIRTUALSCREEN) }.max(1);
     let nx = ((x - vx) as i64 * 65535 / vw as i64) as i32;
     let ny = ((y - vy) as i64 * 65535 / vh as i64) as i32;
@@ -50,6 +55,7 @@ fn screen_to_normalized(x: i32, y: i32) -> (i32, i32) {
 /// Read the current OS cursor position in screen pixels.
 pub fn cursor_pos() -> Result<(i32, i32), String> {
     let mut p = POINT { x: 0, y: 0 };
+    // SAFETY: `p` is a valid stack-allocated `POINT` out-parameter.
     let ok = unsafe { GetCursorPos(&mut p) };
     if ok != 0 {
         Ok((p.x, p.y))
@@ -273,6 +279,7 @@ pub(crate) fn key_event_untagged(key: Key, down: bool) -> Result<(), String> {
 }
 
 fn key_event_tagged(key: Key, down: bool, extra: usize) -> Result<(), String> {
+    // SAFETY: `MapVirtualKeyW` takes only integer values and has no pointer preconditions.
     let scan = unsafe {
         MapVirtualKeyW(key.0 as u32, 0 /* MAPVK_VK_TO_VSC */)
     } as u16;
@@ -308,10 +315,11 @@ pub fn key_up(key: Key) -> Result<(), String> {
 /// Is the key down now (`GetAsyncKeyState`, our own synthetic presses
 /// included)?
 pub fn key_held(key: Key) -> bool {
-    (unsafe { windows_sys::Win32::UI::Input::KeyboardAndMouse::GetAsyncKeyState(i32::from(key.0)) }
-        as u16
-        & 0x8000)
-        != 0
+    // SAFETY: `GetAsyncKeyState` takes only a virtual-key code and has no pointer preconditions.
+    let state = unsafe {
+        windows_sys::Win32::UI::Input::KeyboardAndMouse::GetAsyncKeyState(i32::from(key.0))
+    };
+    (state as u16 & 0x8000) != 0
 }
 
 /// Keys the operator holds, by virtual key, as a low-level keyboard
@@ -333,6 +341,8 @@ unsafe extern "system" fn keyboard_hook(
         WM_SYSKEYUP,
     };
     if code == HC_ACTION as i32 && lparam != 0 {
+        // SAFETY: for `WH_KEYBOARD_LL` with `code == HC_ACTION`, Windows guarantees `lparam`
+        // points to a valid `KBDLLHOOKSTRUCT` for the duration of the hook callback.
         let k = unsafe { &*(lparam as *const KBDLLHOOKSTRUCT) };
         let down = match wparam as u32 {
             WM_KEYDOWN | WM_SYSKEYDOWN => Some(true),
@@ -346,6 +356,8 @@ unsafe extern "system" fn keyboard_hook(
             slot.store(down, std::sync::atomic::Ordering::Relaxed);
         }
     }
+    // SAFETY: passing the unmodified hook parameters to `CallNextHookEx` with a null hook handle
+    // is the documented Win32 convention for low-level keyboard hooks.
     unsafe { CallNextHookEx(std::ptr::null_mut(), code, wparam, lparam) }
 }
 
@@ -355,11 +367,11 @@ unsafe extern "system" fn keyboard_hook(
 pub fn watch_physical_keys() -> bool {
     *WATCHING.get_or_init(|| {
         for (vk, slot) in PHYSICAL.iter().enumerate() {
-            let held = (unsafe {
+            // SAFETY: `GetAsyncKeyState` takes only a virtual-key code and has no pointer preconditions.
+            let state = unsafe {
                 windows_sys::Win32::UI::Input::KeyboardAndMouse::GetAsyncKeyState(vk as i32)
-            } as u16
-                & 0x8000)
-                != 0;
+            };
+            let held = (state as u16 & 0x8000) != 0;
             slot.store(held, std::sync::atomic::Ordering::Relaxed);
         }
         let (tx, rx) = std::sync::mpsc::channel();
@@ -370,7 +382,10 @@ pub fn watch_physical_keys() -> bool {
                 use windows_sys::Win32::UI::WindowsAndMessaging::{
                     GetMessageW, MSG, SetWindowsHookExW, WH_KEYBOARD_LL,
                 };
+                // SAFETY: `GetModuleHandleW(null)` returns the current executable's HMODULE.
                 let module = unsafe { GetModuleHandleW(std::ptr::null()) };
+                // SAFETY: `keyboard_hook` has the `HOOKPROC` ABI and lives for `'static`; thread 0
+                // installs a global low-level hook pumped by this thread's message loop below.
                 let hook =
                     unsafe { SetWindowsHookExW(WH_KEYBOARD_LL, Some(keyboard_hook), module, 0) };
                 let _ = tx.send(!hook.is_null());
@@ -378,8 +393,14 @@ pub fn watch_physical_keys() -> bool {
                     return;
                 }
                 // The hook runs on this thread's message loop.
+                // SAFETY: `MSG` is a plain Win32 POD struct where all-zeroes is a valid initial state.
                 let mut msg: MSG = unsafe { std::mem::zeroed() };
-                while unsafe { GetMessageW(&mut msg, std::ptr::null_mut(), 0, 0) } > 0 {}
+                loop {
+                    // SAFETY: `msg` is a valid writable `MSG` out-parameter for this thread's queue.
+                    if unsafe { GetMessageW(&mut msg, std::ptr::null_mut(), 0, 0) } <= 0 {
+                        break;
+                    }
+                }
             })
             .is_ok()
             && rx.recv().unwrap_or(false)

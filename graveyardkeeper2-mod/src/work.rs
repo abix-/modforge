@@ -89,6 +89,7 @@ pub fn on_tick() {
     let jobs = std::mem::take(&mut *JOBS.lock());
     let mut left = Vec::new();
     for mut job in jobs {
+        // SAFETY: `job.station` is an owned handle stored in `JOBS` via `mem::forget` and taken exclusively here.
         let station = unsafe { MonoObject::from_handle(MonoHandle(job.station)) };
         let keep = match work(&station, job.label, job.done, &mut job.next_hit, now) {
             Ok(Worked::Done) => {
@@ -239,6 +240,7 @@ fn read_clip(name: &str) -> Result<(f32, f32), String> {
         .and_then(|i| i.get("handle"))
         .and_then(Json::as_i64)
         .ok_or("no PlayerView")? as i32;
+    // SAFETY: `pv` is a live handle returned by the `MonoType::walk` call immediately above.
     let pv = unsafe { MonoObject::from_handle(MonoHandle(pv)) };
     let anim = read_handle(&pv, "playerAnimation")?;
     let animator = read_handle(&anim, "animator")?;

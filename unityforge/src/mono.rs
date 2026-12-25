@@ -105,7 +105,9 @@ impl MonoObject {
     /// op handlers that get a handle by address-selector and want
     /// to operate on it for the duration of one call.
     ///
-    /// SAFETY: the caller asserts the handle is live; this
+    /// # Safety
+    ///
+    /// The caller asserts the handle is live; this
     /// wrapper will call `mono_release_handle` on Drop. If two
     /// wrappers exist for the same handle, the second release is
     /// a no-op (the shim's Dictionary.Remove returns false).
@@ -378,7 +380,9 @@ pub enum LogLevel {
 /// Read a UTF-8 C string from a raw pointer. Helper used by
 /// patch-callback trampolines.
 ///
-/// SAFETY: `ptr` must point to a NUL-terminated UTF-8 string for
+/// # Safety
+///
+/// `ptr` must point to a NUL-terminated UTF-8 string for
 /// the duration of the borrow.
 pub unsafe fn cstr_to_str<'a>(ptr: *const std::os::raw::c_char) -> Option<&'a str> {
     if ptr.is_null() {

@@ -313,7 +313,7 @@ use windows_sys::Win32::Foundation::HINSTANCE;
 
 /// Windows BOOL: `i32` underneath. windows-sys 0.61 doesn't
 /// re-export the alias.
-type BOOL = i32;
+type Bool = i32;
 
 const DLL_PROCESS_ATTACH: u32 = 1;
 const DLL_THREAD_ATTACH: u32 = 2;
@@ -327,7 +327,7 @@ pub extern "system" fn DllMain(
     hinst: HINSTANCE,
     reason: u32,
     _reserved: *mut std::ffi::c_void,
-) -> BOOL {
+) -> Bool {
     match reason {
         DLL_PROCESS_ATTACH => {
             // Hand the HMODULE to modforge's logger so dll_dir()

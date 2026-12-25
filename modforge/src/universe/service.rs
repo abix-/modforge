@@ -354,13 +354,16 @@ impl Shipment<'_> {
     pub fn dispatch(
         &self,
         town: &mut UniverseSim,
-        worker: super::trade::Representative,
-        items: &crate::item::ItemRegistry,
+        ctx: DispatchContext<'_>,
         bag: &mut crate::item::Inventory,
-        tick: u64,
-        pickup: Option<super::farm::FarmUse<'_>>,
         produce: impl FnOnce(&mut UniverseSim, &mut crate::item::Inventory) -> Result<(), String>,
     ) -> Result<(), String> {
+        let DispatchContext {
+            worker,
+            items,
+            tick,
+            pickup,
+        } = ctx;
         if !town.npc_finances.represents_worker(worker) {
             return Err("The carrier changed. Pick up the delivery again.".into());
         }
@@ -1208,14 +1211,17 @@ impl UniverseSim {
     /// completed crowd out a reachable alternative.
     pub fn choose_delivery<Site: Copy, Position>(
         &self,
-        actor: u64,
-        working: bool,
+        choice: DeliveryChoice,
         sites: &[Site],
-        rotation: usize,
         locate: impl Fn(Site) -> Option<Position>,
         offer: impl Fn(Site) -> Option<(Site, Option<u64>)>,
         reserved: impl Fn(u64) -> bool,
     ) -> Option<(Site, Position, Option<u64>)> {
+        let DeliveryChoice {
+            actor,
+            working,
+            rotation,
+        } = choice;
         if working
             || sites.is_empty()
             || self.labor.active_delivery_for(actor).is_some()
@@ -1258,19 +1264,69 @@ pub struct Care {
     pub xp: Option<(crate::skill_tree::Discipline, f32)>,
 }
 
+/// Carrier and timing inputs for [`DeliveryRoute::dispatch`].
+pub struct DispatchContext<'a> {
+    pub worker: super::trade::Representative,
+    pub items: &'a crate::item::ItemRegistry,
+    pub tick: u64,
+    pub pickup: Option<super::farm::FarmUse<'a>>,
+}
+
+/// Candidate actor state for [`UniverseSim::choose_delivery`].
+#[derive(Clone, Copy, Debug)]
+pub struct DeliveryChoice {
+    pub actor: u64,
+    pub working: bool,
+    pub rotation: usize,
+}
+
+/// Activity metadata for [`UniverseSim::earned_at`].
+#[derive(Clone, Copy, Debug)]
+pub struct EarnedActivity<'a> {
+    pub account: u64,
+    pub household: u64,
+    pub participant: (u64, &'a str),
+    pub activity: &'a str,
+    pub site: [i32; 3],
+    pub tick: u64,
+}
+
+/// Recipient metadata for [`UniverseSim::apply_care`].
+#[derive(Clone, Copy, Debug)]
+pub struct CareRecipient {
+    pub citizen: u64,
+    pub account: u64,
+    pub household: u64,
+    pub tick: u64,
+}
+
+/// Acoustic alert parameters for [`UniverseSim::hear_alert`].
+#[derive(Clone, Copy, Debug)]
+pub struct AlertSound<'a> {
+    pub actor: u64,
+    pub at: Vec3,
+    pub source: Vec3,
+    pub radius: f32,
+    pub kind: &'a str,
+    pub tick: u64,
+}
+
 impl UniverseSim {
     /// Award the acting account only after success. Solo activities remember
     /// the worker, paired activities remember the partner for the next visit.
     pub fn earned_at(
         &mut self,
-        account: u64,
-        household: u64,
-        participant: (u64, &str),
-        activity: &str,
-        site: [i32; 3],
-        tick: u64,
+        earned: EarnedActivity<'_>,
         awards: &[(crate::skill_tree::Discipline, u32)],
     ) {
+        let EarnedActivity {
+            account,
+            household,
+            participant,
+            activity,
+            site,
+            tick,
+        } = earned;
         let skills = self.skills_for(account, household);
         let mut total = 0u32;
         for &(discipline, points) in awards {
@@ -1285,13 +1341,16 @@ impl UniverseSim {
     pub fn apply_care(
         &mut self,
         care: &Care,
-        citizen: u64,
-        account: u64,
-        household: u64,
-        tick: u64,
+        recipient: CareRecipient,
         person: &mut crate::persona::Persona,
         hp: Option<&mut crate::combat::Health>,
     ) {
+        let CareRecipient {
+            citizen,
+            account,
+            household,
+            tick,
+        } = recipient;
         use crate::survival::Need;
         if let Some(cozy) = care.cozy {
             self.flourishing.apply_cozy_verb(citizen, cozy, None, tick);
@@ -1751,15 +1810,18 @@ impl UniverseSim {
 
     pub fn hear_alert(
         &mut self,
-        actor: u64,
-        at: Vec3,
-        source: Vec3,
-        radius: f32,
-        kind: &str,
-        tick: u64,
+        alert: AlertSound<'_>,
         person: &mut crate::persona::Persona,
         condition: Option<&mut crate::survival::Condition>,
     ) -> bool {
+        let AlertSound {
+            actor,
+            at,
+            source,
+            radius,
+            kind,
+            tick,
+        } = alert;
         if !radius.is_finite()
             || radius < 0.0
             || !at.is_finite()

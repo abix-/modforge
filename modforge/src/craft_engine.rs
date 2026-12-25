@@ -1735,14 +1735,14 @@ mod tests {
         let dough = MaterialSample::wheat_dough("sunlit_farm", 0.90, 44);
 
         let under = run_process(
-            &[dough.clone()],
+            std::slice::from_ref(&dough),
             base_params(ProcessKind::HeatSmelt, 110.0, 15.0, ToolingTier::HandTools),
             1,
             5,
         )
         .unwrap();
         let artisan = run_process(
-            &[dough.clone()],
+            std::slice::from_ref(&dough),
             base_params(ProcessKind::HeatSmelt, 210.0, 20.0, ToolingTier::BenchJigs),
             1,
             5,

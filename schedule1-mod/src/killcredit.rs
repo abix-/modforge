@@ -69,10 +69,12 @@ fn npc_ptr(health_h: i32) -> Option<i64> {
     npc_info(health_h).map(|(ptr, _, _)| ptr)
 }
 
+type NpcInfo = (i64, Option<(f64, f64, f64)>, f32);
+
 /// Pointer, world position, and max health of the NPC behind an
 /// NPCHealth ctx handle (releases every handle it takes).
 /// Stays here because these exact fields feed Schedule 1's rewards and war; Unityforge owns object invocation and handle lifetime.
-fn npc_info(health_h: i32) -> Option<(i64, Option<(f64, f64, f64)>, f32)> {
+fn npc_info(health_h: i32) -> Option<NpcInfo> {
     if health_h == 0 {
         return None;
     }
@@ -87,14 +89,14 @@ fn npc_info(health_h: i32) -> Option<(i64, Option<(f64, f64, f64)>, f32)> {
     let mut pos = None;
     if let Some(h) = mono::json_handle(&v) {
         let npc = mono::owned_object(h);
-        if let Ok(t) = npc.read_field("transform") {
-            if let Some(th) = mono::json_handle(&t) {
-                let transform = mono::owned_object(th);
-                pos = transform
-                    .invoke("get_position", &Json::Array(vec![]))
-                    .ok()
-                    .and_then(|p| parse_vec3(&p));
-            }
+        if let Ok(t) = npc.read_field("transform")
+            && let Some(th) = mono::json_handle(&t)
+        {
+            let transform = mono::owned_object(th);
+            pos = transform
+                .invoke("get_position", &Json::Array(vec![]))
+                .ok()
+                .and_then(|p| parse_vec3(&p));
         }
     }
     Some((ptr, pos, max_health))

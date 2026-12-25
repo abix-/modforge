@@ -188,10 +188,10 @@ pub fn sidecar_path(channel: u32) -> PathBuf {
     let cwd_path = std::env::current_dir()
         .ok()
         .map(|p| p.join("save").join(&filename));
-    if let Some(p) = cwd_path {
-        if p.parent().map(|d| d.is_dir()).unwrap_or(false) {
-            return p;
-        }
+    if let Some(p) = cwd_path
+        && p.parent().map(|d| d.is_dir()).unwrap_or(false)
+    {
+        return p;
     }
     let dll_dir = modforge::log::dll_dir_wait(std::time::Duration::from_secs(1))
         .unwrap_or_else(|| PathBuf::from("."));
@@ -491,8 +491,7 @@ unsafe extern "system" fn horse_writer_handler(horse: *mut c_void) {
 
 #[inline(never)]
 fn append_horse_record(horse_id: u64) {
-    let genome =
-        genes::get_horse_ext_genome(horse_id).unwrap_or_else(|| genes::ExtHorseGenome::empty());
+    let genome = genes::get_horse_ext_genome(horse_id).unwrap_or_else(genes::ExtHorseGenome::empty);
     let mut slot = writer_slot().lock();
     let Some(state) = slot.as_mut() else {
         // No open writer (vanilla called per-horse writer outside a
@@ -761,14 +760,14 @@ pub fn arm() -> anyhow::Result<()> {
     Ok(())
 }
 
-fn arm_one<F: Copy>(
+fn arm_one<F>(
     name: &'static str,
     runtime_addr: usize,
     slot: &AtomicPtr<GenericDetour<F>>,
     handler: F,
 ) -> anyhow::Result<()>
 where
-    F: retour::Function,
+    F: Copy + retour::Function,
 {
     if !slot.load(Ordering::Acquire).is_null() {
         anyhow::bail!("{name}: already armed");

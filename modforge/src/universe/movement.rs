@@ -90,7 +90,17 @@ impl EscortProgress {
         room: super::space::StandingRoom,
         scene: &dyn super::access::Scene,
     ) -> EscortStep {
-        let step = order.step(actor, feet, partner, interrupted, live, room, scene);
+        let step = order.step(
+            EscortState {
+                actor,
+                feet,
+                partner,
+                interrupted,
+            },
+            live,
+            room,
+            scene,
+        );
         let Some((other, there)) = partner else {
             return step;
         };
@@ -100,7 +110,17 @@ impl EscortProgress {
         let Some(trip @ Escort::Lead { .. }) = lead else {
             return EscortStep::End(EscortEnd::Interrupted);
         };
-        let decision = trip.step(other, there, Some((actor, feet)), false, live, room, scene);
+        let decision = trip.step(
+            EscortState {
+                actor: other,
+                feet: there,
+                partner: Some((actor, feet)),
+                interrupted: false,
+            },
+            live,
+            room,
+            scene,
+        );
         match self.observe(trip, decision, who, there, feet, now) {
             end @ EscortStep::End(_) => end,
             _ => step,
@@ -152,17 +172,29 @@ impl EscortProgress {
     }
 }
 
+/// Actor and partner positions passed to [`Escort::step`].
+#[derive(Clone, Copy, Debug)]
+pub struct EscortState<H> {
+    pub actor: H,
+    pub feet: Vec3,
+    pub partner: Option<(H, Vec3)>,
+    pub interrupted: bool,
+}
+
 impl Escort {
     pub fn step<H: Copy + Eq + std::hash::Hash>(
         self,
-        actor: H,
-        feet: Vec3,
-        partner: Option<(H, Vec3)>,
-        interrupted: bool,
+        state: EscortState<H>,
         live: &super::space::ActorSpatialIndex<H>,
         room: super::space::StandingRoom,
         scene: &dyn super::access::Scene,
     ) -> EscortStep {
+        let EscortState {
+            actor,
+            feet,
+            partner,
+            interrupted,
+        } = state;
         use super::access::Reach;
         use EscortStep::{End, Wait, Walk};
         if interrupted {
@@ -750,7 +782,7 @@ pub fn roadside(
             })
         })
         .filter(|p| p.distance_squared(destination) <= range * range)
-        .filter_map(|p| landing(p));
+        .filter_map(landing);
     best_available(spaces, |at| {
         Some((
             at.xz().distance_squared(destination),
@@ -792,19 +824,31 @@ pub enum Support {
     Patch { centre: Vec3, radius: f32 },
 }
 
+/// Target footprint parameters for [`Support::arrival`].
+#[derive(Clone, Copy, Debug)]
+pub struct ArrivalSearch {
+    pub anchor: Vec3,
+    pub offset: Vec2,
+    pub width: f32,
+    pub try_centre: bool,
+}
+
 impl Support {
     /// Search without publishing a position. A preview and a later commit
     /// must apply the same floor, obstruction and occupancy checks.
     pub fn arrival(
         self,
-        anchor: Vec3,
-        offset: Vec2,
-        width: f32,
-        try_centre: bool,
+        search: ArrivalSearch,
         mut supported: impl FnMut(Self, Vec3) -> Option<Vec3>,
         mut clear: impl FnMut(Vec3) -> bool,
         mut passage: impl FnMut(Vec3) -> bool,
     ) -> Option<Vec3> {
+        let ArrivalSearch {
+            anchor,
+            offset,
+            width,
+            try_centre,
+        } = search;
         if !anchor.is_finite() || width <= 0.0 || !width.is_finite() {
             return None;
         }

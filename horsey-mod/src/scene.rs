@@ -110,8 +110,9 @@ pub fn truck_pos() -> Option<(f32, f32)> {
     if t == 0 {
         return None;
     }
-    // SAFETY: truck_ptr ensures +0x34 is readable; +0x28/+0x2c are earlier.
+    // SAFETY: truck_ptr ensures +0x34 is readable; +0x28 is earlier.
     let x = unsafe { *((t + TRUCK_POS_X_OFF) as *const f32) };
+    // SAFETY: truck_ptr ensures +0x34 is readable; +0x2c is earlier.
     let y = unsafe { *((t + TRUCK_POS_Y_OFF) as *const f32) };
     Some((x, y))
 }
@@ -122,7 +123,9 @@ pub fn truck_vel() -> Option<(f32, f32)> {
     if t == 0 {
         return None;
     }
+    // SAFETY: truck_ptr ensures +0x34 is readable; +0x30 is earlier.
     let x = unsafe { *((t + TRUCK_VEL_X_OFF) as *const f32) };
+    // SAFETY: truck_ptr ensures +0x34 is readable.
     let y = unsafe { *((t + TRUCK_VEL_Y_OFF) as *const f32) };
     Some((x, y))
 }
@@ -140,7 +143,9 @@ pub fn camera() -> Option<(f32, f32)> {
     if !modforge::winproc::is_addr_readable(ms + MS_CAMERA_Y_OFF + 4) {
         return None;
     }
+    // SAFETY: readability through MS_CAMERA_Y_OFF + 4 checked above.
     let x = unsafe { *((ms + MS_CAMERA_X_OFF) as *const f32) };
+    // SAFETY: readability through MS_CAMERA_Y_OFF + 4 checked above.
     let y = unsafe { *((ms + MS_CAMERA_Y_OFF) as *const f32) };
     Some((x, y))
 }
@@ -154,6 +159,7 @@ pub fn map_active() -> Option<bool> {
     if !modforge::winproc::is_addr_readable(ms + MS_MAP_ACTIVE_OFF) {
         return None;
     }
+    // SAFETY: ms + MS_MAP_ACTIVE_OFF readability checked above.
     let b = unsafe { *((ms + MS_MAP_ACTIVE_OFF) as *const u8) };
     Some(b != 0)
 }
@@ -186,6 +192,7 @@ pub fn active_scene_handler() -> usize {
     if !modforge::winproc::is_addr_readable(entry_slot) {
         return 0;
     }
+    // SAFETY: entry_slot readability checked above.
     let handler = unsafe { *(entry_slot as *const usize) };
     if handler == 0 || !modforge::winproc::is_addr_readable(handler + SH_MODAL_OFF) {
         return 0;
@@ -198,6 +205,7 @@ pub fn scene_handler_self_id(sh: usize) -> Option<i32> {
     if sh == 0 {
         return None;
     }
+    // SAFETY: sh is a live scene-handler pointer (checked through SH_MODAL_OFF in active_scene_handler).
     Some(unsafe { *((sh + SH_SCENE_ID_OFF) as *const i32) })
 }
 
@@ -211,14 +219,16 @@ fn read_msvc_string(base: usize, off: usize) -> Option<String> {
     if !modforge::winproc::is_addr_readable(entry + 0x20) {
         return None;
     }
-    // SAFETY: readability checked.
+    // SAFETY: readability through entry + 0x20 checked above.
     let size = unsafe { *((entry + 0x10) as *const usize) };
+    // SAFETY: readability through entry + 0x20 checked above.
     let cap = unsafe { *((entry + 0x18) as *const usize) };
     if size == 0 || size > 1024 {
         return Some(String::new());
     }
     let data_ptr = if cap > 15 {
         // Heap string: first 8 bytes are a pointer to the buffer.
+        // SAFETY: readability through entry + 0x20 checked above.
         let p = unsafe { *(entry as *const usize) };
         if p == 0 || !modforge::winproc::is_addr_readable(p + size) {
             return None;
@@ -255,6 +265,7 @@ pub fn scene_selected_entity(sh: usize) -> Option<usize> {
     if !modforge::winproc::is_addr_readable(sh + SH_SELECTED_ENT_OFF) {
         return None;
     }
+    // SAFETY: sh + SH_SELECTED_ENT_OFF readability checked above.
     let p = unsafe { *((sh + SH_SELECTED_ENT_OFF) as *const usize) };
     if p == 0 { None } else { Some(p) }
 }
@@ -267,6 +278,7 @@ pub fn scene_modal_visible(sh: usize) -> Option<bool> {
     if !modforge::winproc::is_addr_readable(sh + SH_MODAL_OFF) {
         return None;
     }
+    // SAFETY: sh + SH_MODAL_OFF readability checked above.
     Some(unsafe { *((sh + SH_MODAL_OFF) as *const u8) } != 0)
 }
 

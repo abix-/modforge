@@ -1159,13 +1159,13 @@ impl Equipment {
 
     /// The one way an item goes on: into the first free slot. With every
     /// slot full it is handed back.
-    pub fn wear(&mut self, stack: ItemStack) -> Result<(), ItemStack> {
+    pub fn wear(&mut self, stack: ItemStack) -> Result<(), Box<ItemStack>> {
         match self.slots.iter_mut().find(|s| s.is_none()) {
             Some(free) => {
                 *free = Some(stack);
                 Ok(())
             }
-            None => Err(stack),
+            None => Err(Box::new(stack)),
         }
     }
 
@@ -1265,7 +1265,7 @@ impl Inventory {
             }
         }
         merged.sort_by(|a, b| a.item.cmp(&b.item).then_with(|| b.count.cmp(&a.count)));
-        for (slot, stack) in self.slots.iter_mut().zip(merged.into_iter()) {
+        for (slot, stack) in self.slots.iter_mut().zip(merged) {
             *slot = Some(stack);
         }
     }
@@ -1629,7 +1629,8 @@ mod tests {
 
         // A pipe with nails hits harder than a plain pipe, at the same reach.
         let plain_pipe = create_layered(&pipe, &[], &layers, 1, &[], 0.0, 1).unwrap();
-        let nailed = create_layered(&pipe, &[nails.clone()], &layers, 1, &[], 0.0, 1).unwrap();
+        let nailed =
+            create_layered(&pipe, std::slice::from_ref(&nails), &layers, 1, &[], 0.0, 1).unwrap();
         assert_eq!(nailed.layers, ["nails"]);
         let fights =
             |def: &ItemDef, stack: &ItemStack| numbers_of(def, stack, &layers).combat.unwrap();
@@ -1647,13 +1648,25 @@ mod tests {
         );
 
         // A long pole reaches farther than a wooden handle, the same head on each.
-        let on_pole = create_layered(&pole, &[nails.clone()], &layers, 1, &[], 0.0, 1).unwrap();
-        let on_wooden = create_layered(&wooden, &[nails.clone()], &layers, 1, &[], 0.0, 1).unwrap();
+        let on_pole =
+            create_layered(&pole, std::slice::from_ref(&nails), &layers, 1, &[], 0.0, 1).unwrap();
+        let on_wooden = create_layered(
+            &wooden,
+            std::slice::from_ref(&nails),
+            &layers,
+            1,
+            &[],
+            0.0,
+            1,
+        )
+        .unwrap();
         assert!(fights(&pole, &on_pole).reach > fights(&wooden, &on_wooden).reach);
 
         // A can is one layer, itself: it takes no head, and a pipe takes one head only.
         let can = def("canned food");
-        assert!(create_layered(&can, &[nails.clone()], &layers, 1, &[], 0.0, 1).is_err());
+        assert!(
+            create_layered(&can, std::slice::from_ref(&nails), &layers, 1, &[], 0.0, 1).is_err()
+        );
         assert!(create_layered(&pipe, &[nails.clone(), nails], &layers, 1, &[], 0.0, 1).is_err());
         assert!(
             create_layered(&pipe, &["gold".to_string()], &layers, 1, &[], 0.0, 1).is_err(),
@@ -1785,8 +1798,8 @@ mod tests {
         );
         assert_eq!(inv.slots.len(), BASE_INVENTORY_SLOTS + 14);
         let fill_n = BASE_INVENTORY_SLOTS + 4;
-        for i in 0..fill_n {
-            inv.slots[i] = Some(create(&def("scrap"), 1, &[], 0.0, 100 + i as u64));
+        for (i, slot) in inv.slots.iter_mut().enumerate().take(fill_n) {
+            *slot = Some(create(&def("scrap"), 1, &[], 0.0, 100 + i as u64));
         }
         gear.take_off(1);
         gear.take_off(2);

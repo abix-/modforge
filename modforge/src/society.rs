@@ -54,20 +54,31 @@ pub struct MediaNetwork {
     pub stories: Vec<BroadcastStory>,
 }
 
+/// Story submission parameters for [`MediaNetwork::publish`].
+#[derive(Clone, Debug)]
+pub struct BroadcastPost<'a> {
+    pub outlet: &'a str,
+    pub owner: &'a str,
+    pub kind: BroadcastKind,
+    pub target: &'a str,
+    pub reach: f32,
+    pub day: u32,
+    pub headline: String,
+}
+
 impl MediaNetwork {
     /// Publish a story; smear campaigns erode target government legitimacy,
     /// while leaked evidence files real dirt directly onto the trial docket.
-    pub fn publish(
-        &mut self,
-        outlet: &str,
-        owner: &str,
-        kind: BroadcastKind,
-        target: &str,
-        reach: f32,
-        day: u32,
-        headline: impl Into<String>,
-        gov: Option<&mut Government>,
-    ) -> u64 {
+    pub fn publish(&mut self, post: BroadcastPost<'_>, gov: Option<&mut Government>) -> u64 {
+        let BroadcastPost {
+            outlet,
+            owner,
+            kind,
+            target,
+            reach,
+            day,
+            headline,
+        } = post;
         self.next_id += 1;
         let id = self.next_id;
         let r = reach.clamp(0.1, 1.0);
@@ -409,24 +420,28 @@ mod tests {
         let mut media = MediaNetwork::default();
         let before_leg = govs["alien_network"].legitimacy;
         media.publish(
-            "Underground Wire",
-            "player",
-            BroadcastKind::SmearCampaign,
-            "alien_network",
-            0.9,
-            1,
-            "Board Scandal!",
+            BroadcastPost {
+                outlet: "Underground Wire",
+                owner: "player",
+                kind: BroadcastKind::SmearCampaign,
+                target: "alien_network",
+                reach: 0.9,
+                day: 1,
+                headline: "Board Scandal!".into(),
+            },
             govs.get_mut("alien_network"),
         );
         assert!(govs["alien_network"].legitimacy < before_leg);
         media.publish(
-            "Underground Wire",
-            "player",
-            BroadcastKind::LeakedEvidence,
-            "alien_network",
-            0.8,
-            2,
-            "Leaked Ledger!",
+            BroadcastPost {
+                outlet: "Underground Wire",
+                owner: "player",
+                kind: BroadcastKind::LeakedEvidence,
+                target: "alien_network",
+                reach: 0.8,
+                day: 2,
+                headline: "Leaked Ledger!".into(),
+            },
             govs.get_mut("alien_network"),
         );
         assert!(!govs["alien_network"].docket.is_empty());

@@ -114,6 +114,12 @@ impl<K: Copy + Eq, const N: usize> RecentRing<K, N> {
     }
 }
 
+impl<K: Copy + Eq, const N: usize> Default for RecentRing<K, N> {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 /// `Ring<T>` + automatic push-counter + peak high-watermark tracking.
 ///
 /// Replaces the boilerplate of pairing a [`Ring`] with two

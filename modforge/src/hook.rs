@@ -63,6 +63,8 @@ impl<F: Function> Hook<F> {
         target_addr: usize,
         replacement: F,
     ) -> anyhow::Result<Self> {
+        // SAFETY: `F: retour::Function` is a function pointer whose size and ABI match `usize`
+        // on 64-bit targets, and the caller guarantees `target_addr` points to a function with ABI `F`.
         let target: F = unsafe { std::mem::transmute_copy(&target_addr) };
         // SAFETY: caller ensures target_addr matches F's ABI and points
         // to patchable code. retour copies the prologue + writes a jmp.
@@ -146,8 +148,84 @@ pub fn registry() -> Vec<HookInfo> {
 /// ```
 #[macro_export]
 macro_rules! call_original {
-    ($hook:expr $(, $arg:expr )* $(,)?) => {{
+    ($hook:expr $(,)?) => {{
         let __hook = &$hook;
-        $crate::seh::guard(|| unsafe { __hook.detour().call($($arg),*) })
+        $crate::seh::guard(|| {
+            // SAFETY: `Hook::install` validated the target ABI and installed the detour.
+            unsafe { __hook.detour().call() }
+        })
+    }};
+    ($hook:expr, $a0:expr $(,)?) => {{
+        let __hook = &$hook;
+        let __a0 = $a0;
+        $crate::seh::guard(|| {
+            // SAFETY: `Hook::install` validated the target ABI and installed the detour.
+            unsafe { __hook.detour().call(__a0) }
+        })
+    }};
+    ($hook:expr, $a0:expr, $a1:expr $(,)?) => {{
+        let __hook = &$hook;
+        let (__a0, __a1) = ($a0, $a1);
+        $crate::seh::guard(|| {
+            // SAFETY: `Hook::install` validated the target ABI and installed the detour.
+            unsafe { __hook.detour().call(__a0, __a1) }
+        })
+    }};
+    ($hook:expr, $a0:expr, $a1:expr, $a2:expr $(,)?) => {{
+        let __hook = &$hook;
+        let (__a0, __a1, __a2) = ($a0, $a1, $a2);
+        $crate::seh::guard(|| {
+            // SAFETY: `Hook::install` validated the target ABI and installed the detour.
+            unsafe { __hook.detour().call(__a0, __a1, __a2) }
+        })
+    }};
+    ($hook:expr, $a0:expr, $a1:expr, $a2:expr, $a3:expr $(,)?) => {{
+        let __hook = &$hook;
+        let (__a0, __a1, __a2, __a3) = ($a0, $a1, $a2, $a3);
+        $crate::seh::guard(|| {
+            // SAFETY: `Hook::install` validated the target ABI and installed the detour.
+            unsafe { __hook.detour().call(__a0, __a1, __a2, __a3) }
+        })
+    }};
+    ($hook:expr, $a0:expr, $a1:expr, $a2:expr, $a3:expr, $a4:expr $(,)?) => {{
+        let __hook = &$hook;
+        let (__a0, __a1, __a2, __a3, __a4) = ($a0, $a1, $a2, $a3, $a4);
+        $crate::seh::guard(|| {
+            // SAFETY: `Hook::install` validated the target ABI and installed the detour.
+            unsafe { __hook.detour().call(__a0, __a1, __a2, __a3, __a4) }
+        })
+    }};
+    ($hook:expr, $a0:expr, $a1:expr, $a2:expr, $a3:expr, $a4:expr, $a5:expr $(,)?) => {{
+        let __hook = &$hook;
+        let (__a0, __a1, __a2, __a3, __a4, __a5) = ($a0, $a1, $a2, $a3, $a4, $a5);
+        $crate::seh::guard(|| {
+            // SAFETY: `Hook::install` validated the target ABI and installed the detour.
+            unsafe { __hook.detour().call(__a0, __a1, __a2, __a3, __a4, __a5) }
+        })
+    }};
+    ($hook:expr, $a0:expr, $a1:expr, $a2:expr, $a3:expr, $a4:expr, $a5:expr, $a6:expr $(,)?) => {{
+        let __hook = &$hook;
+        let (__a0, __a1, __a2, __a3, __a4, __a5, __a6) = ($a0, $a1, $a2, $a3, $a4, $a5, $a6);
+        $crate::seh::guard(|| {
+            // SAFETY: `Hook::install` validated the target ABI and installed the detour.
+            unsafe {
+                __hook
+                    .detour()
+                    .call(__a0, __a1, __a2, __a3, __a4, __a5, __a6)
+            }
+        })
+    }};
+    ($hook:expr, $a0:expr, $a1:expr, $a2:expr, $a3:expr, $a4:expr, $a5:expr, $a6:expr, $a7:expr $(,)?) => {{
+        let __hook = &$hook;
+        let (__a0, __a1, __a2, __a3, __a4, __a5, __a6, __a7) =
+            ($a0, $a1, $a2, $a3, $a4, $a5, $a6, $a7);
+        $crate::seh::guard(|| {
+            // SAFETY: `Hook::install` validated the target ABI and installed the detour.
+            unsafe {
+                __hook
+                    .detour()
+                    .call(__a0, __a1, __a2, __a3, __a4, __a5, __a6, __a7)
+            }
+        })
     }};
 }

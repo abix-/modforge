@@ -443,7 +443,7 @@ duration_ms?: u32, steps?: u32, backend?: l1|l2, hwnd?: hex, mods?: [shift|ctrl]
                     Backend::L2 => {
                         let h = resolve_l2_hwnd(args)?;
                         let mk_extra = l2::modifier_mask(shift, ctrl);
-                        l2::drag(h, button, x1, y1, x2, y2, duration_ms, steps, mk_extra)?;
+                        l2::drag(h, button, (x1, y1), (x2, y2), duration_ms, steps, mk_extra)?;
                     }
                     Backend::L3 => {
                         // No L3 drag trait method yet; the surface uses
@@ -595,6 +595,7 @@ This is the in-process shortcut for tests / cmdlets running INSIDE the game.",
             "",
             |_args| {
                 use windows_sys::Win32::System::Threading::GetCurrentProcessId;
+                // SAFETY: `GetCurrentProcessId` takes no arguments and has no preconditions.
                 let pid = unsafe { GetCurrentProcessId() };
                 match super::find_hwnd_by_pid(pid) {
                     Some(h) => Ok(json!({"hwnd": format!("0x{:x}", h as usize), "pid": pid})),

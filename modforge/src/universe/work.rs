@@ -575,16 +575,19 @@ impl UniverseSim {
     /// Never look up the eater from a purchase receipt.
     pub fn eat_serving(
         &mut self,
-        eater: super::trade::Representative,
-        household: u64,
+        meal: ServingMeal,
         bag: &mut Inventory,
-        slot: usize,
         items: &ItemRegistry,
-        tick: u64,
         person: &mut crate::persona::Persona,
         hp: &mut crate::combat::Health,
         benefits: impl FnOnce(&str, &str) -> Care,
     ) -> Option<String> {
+        let ServingMeal {
+            eater,
+            household,
+            slot,
+            tick,
+        } = meal;
         if hp.is_dead() {
             return None;
         }
@@ -607,10 +610,12 @@ impl UniverseSim {
         hp.current = (hp.current + healing).min(hp.max);
         self.apply_care(
             &care,
-            eater.citizen,
-            eater.account,
-            household,
-            tick,
+            super::service::CareRecipient {
+                citizen: eater.citizen,
+                account: eater.account,
+                household,
+                tick,
+            },
             person,
             Some(hp),
         );
@@ -831,16 +836,19 @@ impl UniverseSim {
     /// switch from public stock to personal materials.
     pub fn process_workshop_order(
         &mut self,
-        worker: super::trade::Representative,
-        pos: [f32; 3],
+        order: WorkshopOrder<'_>,
         bag: &mut Inventory,
         carried: &mut WorkshopStock,
-        day: u32,
-        producer: &str,
-        shelf: &str,
-        treasury: &str,
-        expected: WorkshopOffer,
     ) -> Result<String, String> {
+        let WorkshopOrder {
+            worker,
+            pos,
+            day,
+            producer,
+            shelf,
+            treasury,
+            expected,
+        } = order;
         use crate::craft_engine::ToolingTier;
         let (current, name) =
             self.workshop_offer(worker, pos, bag, Some(carried), producer, shelf)?;
@@ -873,12 +881,14 @@ impl UniverseSim {
             ..
         } = current;
         let royalty = self.install_product(
-            worker.citizen,
-            pos,
+            InstallRequest {
+                actor: worker.citizen,
+                pos,
+                input: ("scrap", 1),
+                workshop: Workshop::Factory { shelf },
+                reserve: None,
+            },
             bag,
-            ("scrap", 1),
-            Workshop::Factory { shelf },
-            None,
             |engine, _| {
                 let mut stock = samples.clone();
                 let mut report = engine.run_org_production_batch(
@@ -1035,17 +1045,20 @@ impl UniverseSim {
     /// before running the process. Only installed assemblies supply rules.
     pub fn install_product<T>(
         &mut self,
-        actor: u64,
-        pos: [f32; 3],
+        req: InstallRequest<'_>,
         bag: &mut Inventory,
-        input: (&str, u32),
-        workshop: Workshop<'_>,
-        reserve: Option<super::recovery::ShelterStock>,
         produce: impl FnOnce(
             &mut crate::craft_engine::CraftEngine,
             &mut crate::causal_bus::CausalBus,
         ) -> Result<(crate::craft_engine::PartGraph, T), String>,
     ) -> Result<T, String> {
+        let InstallRequest {
+            actor,
+            pos,
+            input,
+            workshop,
+            reserve,
+        } = req;
         let Installation {
             maker_id,
             id,
@@ -1125,14 +1138,17 @@ impl UniverseSim {
     pub fn settle_work<K: Recipe>(
         &mut self,
         job: &Activity<K>,
-        now: u64,
-        household: u64,
+        ctx: WorkSettlement<'_>,
         bag: &mut Inventory,
-        items: &ItemRegistry,
-        shipment: Option<super::service::Shipment<'_>>,
         person: &mut crate::persona::Persona,
         health: Option<&mut crate::combat::Health>,
     ) -> Result<(), String> {
+        let WorkSettlement {
+            now,
+            household,
+            items,
+            shipment,
+        } = ctx;
         let worker = super::trade::Representative {
             account: job.account,
             citizen: job.citizen,
@@ -1149,9 +1165,19 @@ impl UniverseSim {
             if route.farm.is_some() {
                 return Err("Farm pickups are not processed goods.".into());
             }
-            route.dispatch(self, worker, items, bag, now, None, |town, staged| {
-                ActivitySpec { goods: &[], ..spec }.settle(job, now, town, staged, items, name)
-            })?;
+            route.dispatch(
+                self,
+                super::service::DispatchContext {
+                    worker,
+                    items,
+                    tick: now,
+                    pickup: None,
+                },
+                bag,
+                |town, staged| {
+                    ActivitySpec { goods: &[], ..spec }.settle(job, now, town, staged, items, name)
+                },
+            )?;
         } else {
             spec.settle(job, now, self, bag, items, name)?;
         }
@@ -1211,15 +1237,56 @@ impl UniverseSim {
         if let Some(care) = job.recipe.care() {
             self.apply_care(
                 &care,
-                job.citizen,
-                job.account,
-                household,
-                now,
+                super::service::CareRecipient {
+                    citizen: job.citizen,
+                    account: job.account,
+                    household,
+                    tick: now,
+                },
                 person,
                 health,
             );
         }
     }
+}
+
+/// Eater and slot details for [`UniverseSim::eat_serving`].
+#[derive(Clone, Copy, Debug)]
+pub struct ServingMeal {
+    pub eater: super::trade::Representative,
+    pub household: u64,
+    pub slot: usize,
+    pub tick: u64,
+}
+
+/// Order parameters for [`UniverseSim::process_workshop_order`].
+#[derive(Clone, Copy, Debug)]
+pub struct WorkshopOrder<'a> {
+    pub worker: super::trade::Representative,
+    pub pos: [f32; 3],
+    pub day: u32,
+    pub producer: &'a str,
+    pub shelf: &'a str,
+    pub treasury: &'a str,
+    pub expected: WorkshopOffer,
+}
+
+/// Installation target details for [`UniverseSim::install_product`].
+#[derive(Clone, Copy, Debug)]
+pub struct InstallRequest<'a> {
+    pub actor: u64,
+    pub pos: [f32; 3],
+    pub input: (&'a str, u32),
+    pub workshop: Workshop<'a>,
+    pub reserve: Option<super::recovery::ShelterStock>,
+}
+
+/// Settlement context for [`UniverseSim::settle_work`].
+pub struct WorkSettlement<'a> {
+    pub now: u64,
+    pub household: u64,
+    pub items: &'a ItemRegistry,
+    pub shipment: Option<super::service::Shipment<'a>>,
 }
 
 pub const WORK_SHIFT: &str = "work/shift";
@@ -1909,12 +1976,14 @@ impl<K: Recipe> WorkQueue<K> {
         let activity = request.recipe.activity();
         let after = activity.prepare(
             town,
-            request.account,
-            price,
+            crate::crafting::BatchContext {
+                account: request.account,
+                price,
+                tick: request.now,
+                site: site.unwrap_or_default(),
+            },
             bag,
             items,
-            request.now,
-            site.unwrap_or_default(),
         )?;
         if !self.pending_inputs().allows(town, activity.input) {
             return Err(

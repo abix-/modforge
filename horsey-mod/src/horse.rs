@@ -136,8 +136,9 @@ pub fn scene_pos(horse: usize) -> Option<(f32, f32)> {
     if horse == 0 {
         return None;
     }
-    // SAFETY: two f32 reads at known offsets; horse is alive.
+    // SAFETY: f32 read at known SCENE_POS_X offset; horse is alive.
     let x = unsafe { *((horse + horse_offset::SCENE_POS_X) as *const f32) };
+    // SAFETY: f32 read at known SCENE_POS_Y offset; horse is alive.
     let y = unsafe { *((horse + horse_offset::SCENE_POS_Y) as *const f32) };
     Some((x, y))
 }
@@ -191,8 +192,9 @@ pub fn name_by_id(name_id: u32) -> Option<String> {
     if !modforge::winproc::is_addr_readable(entry + 0x88) {
         return None;
     }
-    // SAFETY: entry+0x88 readability checked.
+    // SAFETY: entry+0x88 readability checked; _Mysize at +0x10 is in range.
     let size = unsafe { *((entry + 0x10) as *const usize) };
+    // SAFETY: entry+0x88 readability checked; _Myres (capacity) at +0x18 is in range.
     let cap = unsafe { *((entry + 0x18) as *const usize) };
     if size > 255 {
         return None;

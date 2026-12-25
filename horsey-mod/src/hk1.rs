@@ -94,14 +94,14 @@ pub fn load_targets() -> Targets {
         return t;
     }
     let mut t = Targets::default();
-    if let Some(path) = calib_path() {
-        if let Ok(mut f) = File::open(&path) {
-            let mut s = String::new();
-            if f.read_to_string(&mut s).is_ok() {
-                // hand-rolled parser; trivial schema, no serde dependency
-                t.truck = parse_xy(&s, "truck");
-                t.pasture = parse_xy(&s, "pasture");
-            }
+    if let Some(path) = calib_path()
+        && let Ok(mut f) = File::open(&path)
+    {
+        let mut s = String::new();
+        if f.read_to_string(&mut s).is_ok() {
+            // hand-rolled parser; trivial schema, no serde dependency
+            t.truck = parse_xy(&s, "truck");
+            t.pasture = parse_xy(&s, "pasture");
         }
     }
     *TARGETS.lock().unwrap() = Some(t);
@@ -218,8 +218,9 @@ pub fn read_cursor() -> Option<(f32, f32)> {
     if !modforge::winproc::is_addr_readable(loc + LOC_CURSOR_Y + 3) {
         return None;
     }
-    // SAFETY: range just checked.
+    // SAFETY: range through LOC_CURSOR_Y + 3 just checked.
     let x = unsafe { *((loc + LOC_CURSOR_X) as *const f32) };
+    // SAFETY: range through LOC_CURSOR_Y + 3 just checked.
     let y = unsafe { *((loc + LOC_CURSOR_Y) as *const f32) };
     Some((x, y))
 }
@@ -278,17 +279,23 @@ pub fn transfer_horse(horse_ptr: usize, dest: &str) -> Option<u8> {
     if !modforge::winproc::is_addr_readable(loc + LOC_CLICK_STATE + 3) {
         return None;
     }
-    // SAFETY: range checked.
+    // SAFETY: range through LOC_CLICK_STATE + 3 checked above; LOC_GRABBED_HORSE is within it.
     let old_grabbed = unsafe { *((loc + LOC_GRABBED_HORSE) as *const usize) };
+    // SAFETY: range through LOC_CLICK_STATE + 3 checked above; LOC_DRAG_IDX is within it.
     let old_drag_idx = unsafe { *((loc + LOC_DRAG_IDX) as *const i32) };
+    // SAFETY: range through LOC_CLICK_STATE + 3 checked above.
     let old_click = unsafe { *((loc + LOC_CLICK_STATE) as *const u32) };
+    // SAFETY: range through LOC_CLICK_STATE + 3 checked above; LOC_CURSOR_X is within it.
     let old_cx = unsafe { *((loc + LOC_CURSOR_X) as *const f32) };
+    // SAFETY: range through LOC_CLICK_STATE + 3 checked above; LOC_CURSOR_Y is within it.
     let old_cy = unsafe { *((loc + LOC_CURSOR_Y) as *const f32) };
 
     // Find the horse's index in LOC[0x130/0x138] vector. The drop-commit
     // function probably dereferences LOC.horses[drag_idx] internally,
     // so the index must be valid.
+    // SAFETY: home_loc_ptr verified readability through loc+0x300; LOC_HORSE_VEC_BEGIN is 0x130.
     let vec_begin = unsafe { *((loc + LOC_HORSE_VEC_BEGIN) as *const usize) };
+    // SAFETY: home_loc_ptr verified readability through loc+0x300; LOC_HORSE_VEC_END is 0x138.
     let vec_end = unsafe { *((loc + LOC_HORSE_VEC_END) as *const usize) };
     let drag_idx = find_horse_index(horse_ptr, vec_begin, vec_end);
     let Some(drag_idx) = drag_idx else {

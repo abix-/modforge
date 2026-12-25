@@ -1852,7 +1852,7 @@ pub mod scavenge_events {
         let h = seed
             .wrapping_mul(0x9E37_79B9_7F4A_7C15)
             .wrapping_add(day as u64 * 131);
-        let idx = if district_heat >= 0.6 && h % 2 == 0 {
+        let idx = if district_heat >= 0.6 && h.is_multiple_of(2) {
             0 // High heat biases toward muggings & street crime
         } else {
             (h % 6) as usize

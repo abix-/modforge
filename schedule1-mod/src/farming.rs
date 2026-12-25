@@ -341,35 +341,35 @@ fn load_regions() -> Result<usize, String> {
         // slice needs player-region detection; recipe in
         // tests/research_zones.rs.)
         let mut posts = Vec::new();
-        if let Ok(dl) = reg.read_field("RegionDeliveryLocations") {
-            if let Some(dlh) = mono::json_handle(&dl) {
-                let list = mono::owned_object(dlh);
-                let count = list
-                    .invoke("get_Count", &json!([]))
-                    .ok()
-                    .and_then(|v| v.as_i64())
-                    .unwrap_or(0);
-                for j in 0..count {
-                    let Ok(e) = list.invoke("get_Item", &json!([j])) else {
-                        continue;
-                    };
-                    let Some(eh) = mono::json_handle(&e) else {
-                        continue;
-                    };
-                    let loc = mono::owned_object(eh);
-                    if let Ok(t) = loc.read_field("transform") {
-                        if let Some(th) = mono::json_handle(&t) {
-                            let tr = mono::owned_object(th);
-                            if let Some((x, y, z)) = tr
-                                .invoke("get_position", &json!([]))
-                                .ok()
-                                .and_then(|p| parse_vec3(&p))
-                            {
-                                let jx = x + (fastrand::f64() - 0.5) * 2.0 * ANCHOR_JITTER;
-                                let jz = z + (fastrand::f64() - 0.5) * 2.0 * ANCHOR_JITTER;
-                                posts.push((jx, y, jz));
-                            }
-                        }
+        if let Ok(dl) = reg.read_field("RegionDeliveryLocations")
+            && let Some(dlh) = mono::json_handle(&dl)
+        {
+            let list = mono::owned_object(dlh);
+            let count = list
+                .invoke("get_Count", &json!([]))
+                .ok()
+                .and_then(|v| v.as_i64())
+                .unwrap_or(0);
+            for j in 0..count {
+                let Ok(e) = list.invoke("get_Item", &json!([j])) else {
+                    continue;
+                };
+                let Some(eh) = mono::json_handle(&e) else {
+                    continue;
+                };
+                let loc = mono::owned_object(eh);
+                if let Ok(t) = loc.read_field("transform")
+                    && let Some(th) = mono::json_handle(&t)
+                {
+                    let tr = mono::owned_object(th);
+                    if let Some((x, y, z)) = tr
+                        .invoke("get_position", &json!([]))
+                        .ok()
+                        .and_then(|p| parse_vec3(&p))
+                    {
+                        let jx = x + (fastrand::f64() - 0.5) * 2.0 * ANCHOR_JITTER;
+                        let jz = z + (fastrand::f64() - 0.5) * 2.0 * ANCHOR_JITTER;
+                        posts.push((jx, y, jz));
                     }
                 }
             }
@@ -431,7 +431,8 @@ fn war_pass() -> Result<(), String> {
     // S1API-backed NpcFactory); TOTAL_LIVE_CAP is the guard.
     let now = Instant::now();
     let mut spawned = 0usize;
-    let mut wanting: Vec<(usize, f64, String, (f64, f64, f64))> = Vec::new();
+    type RegionWant = (usize, f64, String, (f64, f64, f64));
+    let mut wanting: Vec<RegionWant> = Vec::new();
     let region_count = REGIONS.lock().len();
     for idx in 0..region_count {
         let (name, rank, owner, post, ready) = {

@@ -203,7 +203,7 @@ pub mod gs_offset {
                     // after year in the struct).
                     let year_off = year() as i64;
                     let mut sorted: Vec<(i64, usize)> = hist.into_iter().collect();
-                    sorted.sort_by(|a, b| b.1.cmp(&a.1));
+                    sorted.sort_by_key(|a| std::cmp::Reverse(a.1));
                     // Find the most-frequent disp that's NOT year.
                     sorted
                         .iter()
@@ -257,7 +257,7 @@ pub mod gs_offset {
             .into_iter()
             .filter(|(v, _)| *v >= 0x200 && *v < 0x300)
             .collect();
-        top.sort_by(|a, b| b.1.cmp(&a.1));
+        top.sort_by_key(|a| std::cmp::Reverse(a.1));
         top.first().map(|&(d, _)| (d as usize, (d + 8) as usize))
     }
 
@@ -276,7 +276,7 @@ pub mod gs_offset {
             .into_iter()
             .filter(|(v, _)| *v >= 0x250 && *v < 0x270)
             .collect();
-        top.sort_by(|a, b| b.1.cmp(&a.1));
+        top.sort_by_key(|a| std::cmp::Reverse(a.1));
         top.first().map(|&(d, _)| (d as usize, (d + 8) as usize))
     }
 
@@ -310,7 +310,7 @@ pub mod gs_offset {
             .into_iter()
             .filter(|(v, _)| *v >= 0x100 && *v < 0x200)
             .collect();
-        top.sort_by(|a, b| b.1.cmp(&a.1));
+        top.sort_by_key(|a| std::cmp::Reverse(a.1));
         top.first().map(|&(d, _)| (d as usize, (d + 8) as usize))
     }
 
@@ -359,7 +359,7 @@ pub mod gs_offset {
             .into_iter()
             .filter(|(v, _)| *v >= 0x270 && *v < 0x290)
             .collect();
-        top.sort_by(|a, b| b.1.cmp(&a.1));
+        top.sort_by_key(|a| std::cmp::Reverse(a.1));
         top.first().map(|&(d, _)| (d as usize, (d + 4) as usize))
     }
 
@@ -453,11 +453,11 @@ pub mod gs_offset {
         let mut anchor: Option<usize> = None;
         for prefix in STORE_PREFIXES {
             let sig = format!("{prefix} X0x{gs_ptr:x}");
-            if let Ok(hits) = modforge::patterns::sleuth::scan_all_matches(&sig) {
-                if let Some(&a) = hits.first() {
-                    anchor = Some(a);
-                    break;
-                }
+            if let Ok(hits) = modforge::patterns::sleuth::scan_all_matches(&sig)
+                && let Some(&a) = hits.first()
+            {
+                anchor = Some(a);
+                break;
             }
         }
         let anchor = anchor?;
@@ -602,7 +602,7 @@ pub mod horse_offset {
             .into_iter()
             .filter(|(v, _)| *v >= 0x100 && *v < 0x300)
             .collect();
-        sorted.sort_by(|a, b| b.1.cmp(&a.1));
+        sorted.sort_by_key(|a| std::cmp::Reverse(a.1));
         sorted.first().map(|&(d, _)| d as usize)
     }
 
@@ -655,7 +655,7 @@ pub mod horse_offset {
                     *v >= 0x1d0 && *v < 0x210 && *v != age() as i64 && *v != max_age() as i64
                 })
                 .collect();
-            top.sort_by(|a, b| b.1.cmp(&a.1));
+            top.sort_by_key(|a| std::cmp::Reverse(a.1));
             top.first().map(|&(d, _)| d as usize).unwrap_or(NAME_ID)
         })
     }
@@ -836,7 +836,7 @@ pub mod horse_offset {
                 .into_iter()
                 .filter(|(v, _)| *v >= 0x210 && *v < 0x240)
                 .collect();
-            top.sort_by(|a, b| b.1.cmp(&a.1));
+            top.sort_by_key(|a| std::cmp::Reverse(a.1));
             top.first().map(|&(d, _)| d as usize).unwrap_or(SKILL)
         })
     }
@@ -869,7 +869,7 @@ pub mod horse_offset {
             .into_iter()
             .filter(|(v, _)| *v >= 0x240 && *v < 0x270)
             .collect();
-        top.sort_by(|a, b| b.1.cmp(&a.1));
+        top.sort_by_key(|a| std::cmp::Reverse(a.1));
         top.first().map(|&(d, _)| d as usize)
     }
 
@@ -1192,8 +1192,8 @@ pub mod fn_addr {
     /// Per-horse save loader. Mirror of `HORSE_SAVE_WRITER`. Reads
     /// the inline genome via `FUN_14006d580(horse + 0x2b8)`, then
     /// the small fields, then calls `FUN_1400b3070(horse)` at line
-    /// :65182 to regenerate render fields by re-running the engine
-    /// + consumer. Our D1/D5 detours fire during that regen, so any
+    /// :65182 to regenerate render fields by re-running the engine and
+    /// consumer. Our D1/D5 detours fire during that regen, so any
     /// ext alleles in `EXT_HORSE_GENOMES` populated BEFORE this
     /// returns get applied automatically. D4.2b sidecar-read anchor.
     /// True entry RVA derived 2026-05-15 via probe; the original
@@ -1206,15 +1206,13 @@ pub mod fn_addr {
     pub const HORSE_SAVE_LOADER: usize = 0x14006f031;
 }
 
-/// Resolve the running process's image base. Safe to call from any
-/// thread after process init.
-/// R3: pattern-scan resolution of data globals whose hardcoded RVAs
-/// can drift between Horsey.exe builds.
-///
-/// Same primitive R1/R2 use for function entries: hand a few
-/// candidate signatures to `modforge::patterns::sleuth`, take the
-/// first that matches, then decode the RIP-relative displacement
-/// inside the matched instruction to recover the data address.
+// R3: pattern-scan resolution of data globals whose hardcoded RVAs
+// can drift between Horsey.exe builds.
+//
+// Same primitive R1/R2 use for function entries: hand a few
+// candidate signatures to `modforge::patterns::sleuth`, take the
+// first that matches, then decode the RIP-relative displacement
+// inside the matched instruction to recover the data address.
 
 /// Walk back/forward through `.text` from `addr_inside` until we
 /// hit MSVC inter-function padding (2+ consecutive `0xcc`).
@@ -1231,6 +1229,7 @@ pub fn find_function_bounds_via_int3(
 ) -> Option<(usize, usize)> {
     let back_start = addr_inside.saturating_sub(lookback);
     let back_len = addr_inside - back_start;
+    // SAFETY: caller guarantees `addr_inside` and `[back_start, addr_inside)` lie within mapped `.text`.
     let back_bytes: &[u8] =
         unsafe { std::slice::from_raw_parts(back_start as *const u8, back_len) };
     let mut start: Option<usize> = None;
@@ -1242,6 +1241,7 @@ pub fn find_function_bounds_via_int3(
     }
     let start = start?;
 
+    // SAFETY: caller guarantees `[addr_inside, addr_inside + lookahead)` lies within mapped `.text`.
     let fwd_bytes: &[u8] =
         unsafe { std::slice::from_raw_parts(addr_inside as *const u8, lookahead) };
     let mut end: Option<usize> = None;
@@ -1256,6 +1256,8 @@ pub fn find_function_bounds_via_int3(
     Some((start, end))
 }
 
+/// Resolve the running process's image base. Safe to call from any
+/// thread after process init.
 pub fn image_base() -> usize {
     use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
     // SAFETY: GetModuleHandleW(NULL) returns the .exe HMODULE,

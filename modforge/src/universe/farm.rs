@@ -206,7 +206,7 @@ impl TownAnimals {
                 let c = self
                     .live
                     .get(&id)
-                    .filter(|c| Self::livestock(c))
+                    .filter(Self::livestock)
                     .ok_or("No living livestock to tend.")?;
                 if c.hunger >= 0.85 && c.hydration >= 0.85 {
                     return Err("This animal is already fed and watered.");
@@ -607,7 +607,7 @@ impl UniverseSim {
                     .animals
                     .live
                     .get(&id)
-                    .filter(|c| TownAnimals::livestock(c))
+                    .filter(TownAnimals::livestock)
                     .ok_or("No living livestock to tend.")?;
                 if c.hunger >= 0.85 && c.hydration >= 0.85 {
                     return Err("This animal is already fed and watered.");

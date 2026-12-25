@@ -66,7 +66,7 @@ fn first_handle_opts<S: DeserializeOwned>(
 ) -> Option<i64> {
     match find_instances(api, class, include_inactive) {
         Ok(instances) => {
-            let h = instances.first().and_then(|i| handle_of(i));
+            let h = instances.first().and_then(handle_of);
             if h.is_none() {
                 println!("{class}: resolves, zero live instances");
             }

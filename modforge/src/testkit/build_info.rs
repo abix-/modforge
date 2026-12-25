@@ -79,26 +79,25 @@ pub fn run(game: &RunningGame, cfg: &Config) -> Result<BuildInfo> {
         .and_then(Value::as_str)
         .map(String::from);
 
-    if let Some(needle) = &cfg.expect_exe_path_contains {
-        if !exe_path
+    if let Some(needle) = &cfg.expect_exe_path_contains
+        && !exe_path
             .to_ascii_lowercase()
             .contains(&needle.to_ascii_lowercase())
-        {
-            return Err(anyhow!(
-                "exe_path '{exe_path}' doesn't contain expected substring '{needle}'"
-            ));
-        }
+    {
+        return Err(anyhow!(
+            "exe_path '{exe_path}' doesn't contain expected substring '{needle}'"
+        ));
     }
-    if let Some(want) = cfg.expect_exe_size {
-        if exe_size != want {
-            return Err(anyhow!("exe_size mismatch: got {exe_size} want {want}"));
-        }
+    if let Some(want) = cfg.expect_exe_size
+        && exe_size != want
+    {
+        return Err(anyhow!("exe_size mismatch: got {exe_size} want {want}"));
     }
     if let Some(want) = &cfg.expect_exe_sha256 {
         let got = image_sha256
             .as_deref()
             .ok_or_else(|| anyhow!("image_sha256 missing"))?;
-        if got.to_ascii_lowercase() != want.to_ascii_lowercase() {
+        if !got.eq_ignore_ascii_case(want) {
             return Err(anyhow!("image_sha256 mismatch"));
         }
     }

@@ -161,6 +161,6 @@ mod tests {
 
     #[test]
     fn const_constructible() {
-        const _C: VanillaCache<usize, f32> = VanillaCache::new();
+        static _C: VanillaCache<usize, f32> = VanillaCache::new();
     }
 }

@@ -201,6 +201,27 @@ impl RetValue {
     }
 }
 
+impl PartialEq for RetValue {
+    fn eq(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Self::Void, Self::Void) => true,
+            (Self::I8(a), Self::I8(b)) => a == b,
+            (Self::I16(a), Self::I16(b)) => a == b,
+            (Self::I32(a), Self::I32(b)) => a == b,
+            (Self::I64(a), Self::I64(b)) => a == b,
+            (Self::U8(a), Self::U8(b)) => a == b,
+            (Self::U16(a), Self::U16(b)) => a == b,
+            (Self::U32(a), Self::U32(b)) => a == b,
+            (Self::U64(a), Self::U64(b)) => a == b,
+            (Self::Ptr(a), Self::Ptr(b)) => a == b,
+            (Self::Bool(a), Self::Bool(b)) => a == b,
+            (Self::F32(a), Self::F32(b)) => a.to_bits() == b.to_bits(),
+            (Self::F64(a), Self::F64(b)) => a.to_bits() == b.to_bits(),
+            _ => false,
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -260,30 +281,12 @@ mod tests {
 
     #[test]
     fn ret_value_from_xmm_for_floats() {
-        let bits = 3.14f64.to_bits();
-        assert_eq!(RetValue::from_xmm(bits, RetKind::F64), RetValue::F64(3.14));
+        let bits = std::f64::consts::PI.to_bits();
+        assert_eq!(
+            RetValue::from_xmm(bits, RetKind::F64),
+            RetValue::F64(std::f64::consts::PI)
+        );
         let bits = 2.5f32.to_bits() as u64;
         assert_eq!(RetValue::from_xmm(bits, RetKind::F32), RetValue::F32(2.5));
-    }
-}
-
-impl PartialEq for RetValue {
-    fn eq(&self, other: &Self) -> bool {
-        match (self, other) {
-            (Self::Void, Self::Void) => true,
-            (Self::I8(a), Self::I8(b)) => a == b,
-            (Self::I16(a), Self::I16(b)) => a == b,
-            (Self::I32(a), Self::I32(b)) => a == b,
-            (Self::I64(a), Self::I64(b)) => a == b,
-            (Self::U8(a), Self::U8(b)) => a == b,
-            (Self::U16(a), Self::U16(b)) => a == b,
-            (Self::U32(a), Self::U32(b)) => a == b,
-            (Self::U64(a), Self::U64(b)) => a == b,
-            (Self::Ptr(a), Self::Ptr(b)) => a == b,
-            (Self::Bool(a), Self::Bool(b)) => a == b,
-            (Self::F32(a), Self::F32(b)) => a.to_bits() == b.to_bits(),
-            (Self::F64(a), Self::F64(b)) => a.to_bits() == b.to_bits(),
-            _ => false,
-        }
     }
 }

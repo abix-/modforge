@@ -281,6 +281,7 @@ pub const SYNTHETIC_EXTRA_INFO: usize = 0x6D_6F_64_66_69_6E_70_75;
 /// foreground window (rare, but possible during early process boot).
 pub fn foreground_hwnd() -> Option<isize> {
     use windows_sys::Win32::UI::WindowsAndMessaging::GetForegroundWindow;
+    // SAFETY: `GetForegroundWindow` takes no arguments and returns either a valid HWND or null.
     let h = unsafe { GetForegroundWindow() };
     if h.is_null() { None } else { Some(h as isize) }
 }
@@ -372,19 +373,22 @@ pub fn find_hwnd_by_pid(pid: u32) -> Option<isize> {
     use windows_sys::Win32::UI::WindowsAndMessaging::{
         EnumWindows, GetClientRect, GetWindowThreadProcessId, IsWindowVisible,
     };
-    type BOOL = i32;
-
     struct Ctx {
         wanted_pid: u32,
         found: isize,
         area: i64,
     }
 
-    extern "system" fn cb(hwnd: HWND, lparam: LPARAM) -> BOOL {
+    extern "system" fn cb(hwnd: HWND, lparam: LPARAM) -> i32 {
+        // SAFETY: `EnumWindows` passes back the `&mut ctx` pointer supplied below, and the
+        // callback runs synchronously on the calling thread while `ctx` is live.
         let ctx = unsafe { &mut *(lparam as *mut c_void as *mut Ctx) };
         let mut pid: u32 = 0;
+        // SAFETY: `EnumWindows` supplied a live HWND and `pid` is a valid local out-parameter.
         let _tid = unsafe { GetWindowThreadProcessId(hwnd, &mut pid) };
-        if pid == ctx.wanted_pid && unsafe { IsWindowVisible(hwnd) } != 0 {
+        // SAFETY: `EnumWindows` supplied a live HWND.
+        let visible = unsafe { IsWindowVisible(hwnd) } != 0;
+        if pid == ctx.wanted_pid && visible {
             let mut rect = windows_sys::Win32::Foundation::RECT {
                 left: 0,
                 top: 0,
@@ -409,6 +413,7 @@ pub fn find_hwnd_by_pid(pid: u32) -> Option<isize> {
         found: 0,
         area: -1,
     };
+    // SAFETY: `cb` has the `WNDENUMPROC` ABI and `&mut ctx` remains live for the synchronous call.
     let _ok = unsafe { EnumWindows(Some(cb), &mut ctx as *mut Ctx as *mut c_void as LPARAM) };
     if ctx.found == 0 {
         None

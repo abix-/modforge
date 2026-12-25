@@ -1671,10 +1671,10 @@ mod tests {
             .fold((Vec2::MAX, Vec2::MIN), |(lo, hi), w| {
                 (lo.min(w.start).min(w.end), hi.max(w.start).max(w.end))
             });
-        for i in 0..n * n {
+        for (i, cell) in blocked.iter_mut().enumerate().take(n * n) {
             let p = world.cell_center(i % n, i / n);
             if p.x < lo.x || p.x > hi.x || p.y < lo.y || p.y > hi.y {
-                blocked[i] = true;
+                *cell = true;
             }
         }
         let free = blocked.iter().filter(|b| !**b).count();

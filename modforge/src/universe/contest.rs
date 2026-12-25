@@ -182,12 +182,14 @@ impl UniverseSim {
                 _ => (xp.saturating_mul(150) + 50) / 100,
             };
             self.earned_at(
-                trainee.account,
-                household,
-                (trainee.citizen, name),
-                activity,
-                site,
-                tick,
+                super::service::EarnedActivity {
+                    account: trainee.account,
+                    household,
+                    participant: (trainee.citizen, name),
+                    activity,
+                    site,
+                    tick,
+                },
                 &[(crate::skill_tree::Discipline::Combat, scaled_xp)],
             );
             self.credit_service(trainee.citizen);
@@ -412,12 +414,14 @@ impl UniverseSim {
                     DodgeCue::OnTime => {
                         self.finished_together(host.citizen, guest.citizen, terms.activity, tick);
                         self.earned_at(
-                            host.account,
-                            household,
-                            (guest.citizen, name),
-                            terms.history,
-                            active.site,
-                            tick,
+                            super::service::EarnedActivity {
+                                account: host.account,
+                                household,
+                                participant: (guest.citizen, name),
+                                activity: terms.history,
+                                site: active.site,
+                                tick,
+                            },
                             &[(crate::skill_tree::Discipline::Combat, terms.experience)],
                         );
                     }
@@ -469,12 +473,14 @@ impl UniverseSim {
         };
         let scaled_xp = ((base_xp as f32) * mult).round().max(1.0) as u32;
         self.earned_at(
-            host.account,
-            household,
-            (host.citizen, name),
-            terms.history,
-            active.site,
-            tick,
+            super::service::EarnedActivity {
+                account: host.account,
+                household,
+                participant: (host.citizen, name),
+                activity: terms.history,
+                site: active.site,
+                tick,
+            },
             &[(crate::skill_tree::Discipline::Diplomacy, scaled_xp)],
         );
         let mood_boost = match hall_tier {

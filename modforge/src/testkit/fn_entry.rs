@@ -38,7 +38,7 @@ pub fn is_msvc_x64_prologue(b: &[u8]) -> bool {
         return matches!(b[3], 0x41 | 0x48 | 0x55 | 0x56 | 0x57);
     }
     // `push rbx; push rbp/rsi/rdi` (53 55|56|57)
-    if b[0] == 0x53 && matches!(b[1], 0x55 | 0x56 | 0x57) {
+    if b[0] == 0x53 && matches!(b[1], 0x55..=0x57) {
         return true;
     }
     // `push rsi; push rdi; sub rsp, ...` (56 57 48 83|81 ec ..)
@@ -90,7 +90,7 @@ pub fn is_msvc_x64_prologue_loose(b: &[u8]) -> bool {
         0x49 | 0x4c => matches!(b[1], 0x89 | 0x8b),
         0x44 => b[1] == 0x89,
         0x53 | 0x55 | 0x56 | 0x57 => true,
-        0x41 => matches!(b[1], 0x54 | 0x55 | 0x56 | 0x57),
+        0x41 => matches!(b[1], 0x54..=0x57),
         0x40 => matches!(b[1], 0x53 | 0x55 | 0x56 | 0x57),
         _ => false,
     }
@@ -148,12 +148,8 @@ fn walk_forward_to_padding(bytes: &[u8], from: usize) -> Option<usize> {
     if from + 3 > bytes.len() {
         return None;
     }
-    for off in from..bytes.len().saturating_sub(2) {
-        if bytes[off] == 0xcc && bytes[off + 1] == 0xcc && bytes[off + 2] == 0xcc {
-            return Some(off);
-        }
-    }
-    None
+    (from..bytes.len().saturating_sub(2))
+        .find(|&off| bytes[off] == 0xcc && bytes[off + 1] == 0xcc && bytes[off + 2] == 0xcc)
 }
 
 /// Config for `verify_fn_entry`.

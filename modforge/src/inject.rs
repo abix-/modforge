@@ -47,19 +47,20 @@ pub fn inject(source_dll: &Path, process: &str, fresh: bool) -> anyhow::Result<(
     let pid = find_pid_by_name(process)?;
     println!("[inject] found PID {pid}");
 
-    if !fresh && state_path.exists() {
-        if let Ok(prev) = InjState::load(&state_path) {
-            println!(
-                "[inject] WARNING: state file exists ({}); use --reload to swap, or --fresh to ignore.",
-                state_path.display()
-            );
-            println!(
-                "[inject] previous gen: hmod=0x{:x} staged={}",
-                prev.hmodule,
-                prev.staged_path.display()
-            );
-            anyhow::bail!("aborting; pass --reload or --fresh");
-        }
+    if !fresh
+        && state_path.exists()
+        && let Ok(prev) = InjState::load(&state_path)
+    {
+        println!(
+            "[inject] WARNING: state file exists ({}); use --reload to swap, or --fresh to ignore.",
+            state_path.display()
+        );
+        println!(
+            "[inject] previous gen: hmod=0x{:x} staged={}",
+            prev.hmodule,
+            prev.staged_path.display()
+        );
+        anyhow::bail!("aborting; pass --reload or --fresh");
     }
 
     let h_proc = open_process(pid)?;
@@ -307,7 +308,10 @@ fn load_library_remote(h_proc: HANDLE, dll_path: &Path) -> anyhow::Result<u64> {
             h_proc,
             std::ptr::null(),
             0,
-            std::mem::transmute::<usize, _>(load_library_w),
+            std::mem::transmute::<
+                usize,
+                Option<unsafe extern "system" fn(*mut std::ffi::c_void) -> u32>,
+            >(load_library_w),
             remote_mem,
             0,
             std::ptr::null_mut(),
@@ -405,7 +409,10 @@ fn call_freelibrary_remote(h_proc: HANDLE, hmodule: u64) -> anyhow::Result<()> {
             h_proc,
             std::ptr::null(),
             0,
-            std::mem::transmute::<usize, _>(free_library),
+            std::mem::transmute::<
+                usize,
+                Option<unsafe extern "system" fn(*mut std::ffi::c_void) -> u32>,
+            >(free_library),
             hmodule as *mut std::ffi::c_void,
             0,
             std::ptr::null_mut(),

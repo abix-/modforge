@@ -10,10 +10,10 @@
 //! Win64 ABI summary the asm implements:
 //!
 //! - First 4 args go in registers by POSITION (not type-grouped):
-//!     pos 0 -> RCX or XMM0
-//!     pos 1 -> RDX or XMM1
-//!     pos 2 -> R8 or XMM2
-//!     pos 3 -> R9 or XMM3
+//!   pos 0 -> RCX or XMM0
+//!   pos 1 -> RDX or XMM1
+//!   pos 2 -> R8 or XMM2
+//!   pos 3 -> R9 or XMM3
 //!   For non-variadic functions, only one of the two slots per
 //!   position is used (per the parameter type). The dispatcher
 //!   loads BOTH unconditionally; this is always safe because the
@@ -138,7 +138,8 @@ unsafe extern "system" {
 /// XMM0 bits (the caller's `Signature.ret` decides which one to
 /// decode).
 ///
-/// SAFETY: `fn_addr` must point to a function that matches `sig`.
+/// # Safety
+/// `fn_addr` must point to a function that matches `sig`.
 /// Argument count and kinds must match `sig.args`. Stack args 5+
 /// must fit in `MAX_ARGS - 4`. The dispatcher does NOT validate
 /// the address; caller is responsible.
@@ -226,6 +227,7 @@ mod tests {
     }
 
     extern "system" fn ptr_deref_u32(p: *const u32) -> u32 {
+        // SAFETY: tests pass a valid, aligned pointer to a stack-allocated `u32`.
         unsafe { *p }
     }
 
@@ -243,6 +245,7 @@ mod tests {
     fn dispatch_add_i32_two_args_in_regs() {
         const SIG: Signature = Signature::new(&[ArgKind::I32, ArgKind::I32], RetKind::I32);
         let fn_addr = add_i32 as *const () as u64;
+        // SAFETY: `add_i32` is an `extern "system"` fn whose ABI matches `SIG`.
         let (rax, _) =
             unsafe { dispatch_raw(fn_addr, &SIG, &[ArgValue::I32(40), ArgValue::I32(2)]).unwrap() };
         assert_eq!(decode_return(RetKind::I32, rax, 0), RetValue::I32(42));
@@ -260,6 +263,7 @@ mod tests {
             ArgValue::I32(5),
             ArgValue::I32(6),
         ];
+        // SAFETY: `sum_six` is an `extern "system"` fn whose ABI matches `SIG`.
         let (rax, _) = unsafe { dispatch_raw(fn_addr, &SIG, &args).unwrap() };
         assert_eq!(decode_return(RetKind::I32, rax, 0), RetValue::I32(21));
     }
@@ -270,6 +274,7 @@ mod tests {
         let v: u32 = 0xdeadbeef;
         let p = &v as *const u32 as u64;
         let fn_addr = ptr_deref_u32 as *const () as u64;
+        // SAFETY: `ptr_deref_u32` is an `extern "system"` fn whose ABI matches `SIG`, and `p` points to `v`.
         let (rax, _) = unsafe { dispatch_raw(fn_addr, &SIG, &[ArgValue::Ptr(p)]).unwrap() };
         assert_eq!(
             decode_return(RetKind::U32, rax, 0),
@@ -281,6 +286,7 @@ mod tests {
     fn dispatch_two_f64_args_returns_via_xmm0() {
         const SIG: Signature = Signature::new(&[ArgKind::F64, ArgKind::F64], RetKind::F64);
         let fn_addr = add_f64 as *const () as u64;
+        // SAFETY: `add_f64` is an `extern "system"` fn whose ABI matches `SIG`.
         let (_, xmm) = unsafe {
             dispatch_raw(fn_addr, &SIG, &[ArgValue::F64(1.5), ArgValue::F64(2.25)]).unwrap()
         };
@@ -293,6 +299,7 @@ mod tests {
             Signature::new(&[ArgKind::I32, ArgKind::F64, ArgKind::I32], RetKind::F64);
         let fn_addr = mixed as *const () as u64;
         let args = [ArgValue::I32(10), ArgValue::F64(2.5), ArgValue::I32(7)];
+        // SAFETY: `mixed` is an `extern "system"` fn whose ABI matches `SIG`.
         let (_, xmm) = unsafe { dispatch_raw(fn_addr, &SIG, &args).unwrap() };
         assert_eq!(decode_return(RetKind::F64, 0, xmm), RetValue::F64(19.5));
     }
@@ -301,6 +308,7 @@ mod tests {
     fn dispatch_void_return() {
         const SIG: Signature = Signature::new(&[ArgKind::U64], RetKind::Void);
         let fn_addr = void_takes_u64 as *const () as u64;
+        // SAFETY: `void_takes_u64` is an `extern "system"` fn whose ABI matches `SIG`.
         let (rax, _) =
             unsafe { dispatch_raw(fn_addr, &SIG, &[ArgValue::U64(0xcafebabe)]).unwrap() };
         assert_eq!(decode_return(RetKind::Void, rax, 0), RetValue::Void);
@@ -309,6 +317,7 @@ mod tests {
     #[test]
     fn dispatch_rejects_arg_count_mismatch() {
         const SIG: Signature = Signature::new(&[ArgKind::I32, ArgKind::I32], RetKind::I32);
+        // SAFETY: `dispatch_raw` rejects the arg-count mismatch before invoking `add_i32`.
         let r = unsafe { dispatch_raw(add_i32 as *const () as u64, &SIG, &[ArgValue::I32(1)]) };
         assert!(r.is_err());
     }
@@ -316,6 +325,7 @@ mod tests {
     #[test]
     fn dispatch_rejects_arg_kind_mismatch() {
         const SIG: Signature = Signature::new(&[ArgKind::I32, ArgKind::I32], RetKind::I32);
+        // SAFETY: `dispatch_raw` rejects the arg-kind mismatch before invoking `add_i32`.
         let r = unsafe {
             dispatch_raw(
                 add_i32 as *const () as u64,

@@ -72,6 +72,7 @@ fn turn_on() -> Result<Hook, String> {
         .and_then(|i| i.get("handle"))
         .and_then(Json::as_i64)
         .ok_or("no LazyInput instance")? as i32;
+    // SAFETY: `li` is a live handle returned by the `MonoType::walk` call immediately above.
     let li = unsafe { MonoObject::from_handle(MonoHandle(li)) };
 
     // GameKey.Action is a static field: reach it through reflection.
@@ -93,6 +94,7 @@ fn turn_on() -> Result<Hook, String> {
 fn release(slot: &AtomicI32) {
     let h = slot.swap(0, Ordering::AcqRel);
     if h != 0 {
+        // SAFETY: `h` was stored as an owned handle via `mem::forget` and taken exclusively by `swap(0)`.
         drop(unsafe { MonoObject::from_handle(MonoHandle(h)) });
     }
 }
@@ -113,7 +115,9 @@ extern "C" fn on_input_update(_: *const c_void) {
     if x * x + y * y > MOVE_DEADZONE * MOVE_DEADZONE {
         return;
     }
+    // SAFETY: `li` is a live handle kept pinned in `LAZY_INPUT_OBJ` until `release()`; `ManuallyDrop` avoids freeing it.
     let li = std::mem::ManuallyDrop::new(unsafe { MonoObject::from_handle(MonoHandle(li)) });
+    // SAFETY: `action` is a live handle kept pinned in `ACTION_KEY` until `release()`; `ManuallyDrop` avoids freeing it.
     let action =
         std::mem::ManuallyDrop::new(unsafe { MonoObject::from_handle(MonoHandle(action)) });
     if let Err(e) = li.invoke("AddHolded", &json!([arg(&action)])) {

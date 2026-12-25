@@ -15,7 +15,7 @@
 //! planning had moved to modforge: a world-context actor, a
 //! ground trace, a class lookup and a spawn.
 
-use modforge::storyteller::{Phenomenon, PhenomenonDef, PhenomenonPlanner};
+use modforge::storyteller::{Phenomenon, PhenomenonBatch, PhenomenonDef, PhenomenonPlanner};
 
 /// How far above and below a point to look for the ground.
 #[derive(Clone, Copy)]
@@ -59,10 +59,12 @@ pub unsafe fn place(
 
     let defs: Vec<PhenomenonDef> = catalog.iter().map(|p| p.planning).collect();
     let placed = planner.execute(
-        plan,
-        &defs,
-        centre,
-        half_extent,
+        PhenomenonBatch {
+            phenomena: plan,
+            defs: &defs,
+            centre,
+            half_extent,
+        },
         |x, y| {
             // SAFETY: world_ctx is a live actor and the caller
             // promised the game thread.

@@ -44,6 +44,7 @@ fn make_lparam(x: i32, y: i32) -> LPARAM {
 
 fn post(hwnd: isize, msg: u32, wparam: WPARAM, lparam: LPARAM) -> Result<(), String> {
     let h = hwnd_from_isize(hwnd);
+    // SAFETY: Win32 treats `h` as an opaque HWND and validates it before posting the message.
     let ok = unsafe { PostMessageW(h, msg, wparam, lparam) };
     if ok != 0 {
         Ok(())
@@ -64,6 +65,7 @@ pub fn send_sync(hwnd: isize, msg: u32, wparam: WPARAM, lparam: LPARAM) -> Resul
     // GetLastError after the call (and only when the post was rejected
     // outright, e.g. invalid HWND). We don't surface that here because
     // legit LRESULTs of 0 are common; callers verify by polling.
+    // SAFETY: Win32 treats `h` as an opaque HWND and validates it before dispatching the message.
     let lr = unsafe { SendMessageW(h, msg, wparam, lparam) };
     Ok(lr as isize)
 }
@@ -102,8 +104,8 @@ pub fn click(hwnd: isize, button: Button, x: i32, y: i32, mk_extra: u32) -> Resu
         Button::Left => (WM_LBUTTONDOWN, WM_LBUTTONUP, 0u32),
         Button::Right => (WM_RBUTTONDOWN, WM_RBUTTONUP, 0u32),
         Button::Middle => (WM_MBUTTONDOWN, WM_MBUTTONUP, 0u32),
-        Button::XButton1 => (WM_XBUTTONDOWN, WM_XBUTTONUP, XBUTTON1 as u32),
-        Button::XButton2 => (WM_XBUTTONDOWN, WM_XBUTTONUP, XBUTTON2 as u32),
+        Button::XButton1 => (WM_XBUTTONDOWN, WM_XBUTTONUP, XBUTTON1),
+        Button::XButton2 => (WM_XBUTTONDOWN, WM_XBUTTONUP, XBUTTON2),
     };
 
     if matches!(button, Button::XButton1 | Button::XButton2) {
@@ -149,14 +151,14 @@ pub fn key_press(hwnd: isize, key: Key, hold_ms: u32) -> Result<(), String> {
 pub fn drag(
     hwnd: isize,
     button: Button,
-    fx: i32,
-    fy: i32,
-    tx: i32,
-    ty: i32,
+    from: (i32, i32),
+    to: (i32, i32),
     duration_ms: u32,
     steps: u32,
     mk_extra: u32,
 ) -> Result<(), String> {
+    let (fx, fy) = from;
+    let (tx, ty) = to;
     let steps = steps.clamp(1, 256);
     let duration_ms = duration_ms.min(10_000);
     let sleep_per = if steps > 1 {
@@ -203,12 +205,12 @@ pub fn scroll(hwnd: isize, screen_x: i32, screen_y: i32, dx: i32, dy: i32) -> Re
     let lparam_pos = (((screen_y as u32 & 0xFFFF) << 16) | (screen_x as u32 & 0xFFFF)) as LPARAM;
     if dy != 0 {
         let delta = (dy * WHEEL_DELTA) as i16 as u32; // sign-extended through i16
-        let wparam = ((delta as u32) << 16) as WPARAM;
+        let wparam = (delta << 16) as WPARAM;
         post(hwnd, WM_MOUSEWHEEL, wparam, lparam_pos)?;
     }
     if dx != 0 {
         let delta = (dx * WHEEL_DELTA) as i16 as u32;
-        let wparam = ((delta as u32) << 16) as WPARAM;
+        let wparam = (delta << 16) as WPARAM;
         post(hwnd, WM_MOUSEHWHEEL, wparam, lparam_pos)?;
     }
     Ok(())
@@ -219,6 +221,7 @@ pub fn scroll(hwnd: isize, screen_x: i32, screen_y: i32, dx: i32, dy: i32) -> Re
 /// single test.
 pub fn client_to_screen(hwnd: isize, x: i32, y: i32) -> Result<(i32, i32), String> {
     let mut p = POINT { x, y };
+    // SAFETY: Win32 treats the HWND as opaque and writes only to the live `p` local.
     let ok = unsafe { ClientToScreen(hwnd_from_isize(hwnd), &mut p) };
     if ok != 0 {
         Ok((p.x, p.y))
@@ -234,10 +237,10 @@ pub fn client_to_screen(hwnd: isize, x: i32, y: i32) -> Result<(i32, i32), Strin
 pub fn modifier_mask(shift: bool, ctrl: bool) -> u32 {
     let mut m = 0u32;
     if shift {
-        m |= MK_SHIFT as u32;
+        m |= MK_SHIFT;
     }
     if ctrl {
-        m |= MK_CONTROL as u32;
+        m |= MK_CONTROL;
     }
     m
 }

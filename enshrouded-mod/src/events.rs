@@ -407,18 +407,18 @@ impl Armed {
                         first: step,
                         opened: false,
                     });
-                    if !v.opened {
-                        if let Some((offer, true)) = self.offer_of(world, id) {
-                            let r = self.accept(id, offer);
-                            modforge::log!("auto loot open corpse {id}: {r}");
-                            // a failed open is tried again next check
-                            v.opened = r.get("error").is_none();
-                            sent += 1;
-                            if sent >= SENDS_PER_SCAN {
-                                break;
-                            }
-                            continue;
+                    if !v.opened
+                        && let Some((offer, true)) = self.offer_of(world, id)
+                    {
+                        let r = self.accept(id, offer);
+                        modforge::log!("auto loot open corpse {id}: {r}");
+                        // a failed open is tried again next check
+                        v.opened = r.get("error").is_none();
+                        sent += 1;
+                        if sent >= SENDS_PER_SCAN {
+                            break;
                         }
+                        continue;
                     }
                     visits.remove(&id);
                 }

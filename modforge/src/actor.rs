@@ -775,7 +775,7 @@ impl Lineage {
     /// Record a kill; every 3rd kill scars the actor and organically evolves a new rule.
     pub fn record_kill(&mut self, victim: &str, seed: u64) -> Option<Rule> {
         self.kills += 1;
-        if self.kills % 3 == 0 {
+        if self.kills.is_multiple_of(3) {
             self.scars.push(format!("slayer_of_{victim}"));
             let next = RuleGraph::generate(seed ^ (self.kills as u64 * 0x517C), 1)
                 .rules
@@ -790,7 +790,7 @@ impl Lineage {
     pub fn record_storm_survival(&mut self, seed: u64) -> Option<Rule> {
         self.storm_exposures += 1;
         self.matter.flammability = (self.matter.flammability - 0.08).max(0.0);
-        if self.storm_exposures % 2 == 0 {
+        if self.storm_exposures.is_multiple_of(2) {
             self.scars
                 .push(format!("storm_marked_{}", self.storm_exposures));
             let next = RuleGraph::generate(seed ^ (self.storm_exposures as u64 * 0x9E37), 1)
@@ -984,7 +984,7 @@ impl ActorDef {
         out.max_health = (self.max_health * rarity.hp_mult() * trait_hp_bonus).round();
         if rarity != Rarity::Normal {
             out.name = format!("{:?} {}", rarity, self.name);
-            out.rules = RuleGraph::generate(seed ^ 0xA11E, (count.max(1)).min(3));
+            out.rules = RuleGraph::generate(seed ^ 0xA11E, count.clamp(1, 3));
             out.creature_goal = Some(
                 if out.mutations.contains(&Mutation::EmpPulse)
                     || out.mutations.contains(&Mutation::StormBorn)
@@ -2152,7 +2152,7 @@ mod tests {
             }
         }
         assert!(
-            acc_hits >= 15 && acc_hits <= 48,
+            (15..=48).contains(&acc_hits),
             "expected natural civilian accessory spread, got {acc_hits}/64"
         );
     }

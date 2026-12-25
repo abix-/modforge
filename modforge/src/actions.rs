@@ -254,13 +254,13 @@ impl Bindings {
                 Binding::Held(a) | Binding::Tapped(a) => out.push(*a),
             }
         }
-        if let Some((x, y)) = move_sum {
-            if x != 0.0 || y != 0.0 {
-                out.push(Action::Move {
-                    x: x.clamp(-1.0, 1.0),
-                    y: y.clamp(-1.0, 1.0),
-                });
-            }
+        if let Some((x, y)) = move_sum
+            && (x != 0.0 || y != 0.0)
+        {
+            out.push(Action::Move {
+                x: x.clamp(-1.0, 1.0),
+                y: y.clamp(-1.0, 1.0),
+            });
         }
         out
     }

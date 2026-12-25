@@ -128,7 +128,8 @@ fn name_of(p: &PartDef) -> &str {
 pub fn studs_in(parts: &[PartDef], how: Derive) -> HashMap<String, Vec<Stud>> {
     // part name -> (rounded local position, turn) -> (count, who)
     type Key = (i64, i64, i64, i64);
-    let mut acc: HashMap<String, HashMap<Key, (usize, HashMap<String, usize>)>> = HashMap::new();
+    type StudCounts = HashMap<Key, (usize, HashMap<String, usize>)>;
+    let mut acc: HashMap<String, StudCounts> = HashMap::new();
 
     let mut note = |part: &str, at: (f64, f64, f64), turn: i64, other: &str| {
         let key = (
@@ -237,7 +238,7 @@ pub fn studs_in(parts: &[PartDef], how: Derive) -> HashMap<String, Vec<Stud>> {
                 .collect();
             // Commonest first: the way the game usually does it
             // is the first thing read, and the first reached for.
-            studs.sort_by(|a, b| b.seen.cmp(&a.seen));
+            studs.sort_by_key(|a| std::cmp::Reverse(a.seen));
             (part, studs)
         })
         .filter(|(_, studs)| !studs.is_empty())
@@ -270,7 +271,7 @@ pub fn merge(into: &mut HashMap<String, Vec<Stud>>, from: HashMap<String, Vec<St
 pub fn cull(map: &mut HashMap<String, Vec<Stud>>, min_seen: usize) {
     for list in map.values_mut() {
         list.retain(|s| s.seen >= min_seen);
-        list.sort_by(|a, b| b.seen.cmp(&a.seen));
+        list.sort_by_key(|a| std::cmp::Reverse(a.seen));
     }
     map.retain(|_, list| !list.is_empty());
 }

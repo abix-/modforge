@@ -116,17 +116,17 @@ pub fn diff_against(
         ));
     }
 
-    if let Some(want) = expect_offsets {
-        if &changed != want {
-            return Err(anyhow!(
-                "diff mismatch. got={:?} want={:?}",
-                changed
-                    .iter()
-                    .map(|o| format!("0x{o:x}"))
-                    .collect::<Vec<_>>(),
-                want.iter().map(|o| format!("0x{o:x}")).collect::<Vec<_>>(),
-            ));
-        }
+    if let Some(want) = expect_offsets
+        && &changed != want
+    {
+        return Err(anyhow!(
+            "diff mismatch. got={:?} want={:?}",
+            changed
+                .iter()
+                .map(|o| format!("0x{o:x}"))
+                .collect::<Vec<_>>(),
+            want.iter().map(|o| format!("0x{o:x}")).collect::<Vec<_>>(),
+        ));
     }
 
     Ok(DiffResult {

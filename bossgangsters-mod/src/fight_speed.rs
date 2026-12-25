@@ -34,13 +34,13 @@ pub fn install() {
             // Apply to an already-loaded save too (hot reload or
             // tuning change mid-session). No save loaded = fine.
             MAIN_QUEUE.push(|| {
-                if let Err(e) = apply() {
-                    if !e.contains("no ClubPlayer instance") {
-                        mono::log(
-                            LogLevel::Warn,
-                            &format!("bossgangsters-mod: fight speed not applied: {e}"),
-                        );
-                    }
+                if let Err(e) = apply()
+                    && !e.contains("no ClubPlayer instance")
+                {
+                    mono::log(
+                        LogLevel::Warn,
+                        &format!("bossgangsters-mod: fight speed not applied: {e}"),
+                    );
                 }
             });
             mono::log(

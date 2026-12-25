@@ -34,6 +34,7 @@ pub(crate) fn main_game() -> Result<MonoObject, String> {
         .get("handle")
         .and_then(Json::as_i64)
         .ok_or("no MainGame instance")? as i32;
+    // SAFETY: `h` is a live handle returned by `MainGame.get_Instance` immediately above.
     Ok(unsafe { MonoObject::from_handle(unityforge::bridge::MonoHandle(h)) })
 }
 
@@ -43,6 +44,7 @@ pub(crate) fn read_handle(obj: &MonoObject, field: &str) -> Result<MonoObject, S
         .get("handle")
         .and_then(Json::as_i64)
         .ok_or_else(|| format!("{field} has no handle"))? as i32;
+    // SAFETY: `h` is a live handle returned by the `read_field` call immediately above.
     Ok(unsafe { MonoObject::from_handle(unityforge::bridge::MonoHandle(h)) })
 }
 
@@ -83,6 +85,7 @@ fn auto_apply() -> Result<(), String> {
         .get("handle")
         .and_then(Json::as_i64)
         .ok_or("PhysicalBody has no handle")? as i32;
+    // SAFETY: `phys_h` is a live handle returned by `get_PhysicalBody` immediately above.
     let phys = unsafe { MonoObject::from_handle(unityforge::bridge::MonoHandle(phys_h)) };
 
     inv_item.write_field("inventorySize", &json!(AUTO_INVENTORY_SIZE))?;
@@ -116,6 +119,7 @@ fn tweaks(args: &Json) -> Result<Json, String> {
                 .get("handle")
                 .and_then(Json::as_i64)
                 .ok_or("PhysicalBody has no handle")? as i32;
+            // SAFETY: `phys_h` is a live handle returned by `get_PhysicalBody` immediately above.
             let phys = unsafe { MonoObject::from_handle(unityforge::bridge::MonoHandle(phys_h)) };
             std::mem::forget(pc);
 

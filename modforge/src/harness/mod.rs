@@ -154,5 +154,6 @@ pub fn should_skip_build() -> bool {
     )
 }
 
-mod harness;
-pub use harness::{GameHarness, RunningGame};
+#[path = "harness.rs"]
+mod runner;
+pub use runner::{GameHarness, RunningGame};

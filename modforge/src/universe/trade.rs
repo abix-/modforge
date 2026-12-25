@@ -278,13 +278,12 @@ impl Visit {
     fn shop(
         &self,
         town: &mut UniverseSim,
-        till: &str,
-        price: i64,
-        goods: &[(&str, u32)],
+        basket: (&str, i64, &[(&str, u32)]),
         bag: &mut Inventory,
         items: &ItemRegistry,
         tick: u64,
     ) -> Result<String, String> {
+        let (till, price, goods) = basket;
         if !self.current(town) {
             return Err("Customer changed. No charge.".into());
         }
@@ -304,32 +303,37 @@ impl Visit {
     pub fn buy(
         self,
         town: &mut UniverseSim,
-        till: &str,
-        price: i64,
-        goods: &[(&str, u32)],
+        purchase: VisitPurchase<'_>,
         bag: &mut Inventory,
-        items: &ItemRegistry,
-        tick: u64,
-        household: u64,
         person: &mut crate::persona::Persona,
         health: &mut crate::combat::Health,
-        care: Option<&super::service::Care>,
     ) -> Result<(), String> {
+        let VisitPurchase {
+            till,
+            price,
+            goods,
+            items,
+            tick,
+            household,
+            care,
+        } = purchase;
         if health.is_dead() || goods.is_empty() {
             return Err("Purchase unavailable.".into());
         }
         let (citizen, account) = (self.citizen, self.account);
-        let key = self.shop(town, till, price, goods, bag, items, tick)?;
+        let key = self.shop(town, (till, price, goods), bag, items, tick)?;
         town.supply_history
             .record(&key, [0; 3], citizen, &person.profile.name, 0, 1)
             .last_taken = Some(tick);
         if let Some(care) = care {
             town.apply_care(
                 care,
-                citizen,
-                account,
-                household,
-                tick,
+                super::service::CareRecipient {
+                    citizen,
+                    account,
+                    household,
+                    tick,
+                },
                 person,
                 Some(health),
             );
@@ -588,13 +592,16 @@ impl KitchenBuyer {
         self,
         town: &mut UniverseSim,
         pending: &super::work::PendingInputs,
-        seller: Representative,
-        name: &str,
-        site: [i32; 3],
+        delivery: SupplyDelivery<'_>,
         bag: &mut Inventory,
-        shown: IngredientOffer,
-        tick: u64,
     ) -> bool {
+        let SupplyDelivery {
+            seller,
+            name,
+            site,
+            shown,
+            tick,
+        } = delivery;
         let Some((offer, slot, order)) = self.order(town, pending, seller, bag) else {
             return false;
         };
@@ -754,16 +761,19 @@ impl Kitchen {
         self,
         town: &mut UniverseSim,
         pending: &super::work::PendingInputs,
-        eater: Representative,
+        service: KitchenService<'_>,
         person: &mut crate::persona::Persona,
-        site: [i32; 3],
-        tick: u64,
-        price: i64,
-        till: Option<&str>,
-        care: &super::service::Care,
-        household: u64,
         hp: Option<&mut crate::combat::Health>,
     ) -> bool {
+        let KitchenService {
+            eater,
+            site,
+            tick,
+            price,
+            till,
+            care,
+            household,
+        } = service;
         if !town.npc_finances.represents_worker(eater) {
             return false;
         }
@@ -778,10 +788,12 @@ impl Kitchen {
         }
         town.apply_care(
             care,
-            eater.citizen,
-            eater.account,
-            household,
-            tick,
+            super::service::CareRecipient {
+                citizen: eater.citizen,
+                account: eater.account,
+                household,
+                tick,
+            },
             person,
             hp,
         );
@@ -924,11 +936,14 @@ impl Counter {
         town: &UniverseSim,
         account: u64,
         terms: StreetTerms,
-        hungry: bool,
-        thirsty: bool,
-        injured: bool,
-        autonomous: Option<f32>,
+        needs: DinerNeeds,
     ) -> Option<Menu> {
+        let DinerNeeds {
+            hungry,
+            thirsty,
+            injured,
+            autonomous,
+        } = needs;
         let cash = town.npc_finances.cash_of(account);
         let hot = terms
             .price(crate::npc_finances::ShopKind::Diner.service_price(&town.economy.market.prices));
@@ -983,23 +998,21 @@ impl Counter {
         town.npc_finances.add_pleasure_fraction(account, 0.04);
     }
 
-    pub fn pack(
-        self,
-        town: &mut UniverseSim,
-        visit: Visit,
-        name: &str,
-        goods: &[(&str, u32)],
-        bag: &mut Inventory,
-        items: &ItemRegistry,
-        tick: u64,
-    ) -> bool {
+    pub fn pack(self, town: &mut UniverseSim, order: PackedOrder<'_>, bag: &mut Inventory) -> bool {
+        let PackedOrder {
+            visit,
+            name,
+            goods,
+            items,
+            tick,
+        } = order;
         let autonomous = (visit.account != self.household).then_some(0.0);
         if goods.is_empty() || self.choice(town, visit.account, autonomous) != Some(Meal::Purchase)
         {
             return false;
         }
         if visit
-            .shop(town, self.till, self.cost, goods, bag, items, tick)
+            .shop(town, (self.till, self.cost, goods), bag, items, tick)
             .is_err()
         {
             return false;
@@ -1026,15 +1039,18 @@ impl Counter {
     pub fn serve(
         self,
         town: &mut UniverseSim,
-        visit: Visit,
+        req: DinerOrder,
         person: &mut crate::persona::Persona,
         hp: Option<&mut crate::combat::Health>,
-        tick: u64,
-        menu: Menu,
-        order: Order,
-        hungry: bool,
-        thirsty: bool,
     ) -> Option<Order> {
+        let DinerOrder {
+            visit,
+            tick,
+            menu,
+            order,
+            hungry,
+            thirsty,
+        } = req;
         use crate::survival::Need;
         if !visit.current(town) {
             return None;
@@ -1073,7 +1089,17 @@ impl Counter {
                 heal_hp: 25.0,
                 ..Default::default()
             };
-            town.apply_care(&care, citizen, account, self.household, tick, person, hp);
+            town.apply_care(
+                &care,
+                super::service::CareRecipient {
+                    citizen,
+                    account,
+                    household: self.household,
+                    tick,
+                },
+                person,
+                hp,
+            );
             person.memory.did(Did::Ate("hot meal".into()), tick);
             visit.served(town, &person.profile.name);
             return Some(order);
@@ -1374,17 +1400,149 @@ pub enum Refusal {
     NoRoom,
 }
 
+/// Basket, pricing and optional care for [`Visit::buy`].
+pub struct VisitPurchase<'a> {
+    pub till: &'a str,
+    pub price: i64,
+    pub goods: &'a [(&'a str, u32)],
+    pub items: &'a ItemRegistry,
+    pub tick: u64,
+    pub household: u64,
+    pub care: Option<&'a super::service::Care>,
+}
+
+/// Delivery metadata for [`KitchenBuyer::supply`].
+#[derive(Clone, Copy, Debug)]
+pub struct SupplyDelivery<'a> {
+    pub seller: Representative,
+    pub name: &'a str,
+    pub site: [i32; 3],
+    pub shown: IngredientOffer,
+    pub tick: u64,
+}
+
+/// Meal service parameters for [`Kitchen::serve`].
+pub struct KitchenService<'a> {
+    pub eater: Representative,
+    pub site: [i32; 3],
+    pub tick: u64,
+    pub price: i64,
+    pub till: Option<&'a str>,
+    pub care: &'a super::service::Care,
+    pub household: u64,
+}
+
+/// Customer state inspected by [`Diner::menu`].
+#[derive(Clone, Copy, Debug)]
+pub struct DinerNeeds {
+    pub hungry: bool,
+    pub thirsty: bool,
+    pub injured: bool,
+    pub autonomous: Option<f32>,
+}
+
+/// Packed takeaway parameters for [`Diner::pack`].
+pub struct PackedOrder<'a> {
+    pub visit: Visit,
+    pub name: &'a str,
+    pub goods: &'a [(&'a str, u32)],
+    pub items: &'a ItemRegistry,
+    pub tick: u64,
+}
+
+/// Counter order details for [`Diner::serve`].
+#[derive(Clone, Copy, Debug)]
+pub struct DinerOrder {
+    pub visit: Visit,
+    pub tick: u64,
+    pub menu: Menu,
+    pub order: Order,
+    pub hungry: bool,
+    pub thirsty: bool,
+}
+
+/// Pricing and shelter context for [`barter`].
+pub struct BarterContext<'a> {
+    pub terms: Terms,
+    pub values: &'a Values,
+    pub items: &'a ItemRegistry,
+    pub tick: u64,
+    pub shelter: TradeShelter,
+}
+
+/// Need and pricing context for [`buy_provision`].
+pub struct ProvisionContext<'a> {
+    pub need: crate::survival::Need,
+    pub terms: Option<Terms>,
+    pub values: &'a Values,
+    pub items: &'a ItemRegistry,
+    pub tick: u64,
+    pub shelter: TradeShelter,
+}
+
+/// Starting finances for [`UniverseSim::occupy_home`].
+#[derive(Clone, Debug)]
+pub struct HomeOccupant {
+    pub cash: i64,
+    pub wage: i64,
+    pub ethic: f32,
+    pub possessions: Vec<crate::npc_finances::Possession>,
+}
+
+/// Trade terms for [`UniverseSim::exchange_salvage`].
+pub struct SalvageExchange<'a> {
+    pub buyer: &'a str,
+    pub actor: u64,
+    pub items: &'a ItemRegistry,
+    pub tick: u64,
+    pub required: &'a [(&'a str, u32)],
+    pub products: &'a [(&'a str, u32)],
+    pub amount: i64,
+}
+
+/// Shipment details for [`UniverseSim::run_cargo`].
+pub struct CargoRun<'a> {
+    pub buyer: super::harvest::Funding<'a>,
+    pub actor: u64,
+    pub input: &'a str,
+    pub batch: crate::smuggling::SupplyBatch,
+    pub price: f32,
+}
+
+/// Actor and timing context for [`UniverseSim::crew_sale`].
+#[derive(Clone, Copy, Debug)]
+pub struct CrewSaleContext {
+    pub owner: u64,
+    pub dealer: u64,
+    pub position: [f32; 2],
+    pub tick: u64,
+    pub seed: u64,
+}
+
+/// Buyer and lot specification for [`UniverseSim::sell_lot`] and [`UniverseSim::sell_surplus`].
+#[derive(Clone, Copy, Debug)]
+pub struct LotOffer<'a, const N: usize> {
+    pub buyer: &'a str,
+    pub actor: u64,
+    pub lines: &'a [(&'a str, &'a str, f32); N],
+    pub multiplier: f32,
+    pub reserve: ShelterStock,
+}
+
 /// Both people and both memories are required before either bag changes.
 pub fn barter(
     buyer: Trader<'_>,
     seller: Trader<'_>,
-    terms: Terms,
-    values: &Values,
-    items: &ItemRegistry,
-    tick: u64,
-    shelter: TradeShelter,
+    ctx: BarterContext<'_>,
     board: Option<&mut crate::flourishing::FlourishingBoard>,
 ) -> Result<(String, String), Refusal> {
+    let BarterContext {
+        terms,
+        values,
+        items,
+        tick,
+        shelter,
+    } = ctx;
     use crate::trade::{accepts, exchange, offered};
     if buyer.id == seller.id {
         return Err(Refusal::Invalid);
@@ -1617,14 +1775,17 @@ impl Spare {
 pub fn buy_provision(
     buyer: (ActorId, &mut Inventory, &mut Memory),
     seller: (ActorId, &mut Inventory, &mut Memory),
-    need: crate::survival::Need,
-    terms: Option<Terms>,
-    values: &Values,
-    items: &ItemRegistry,
-    tick: u64,
-    shelter: TradeShelter,
+    ctx: ProvisionContext<'_>,
     board: Option<&mut crate::flourishing::FlourishingBoard>,
 ) -> bool {
+    let ProvisionContext {
+        need,
+        terms,
+        values,
+        items,
+        tick,
+        shelter,
+    } = ctx;
     use crate::survival::Need;
     let (id, pack, memory) = buyer;
     let (other, stock, history) = seller;
@@ -1661,11 +1822,13 @@ pub fn buy_provision(
                     memory: history,
                     offer: &theirs,
                 },
-                price,
-                values,
-                items,
-                tick,
-                shelter,
+                BarterContext {
+                    terms: price,
+                    values,
+                    items,
+                    tick,
+                    shelter,
+                },
                 board,
             )
             .ok()
@@ -1742,11 +1905,14 @@ impl UniverseSim {
         deed_id: u64,
         bank: &str,
         homes: &[(u64, f32, f32)],
-        cash: i64,
-        wage: i64,
-        ethic: f32,
-        possessions: Vec<crate::npc_finances::Possession>,
+        occupant: HomeOccupant,
     ) -> Option<u64> {
+        let HomeOccupant {
+            cash,
+            wage,
+            ethic,
+            possessions,
+        } = occupant;
         let deed = self.properties.deeds.get(&deed_id)?;
         if deed.kind != crate::property::PropertyKind::House
             || deed.for_sale
@@ -2475,15 +2641,18 @@ impl UniverseSim {
 
     pub fn exchange_salvage(
         &mut self,
-        buyer: &str,
-        actor: u64,
+        exchange: SalvageExchange<'_>,
         bag: &mut Inventory,
-        items: &ItemRegistry,
-        tick: u64,
-        required: &[(&str, u32)],
-        products: &[(&str, u32)],
-        amount: i64,
     ) -> Result<(), String> {
+        let SalvageExchange {
+            buyer,
+            actor,
+            items,
+            tick,
+            required,
+            products,
+            amount,
+        } = exchange;
         let remainder = Handoff::batch(bag, required)?;
         let filled = crate::crafting::fill_from(
             remainder,
@@ -2515,17 +2684,20 @@ impl UniverseSim {
 
     pub fn run_cargo(
         &mut self,
-        buyer: super::harvest::Funding<'_>,
-        actor: u64,
+        run: CargoRun<'_>,
         bag: &mut Inventory,
-        input: &str,
-        batch: crate::smuggling::SupplyBatch,
-        price: f32,
         inspect: impl FnOnce(
             &mut crate::smuggling::SmugglingNetwork,
             &[String],
         ) -> crate::smuggling::InspectionOutcome,
     ) -> Result<Option<i64>, &'static str> {
+        let CargoRun {
+            buyer,
+            actor,
+            input,
+            batch,
+            price,
+        } = run;
         let remaining = Handoff::batch(bag, &[(input, batch.qty)])?;
         let amount = batch.sale_value(price, true);
         let order =
@@ -2577,13 +2749,16 @@ impl UniverseSim {
         &mut self,
         phone: &mut crate::phone::PhoneState,
         stock: &mut Vec<String>,
-        owner: u64,
-        dealer: u64,
-        position: [f32; 2],
-        tick: u64,
-        seed: u64,
+        ctx: CrewSaleContext,
         live: impl Fn(u64) -> bool,
     ) -> bool {
+        let CrewSaleContext {
+            owner,
+            dealer,
+            position,
+            tick,
+            seed,
+        } = ctx;
         if dealer == owner
             || !live(dealer)
             || self
@@ -2645,7 +2820,8 @@ impl UniverseSim {
                 })
             });
         if at_war
-            && crate::ground::tile_hash(seed ^ tick, (dealer as i32, index as i32), 0xDEA1) % 5 == 0
+            && crate::ground::tile_hash(seed ^ tick, (dealer as i32, index as i32), 0xDEA1)
+                .is_multiple_of(5)
         {
             phone.record_dealer_sale(tick, dealer, gross, true, position);
             return true;
@@ -2874,36 +3050,26 @@ impl UniverseSim {
 
     pub fn sell_lot<const N: usize>(
         &mut self,
-        buyer: &str,
-        actor: u64,
+        offer: LotOffer<'_, N>,
         bag: &mut Inventory,
-        lines: &[(&str, &str, f32); N],
-        multiplier: f32,
-        reserve: ShelterStock,
         expected: MaterialQuote<N>,
     ) -> Result<(), &'static str> {
-        self.sell_surplus(
-            buyer,
-            actor,
-            bag,
-            lines,
-            multiplier,
-            reserve,
-            Some(expected),
-        )
-        .map(|_| ())
+        self.sell_surplus(offer, bag, Some(expected)).map(|_| ())
     }
 
     pub fn sell_surplus<const N: usize>(
         &mut self,
-        buyer: &str,
-        actor: u64,
+        offer: LotOffer<'_, N>,
         bag: &mut Inventory,
-        lines: &[(&str, &str, f32); N],
-        multiplier: f32,
-        reserve: ShelterStock,
         expected: Option<MaterialQuote<N>>,
     ) -> Result<MaterialQuote<N>, &'static str> {
+        let LotOffer {
+            buyer,
+            actor,
+            lines,
+            multiplier,
+            reserve,
+        } = offer;
         let (quote, order, slots) = self.quoted_lot(buyer, bag, lines, multiplier, reserve)?;
         if expected.is_some_and(|shown| quote != shown) {
             return Err("Market offer changed.");
@@ -3177,11 +3343,13 @@ impl UniverseSim {
             &mut self.npc_finances,
             &self.properties,
             &mut self.economy.market.prices,
-            seed,
-            kind,
-            actor,
-            capital,
-            district,
+            crate::organizations::BusinessCharter {
+                seed,
+                kind,
+                actor,
+                capital,
+                district,
+            },
         )
     }
 
@@ -3489,7 +3657,7 @@ impl UniverseSim {
         {
             "hardware"
         } else if item == "bandage" {
-            if qty % 3 != 0 {
+            if !qty.is_multiple_of(3) {
                 return Err("Clinic packs contain three bandages.");
             }
             if stock.reserve_material("med_cabinet", qty / 3, &mut inputs) != 0 {
@@ -3575,8 +3743,7 @@ impl UniverseSim {
         self.town_stock.receive_freight(
             &mut self.supply_history,
             pending,
-            units,
-            Self::FREIGHT_PRICE,
+            (units, Self::FREIGHT_PRICE),
             lines,
             routes,
             suppliers,

@@ -10,6 +10,7 @@
 //!     .Interact does with a seed in hand: TrySetWorker,
 //!     CraftComponent.Clear, TryApplySeed (takes the seeds from the
 //!     worker's inventory first), ClearWorker.
+//!
 //! Then work.rs works the planting craft, free of energy, until the bed
 //! turns into the growing crop.
 
@@ -39,6 +40,7 @@ pub fn install() {
 }
 
 fn own(h: i32) -> MonoObject {
+    // SAFETY: callers only pass live owned handles obtained from the bridge or Harmony callbacks.
     unsafe { MonoObject::from_handle(MonoHandle(h)) }
 }
 
@@ -47,6 +49,7 @@ extern "C" fn on_make_drop(instance: *const c_void, args: *const c_char) -> i32 
     let item = if args.is_null() {
         None
     } else {
+        // SAFETY: `args` was null-checked above and points to a NUL-terminated UTF-8 JSON C string from the Harmony shim for this callback.
         unsafe { CStr::from_ptr(args) }
             .to_str()
             .ok()
@@ -183,10 +186,9 @@ fn redrop(bed: &MonoObject, seeds: &[MonoObject]) {
             .and_then(|c| c.as_i64())
             .unwrap_or(0)
             > 0
+            && let Err(e) = bed.invoke("MakeDrop", &json!([arg(s)]))
         {
-            if let Err(e) = bed.invoke("MakeDrop", &json!([arg(s)])) {
-                log(LogLevel::Warn, &format!("replant: redrop: {e}"));
-            }
+            log(LogLevel::Warn, &format!("replant: redrop: {e}"));
         }
     }
     REDROPPING.store(false, Ordering::Release);

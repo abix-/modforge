@@ -2,8 +2,8 @@
 //! per the plan's Phase 0b row 20.
 //!
 //! No concrete projection types live here yet; they're added
-//! when a consumer needs them. The shape (typed snapshot trait
-//! + dirty-bit tracking + JSON serialization helpers) will
+//! when a consumer needs them. The shape (typed snapshot trait,
+//! dirty-bit tracking, and JSON serialization helpers) will
 //! land alongside the first consumer.
 //!
 //! See [`docs/unityforge-plan.md`](../../../docs/unityforge-plan.md)

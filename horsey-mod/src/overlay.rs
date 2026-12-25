@@ -196,19 +196,19 @@ fn render_horse_details(
             "HK1 calibration: truck={truck_s}  pasture={pasture_s}"
         ));
         ui.text(format!("    in-game cursor now: {cursor_s}"));
-        if ui.small_button(&format!("Save cursor as TRUCK##hk1_calT_{row_idx}")) {
+        if ui.small_button(format!("Save cursor as TRUCK##hk1_calT_{row_idx}")) {
             hk1::snapshot_here(&format!("cal_truck_pre name='{name}'"), horse_ptr);
             hk1::calibrate("truck");
             hk1::snapshot_here(&format!("cal_truck_post name='{name}'"), horse_ptr);
         }
         ui.same_line();
-        if ui.small_button(&format!("Save cursor as PASTURE##hk1_calP_{row_idx}")) {
+        if ui.small_button(format!("Save cursor as PASTURE##hk1_calP_{row_idx}")) {
             hk1::snapshot_here(&format!("cal_pasture_pre name='{name}'"), horse_ptr);
             hk1::calibrate("pasture");
             hk1::snapshot_here(&format!("cal_pasture_post name='{name}'"), horse_ptr);
         }
         ui.same_line();
-        if ui.small_button(&format!("Snapshot##hk1_snap_{row_idx}")) {
+        if ui.small_button(format!("Snapshot##hk1_snap_{row_idx}")) {
             hk1::snapshot_here(&format!("manual name='{name}'"), horse_ptr);
         }
         ui.same_line();
@@ -216,7 +216,7 @@ fn render_horse_details(
         let truck_ready = t.truck.is_some();
         let pasture_ready = t.pasture.is_some();
         if truck_ready {
-            if ui.small_button(&format!(">> Truck##hk1_xfT_{row_idx}")) {
+            if ui.small_button(format!(">> Truck##hk1_xfT_{row_idx}")) {
                 hk1::snapshot_here(&format!("xfer_truck_pre name='{name}'"), horse_ptr);
                 hk1::transfer_horse(horse_ptr, "truck");
                 hk1::snapshot_here(&format!("xfer_truck_post name='{name}'"), horse_ptr);
@@ -227,7 +227,7 @@ fn render_horse_details(
             ui.same_line();
         }
         if pasture_ready {
-            if ui.small_button(&format!(">> Pasture##hk1_xfP_{row_idx}")) {
+            if ui.small_button(format!(">> Pasture##hk1_xfP_{row_idx}")) {
                 hk1::snapshot_here(&format!("xfer_pasture_pre name='{name}'"), horse_ptr);
                 hk1::transfer_horse(horse_ptr, "pasture");
                 hk1::snapshot_here(&format!("xfer_pasture_post name='{name}'"), horse_ptr);
@@ -238,7 +238,7 @@ fn render_horse_details(
     }
 
     // Bulk operations across the whole genome.
-    if ui.button(&format!("All 0##bulk0_{row_idx}")) {
+    if ui.button(format!("All 0##bulk0_{row_idx}")) {
         horse::set_vanilla_alleles(horse_ptr, &[0u8; horse::VANILLA_GENOME_LEN]);
         let horse_id = horse_ptr as u64;
         for ext_idx in 0..240 {
@@ -246,7 +246,7 @@ fn render_horse_details(
         }
     }
     ui.same_line();
-    if ui.button(&format!("All 3##bulk3_{row_idx}")) {
+    if ui.button(format!("All 3##bulk3_{row_idx}")) {
         horse::set_vanilla_alleles(horse_ptr, &[3u8; horse::VANILLA_GENOME_LEN]);
         let horse_id = horse_ptr as u64;
         for ext_idx in 0..240 {
@@ -320,9 +320,9 @@ fn render_horse_details(
     // Ext: one collapsible block (no chromosome metadata for our ext genes).
     let horse_id = horse_ptr as u64;
     let mut ext_vals = [0u8; 240];
-    for ext_idx in 0..240 {
+    for (ext_idx, slot) in ext_vals.iter_mut().enumerate() {
         if let Some((m, _p)) = genes::get_horse_ext_alleles(horse_id, ext_idx) {
-            ext_vals[ext_idx] = m;
+            *slot = m;
         }
     }
     let ext_label = if *ext_collapsed {
@@ -491,7 +491,7 @@ fn render_matrix(ui: &Ui) {
                         });
                     }
                     if ui.is_item_clicked() {
-                        let n = ((tier + 1) % 4) as u8;
+                        let n = (tier + 1) % 4;
                         let _ = genes::set_horse_ext_alleles(horse_id, ext_idx, n, n);
                     }
                     ui.same_line_with_spacing(0.0, 0.0);

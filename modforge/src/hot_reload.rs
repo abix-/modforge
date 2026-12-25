@@ -89,6 +89,7 @@ fn synthesize_ctrl_r() {
         mk(HOTKEY_R_VK, KEYEVENTF_KEYUP),
         mk(HOTKEY_CTRL_VK, KEYEVENTF_KEYUP),
     ];
+    // SAFETY: `events` is a valid initialized array of `INPUT` structs with matching element size.
     unsafe {
         SendInput(
             events.len() as u32,

@@ -360,17 +360,12 @@ pub enum EnforcerKind {
 /// towns, rival bunkers, and alien worlds: alien law can protect only aliens
 /// while allowing human poaching, and human law can protect only humans while
 /// allowing alien poaching, until amended by political power).
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ProtectedClass {
+    #[default]
     AllSapients,
     Species(String),
     CitizensOnly,
-}
-
-impl Default for ProtectedClass {
-    fn default() -> Self {
-        Self::AllSapients
-    }
 }
 
 impl ProtectedClass {
@@ -1163,11 +1158,11 @@ impl FactionWorld {
 
     /// Credit a completed physical delivery into a faction's conserved stockpile (Emergence 4).
     pub fn supply_from_delivery(&mut self, faction: &str, good: &str, qty: u32) -> bool {
-        if let Some(f) = self.factions.get_mut(faction) {
-            if f.alive {
-                f.add_resource(good, qty);
-                return true;
-            }
+        if let Some(f) = self.factions.get_mut(faction)
+            && f.alive
+        {
+            f.add_resource(good, qty);
+            return true;
         }
         false
     }

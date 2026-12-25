@@ -182,6 +182,7 @@ fn read_field(args: &Json) -> Result<Json, String> {
     let h = arg_u64(args, "handle", None)? as i32;
     let field = arg_str(args, "field")?.to_string();
     on_main("read_field", std::time::Duration::from_secs(2), move || {
+        // SAFETY: `h` is a caller-supplied bridge handle borrowed for this op; `mem::forget` preserves caller ownership.
         let obj = unsafe { MonoObject::from_handle(MonoHandle(h)) };
         let r = obj.read_field(&field);
         std::mem::forget(obj);
@@ -197,6 +198,7 @@ fn write_field(args: &Json) -> Result<Json, String> {
         "write_field",
         std::time::Duration::from_secs(1),
         move || {
+            // SAFETY: `h` is a caller-supplied bridge handle borrowed for this op; `mem::forget` preserves caller ownership.
             let obj = unsafe { MonoObject::from_handle(MonoHandle(h)) };
             let res = obj.write_field(&field, &value);
             std::mem::forget(obj);
@@ -255,6 +257,7 @@ fn invoke_method(args: &Json) -> Result<Json, String> {
         "invoke_method",
         std::time::Duration::from_secs(2),
         move || {
+            // SAFETY: `h` is a caller-supplied bridge handle borrowed for this op; `mem::forget` preserves caller ownership.
             let obj = unsafe { MonoObject::from_handle(MonoHandle(h)) };
             let res = obj.invoke(&method, &m_args);
             std::mem::forget(obj);

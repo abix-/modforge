@@ -128,7 +128,7 @@ impl MetricsSnapshot {
                 }
             })
             .collect();
-        times.sort_by(|a, b| b.ns.cmp(&a.ns));
+        times.sort_by_key(|a| std::cmp::Reverse(a.ns));
         let our_total_ns = times.iter().map(|t| t.ns).sum();
 
         CounterDiff {
@@ -209,7 +209,7 @@ impl MetricsSnapshot {
                 deltas.push(ThreadRow { name, ns: delta });
             }
         }
-        deltas.sort_by(|a, b| b.ns.cmp(&a.ns));
+        deltas.sort_by_key(|a| std::cmp::Reverse(a.ns));
         ThreadsDiff {
             elapsed_secs,
             rows: deltas,
@@ -265,7 +265,7 @@ impl MetricsSnapshot {
                 });
             }
         }
-        classes.sort_by(|a, b| b.delta.cmp(&a.delta));
+        classes.sort_by_key(|a| std::cmp::Reverse(a.delta));
         PopulationDiff {
             total_before,
             total_after,

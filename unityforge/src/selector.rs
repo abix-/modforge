@@ -63,6 +63,12 @@ impl SelectorRegistry {
     }
 }
 
+impl Default for SelectorRegistry {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 pub static SELECTOR_REGISTRY: SelectorRegistry = SelectorRegistry::new();
 
 pub fn resolve(selector: &str) -> Result<String, String> {

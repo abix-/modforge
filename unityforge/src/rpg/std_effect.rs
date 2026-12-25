@@ -375,6 +375,7 @@ impl Effect<UnityEngine> for UnityInstancePropMultiplyEffect {
         else {
             return;
         };
+        // SAFETY: `h` is a live handle returned by the `MonoType::walk` call immediately above.
         let obj = unsafe { MonoObject::from_handle(MonoHandle(h as i32)) };
         for prop in self.prop_names {
             let getter = format!("get_{prop}");

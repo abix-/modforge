@@ -167,7 +167,7 @@ impl ShutdownRegistry {
             *g = keep;
             take
         };
-        taken.sort_by(|a, b| b.id.cmp(&a.id));
+        taken.sort_by_key(|a| std::cmp::Reverse(a.id));
         for e in taken {
             run_entry(e);
         }

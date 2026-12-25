@@ -1972,12 +1972,12 @@ impl ConservedTownStock {
         &mut self,
         history: &mut crate::universe::trade::SupplyHistory,
         pending: &crate::universe::work::PendingInputs,
-        units: u32,
-        unit_cost: u32,
+        terms: (u32, u32),
         extra: impl IntoIterator<Item = (&'static str, u32, &'static str)>,
         routes: &StoreRoutes,
         suppliers: &mut [Supplier<'_>],
     ) {
+        let (units, unit_cost) = terms;
         if unit_cost == 0 || units == 0 {
             return;
         }
@@ -2033,11 +2033,11 @@ impl ConservedTownStock {
                     if *remaining == 0 {
                         continue;
                     }
-                    let key = destination(self, history, pending, *product, *sites);
+                    let key = destination(self, history, pending, product, *sites);
                     if urgent != (self.stock_of(key) < *minimum) {
                         continue;
                     }
-                    if self.ship(product, key, *limit, buyer, unit_cost, suppliers, pending) {
+                    if self.ship((product, key, *limit, buyer, unit_cost), suppliers, pending) {
                         if sites.is_some() {
                             history.delivered(key);
                         }
@@ -2054,14 +2054,11 @@ impl ConservedTownStock {
 
     fn ship(
         &mut self,
-        depot: &str,
-        key: &str,
-        limit: u32,
-        buyer: &str,
-        unit_cost: u32,
+        order: (&str, &str, u32, &str, u32),
         suppliers: &mut [Supplier<'_>],
         pending: &crate::universe::work::PendingInputs,
     ) -> bool {
+        let (depot, key, limit, buyer, unit_cost) = order;
         let price = i64::from(unit_cost);
         if self.stock_of(key) >= limit {
             return false;

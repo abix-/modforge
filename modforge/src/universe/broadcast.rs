@@ -146,7 +146,7 @@ impl Receiver {
         grid.set_units(self.key, u32::from(on));
     }
 
-    pub fn setting<'a>(self, saved: &'a Receivers) -> Option<&'a Setting> {
+    pub fn setting(self, saved: &Receivers) -> Option<&Setting> {
         saved.0.get(self.key)
     }
 

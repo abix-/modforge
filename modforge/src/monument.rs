@@ -1033,7 +1033,7 @@ pub fn back_room(structure: &StructureDef) -> &RoomDef {
         .rooms
         .iter()
         .filter(|r| r.origin.y == 0.0 && r.interior.y <= height)
-        .last()
+        .next_back()
         .unwrap_or(&structure.rooms[0])
 }
 
@@ -1445,10 +1445,12 @@ mod tests {
             def.stairs.iter().all(|s| (s.width - 1.8).abs() < 1e-3),
             "every flight 1.8 m wide"
         );
-        assert!(
-            STEP_RISE_MAX <= 0.19 && STEP_DEPTH >= 0.28,
-            "a comfortable climb"
-        );
+        const {
+            assert!(
+                STEP_RISE_MAX <= 0.19 && STEP_DEPTH >= 0.28,
+                "a comfortable climb"
+            );
+        }
         // Door landing, flights, half landing: the elevator's 2 m and a
         // stair width in front of it, then the flights, then a stair width.
         let run = ((def.stairs[0].rise / STEP_RISE_MAX).ceil()) * STEP_DEPTH;
@@ -1724,7 +1726,7 @@ mod tests {
             );
             for prop in &site.props {
                 let flat = prop.position.with_y(0.0).length();
-                assert!(flat >= 1.0 && flat <= 5.0, "prop at {flat}");
+                assert!((1.0..=5.0).contains(&flat), "prop at {flat}");
                 assert_eq!(prop.position.y, 0.7, "stands on the ground");
             }
             validate_monument(&site).unwrap();

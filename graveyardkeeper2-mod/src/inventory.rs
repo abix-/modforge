@@ -27,6 +27,7 @@ fn player_inventory_item() -> Result<MonoObject, String> {
         .and_then(Json::as_i64)
         .ok_or("no MainGame instance")? as i32;
 
+    // SAFETY: `h` is a live handle returned by the `MonoType::walk` call immediately above.
     let mg = unsafe { MonoObject::from_handle(unityforge::bridge::MonoHandle(h)) };
     let pc = read_handle(&mg, "playerController")?;
     std::mem::forget(mg);
@@ -45,6 +46,7 @@ fn read_handle(obj: &MonoObject, field: &str) -> Result<MonoObject, String> {
         .get("handle")
         .and_then(Json::as_i64)
         .ok_or_else(|| format!("{field} has no handle"))? as i32;
+    // SAFETY: `h` is a live handle returned by the `read_field` call immediately above.
     Ok(unsafe { MonoObject::from_handle(unityforge::bridge::MonoHandle(h)) })
 }
 

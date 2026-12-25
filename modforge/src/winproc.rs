@@ -40,10 +40,10 @@
 //!    handles invalid input safely (returns 0 written) so the
 //!    function-side null/junk checks are conservative.
 //!
-//! 3. **Thread sampling**: `SuspendThread` + `GetThreadContext`
-//!    + `ResumeThread`. The TID being sampled is one we just
+//! 3. **Thread sampling**: `SuspendThread`, `GetThreadContext`,
+//!    and `ResumeThread`. The TID being sampled is one we just
 //!    enumerated from a snapshot; if it died between enumeration
-//!    and sample, `OpenThread` returns null + we skip cleanly.
+//!    and sample, `OpenThread` returns null and we skip cleanly.
 //!    Suspend/Resume calls are paired; we always Resume on the
 //!    same code path that Suspends.
 //!
@@ -422,8 +422,6 @@ pub fn process_regions_json() -> serde_json::Value {
                 by_prot_rw += size;
             } else if base_prot == PAGE_READONLY {
                 by_prot_r += size;
-            } else if base_prot == PAGE_NOACCESS {
-                by_prot_other += size;
             } else {
                 by_prot_other += size;
             }
@@ -465,7 +463,7 @@ pub fn process_regions_json() -> serde_json::Value {
 
     alloc_bases_private.sort_unstable();
     alloc_bases_private.dedup();
-    top_regions.sort_by(|a, b| b.0.cmp(&a.0));
+    top_regions.sort_by_key(|a| std::cmp::Reverse(a.0));
     let top: Vec<serde_json::Value> = top_regions
         .into_iter()
         .take(40)
@@ -744,15 +742,16 @@ pub fn sample_thread_modules_json(duration_ms: u32, interval_ms: u32) -> serde_j
     }
 
     // Format per-thread output. Sort threads by total samples desc.
-    let mut threads_out: Vec<(u32, String, u64, Vec<(String, u64)>)> = per_thread
+    type ThreadSampleRow = (u32, String, u64, Vec<(String, u64)>);
+    let mut threads_out: Vec<ThreadSampleRow> = per_thread
         .into_iter()
         .map(|(tid, (name, count, by_mod))| {
             let mut by: Vec<(String, u64)> = by_mod.into_iter().collect();
-            by.sort_by(|a, b| b.1.cmp(&a.1));
+            by.sort_by_key(|a| std::cmp::Reverse(a.1));
             (tid, name, count, by)
         })
         .collect();
-    threads_out.sort_by(|a, b| b.2.cmp(&a.2));
+    threads_out.sort_by_key(|a| std::cmp::Reverse(a.2));
 
     let threads_json: Vec<serde_json::Value> = threads_out
         .into_iter()
@@ -778,7 +777,7 @@ pub fn sample_thread_modules_json(duration_ms: u32, interval_ms: u32) -> serde_j
         .collect();
 
     let mut grand: Vec<(String, u64)> = grand_by_module.into_iter().collect();
-    grand.sort_by(|a, b| b.1.cmp(&a.1));
+    grand.sort_by_key(|a| std::cmp::Reverse(a.1));
     let grand_json: Vec<serde_json::Value> = grand
         .into_iter()
         .take(20)
@@ -1227,7 +1226,7 @@ pub fn capture_write_watchpoint(
     if !mode_exec && !matches!(len, 1 | 2 | 4 | 8) {
         return serde_json::json!({"error": "len must be 1, 2, 4, or 8"});
     }
-    if !mode_exec && addr % len as usize != 0 {
+    if !mode_exec && !addr.is_multiple_of(len as usize) {
         return serde_json::json!({
             "error": format!("addr 0x{addr:x} is not aligned to len {len}"),
         });
@@ -1278,10 +1277,10 @@ pub fn capture_write_watchpoint(
     let hit_total = WATCH_COUNT.load(Ordering::Acquire);
     let recorded = hit_total.min(WATCH_MAX_RECORDS);
     let mut records = Vec::with_capacity(recorded);
-    for i in 0..recorded {
+    for slot_cell in WATCH_BUF.slots.iter().take(recorded) {
         // SAFETY: the watchpoint is disarmed; no handler can be writing
         // this slot now, and indices below `recorded` were populated.
-        let slot = unsafe { *WATCH_BUF.slots[i].get() };
+        let slot = unsafe { *slot_cell.get() };
         let (rip_mod, rip_rva) = resolve(slot.rip as u64);
         let value_len = usize::from(slot.value_after_len).min(slot.value_after.len());
         let frames: Vec<serde_json::Value> = (0..slot.frame_count as usize)

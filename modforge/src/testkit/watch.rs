@@ -193,10 +193,12 @@ pub fn run_region(game: &RunningGame, cfg: &RegionConfig) -> Result<RegionResult
                 let off_at = cfg.offset + i;
                 eprintln!("  T={elapsed:>5}ms  +0x{off_at:03x}  {p:02x} -> {n:02x}");
                 transitions.push((elapsed, off_at, p, n));
-                if let Some(e) = cfg.expect {
-                    if off_at == e.offset && p == e.before && n == e.after {
-                        observed_expected = true;
-                    }
+                if let Some(e) = cfg.expect
+                    && off_at == e.offset
+                    && p == e.before
+                    && n == e.after
+                {
+                    observed_expected = true;
                 }
             }
         }
@@ -428,10 +430,11 @@ pub fn run_single(game: &RunningGame, cfg: &SingleConfig) -> Result<SingleResult
             transitions.push((elapsed, prev, now_v));
             prev = now_v;
         }
-        if let Some(e) = cfg.expect {
-            if now_v == e && matched_at.is_none() {
-                matched_at = Some(elapsed);
-            }
+        if let Some(e) = cfg.expect
+            && now_v == e
+            && matched_at.is_none()
+        {
+            matched_at = Some(elapsed);
         }
     }
 

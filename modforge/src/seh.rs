@@ -181,7 +181,11 @@ mod tests {
         // Read a u8 from a non-mapped address. u8 has no alignment
         // requirement so we don't trip the read_volatile precondition.
         let bad: *const u8 = 0xdead_beef as *const u8;
-        let r = guard(|| unsafe { bad.read_volatile() });
+        let r = guard(|| {
+            // SAFETY: intentionally reading an unmapped address inside `seh::guard` to test
+            // hardware access-violation recovery; `u8` has alignment 1.
+            unsafe { bad.read_volatile() }
+        });
         let e = r.expect_err("should have caught AV");
         assert!(e.is_access_violation(), "got {e}");
     }

@@ -866,7 +866,7 @@ pub fn use_slot(
             return Err(SurvivalError::EmptySlot(slot));
         };
         if let Err(back) = equipment.wear(worn) {
-            inv.slots[slot] = Some(back);
+            inv.slots[slot] = Some(*back);
         }
         return Ok(0.0);
     }
@@ -1682,7 +1682,7 @@ mod tests {
         assert_eq!(hotbar_slot(6), Some(5));
         assert_eq!(hotbar_slot(7), None);
         assert_eq!(hotbar_slot(0), None);
-        assert!(HOTBAR_SLOTS == 6);
+        const { assert!(HOTBAR_SLOTS == 6) };
     }
 
     #[test]

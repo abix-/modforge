@@ -404,6 +404,7 @@ pub fn in_process_decode_disp_pair_with_delta(
                 (p1 as *const i32).read_unaligned() as i64
             }
         };
+        // SAFETY: instr_addr is inside .text, mapped.
         let d2: i64 = unsafe {
             if disp_size == 1 {
                 (p2 as *const i8).read_unaligned() as i64
@@ -437,7 +438,7 @@ pub fn in_process_scan_in_window(
 /// In-process: decode an immediate operand inside an instruction
 /// matching `opcode_prefix` somewhere in `[window_start, window_start
 /// + window_len)`. Returns a histogram of decoded imms (caller
-/// picks top, usually unique).
+///   picks top, usually unique).
 ///
 /// Use to recover constants embedded in instruction immediates:
 /// struct sizes (`mov ecx, 0x498`), field offsets (`add rcx,
@@ -467,10 +468,10 @@ pub fn in_process_decode_imm_in_window(
     let hits = in_process_scan_in_window(&sig, window_start, window_len)?;
     let mut hist: BTreeMap<i64, usize> = BTreeMap::new();
     for instr_addr in hits {
+        let imm_addr = instr_addr.wrapping_add(imm_offset as u64);
         // SAFETY: instr_addr is inside .text, mapped. The imm
         // may be misaligned in the byte stream so use
         // read_unaligned.
-        let imm_addr = instr_addr.wrapping_add(imm_offset as u64);
         let val: i64 = unsafe {
             if imm_size == 1 {
                 (imm_addr as *const i8).read_unaligned() as i64

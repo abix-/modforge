@@ -6,8 +6,7 @@ fn main() {
         return;
     }
     let dir = std::env::var("CARGO_MANIFEST_DIR").unwrap();
-    for program in ["dfmod-install"] {
-        println!("cargo:rerun-if-changed=icons/{program}.res");
-        println!("cargo:rustc-link-arg-bin={program}={dir}/icons/{program}.res");
-    }
+    let program = "dfmod-install";
+    println!("cargo:rerun-if-changed=icons/{program}.res");
+    println!("cargo:rustc-link-arg-bin={program}={dir}/icons/{program}.res");
 }

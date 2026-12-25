@@ -72,6 +72,7 @@ extern "C" fn on_set_status(instance: *const c_void, args: *const c_char) -> i32
     let status = if args.is_null() {
         None
     } else {
+        // SAFETY: `args` was null-checked above and points to a NUL-terminated UTF-8 JSON C string from the Harmony shim for this callback.
         unsafe { CStr::from_ptr(args) }
             .to_str()
             .ok()
@@ -81,6 +82,7 @@ extern "C" fn on_set_status(instance: *const c_void, args: *const c_char) -> i32
     if matches!(status, Some(READY_TO_FINISH_AUTO_CRAFT | FINISHED)) {
         queue(&PENDING, h);
     } else {
+        // SAFETY: `h` is a non-zero owned instance handle passed by the Harmony prefix callback.
         drop(unsafe { MonoObject::from_handle(MonoHandle(h)) });
     }
     0
@@ -105,6 +107,7 @@ pub fn on_tick() {
     }
     HAS_PENDING.store(!LOADED.lock().is_empty(), Ordering::Release);
     for h in pending {
+        // SAFETY: `h` is a live owned handle queued by the Harmony hook and drained exclusively here.
         let cc = unsafe { MonoObject::from_handle(MonoHandle(h)) };
         if let Err(e) = take_all(&cc) {
             log(LogLevel::Warn, &format!("take_all: {e}"));
@@ -117,6 +120,7 @@ pub fn on_tick() {
 
 pub(crate) fn obj(j: Json) -> Option<MonoObject> {
     let h = j.get("handle").and_then(Json::as_i64)? as i32;
+    // SAFETY: `h` is a live handle extracted from a fresh bridge JSON response.
     Some(unsafe { MonoObject::from_handle(MonoHandle(h)) })
 }
 
@@ -137,14 +141,12 @@ fn take_all(cc: &MonoObject) -> Result<(), String> {
         return Ok(());
     }
     // HasOneTimeCraftStarted
-    if cc.invoke("get_IsStarted", &json!([]))? == json!(true) {
-        if let Some(el) = call(cc, "get_CurrentCraftElement", json!([]))? {
-            if let Some(def) = call(&el, "get_Def", json!([]))? {
-                if def.read_field("isOneTimeCraft").ok() == Some(json!(true)) {
-                    return Ok(());
-                }
-            }
-        }
+    if cc.invoke("get_IsStarted", &json!([]))? == json!(true)
+        && let Some(el) = call(cc, "get_CurrentCraftElement", json!([]))?
+        && let Some(def) = call(&el, "get_Def", json!([]))?
+        && def.read_field("isOneTimeCraft").ok() == Some(json!(true))
+    {
+        return Ok(());
     }
     let wgo = read_handle(cc, "craftableObject")?;
     let def = call(&wgo, "get_Definition", json!([]))?.ok_or("station has no Definition")?;

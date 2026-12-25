@@ -367,10 +367,12 @@ mod tests {
     fn a_respawn_gives_half_health_full_food_and_full_water() {
         let mut health = crate::combat::Health::new(100.0);
         health.current = 0.0;
-        let mut needs = SurvivalStats::default();
-        needs.hunger = 0.0;
-        needs.thirst = 0.0;
-        needs.rest = 40.0;
+        let mut needs = SurvivalStats {
+            hunger: 0.0,
+            thirst: 0.0,
+            rest: 40.0,
+            ..Default::default()
+        };
         respawn(&mut health, &mut needs);
         assert_eq!(health.current, 50.0);
         assert_eq!((needs.hunger, needs.thirst), (FULL, FULL));

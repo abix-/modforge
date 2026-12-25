@@ -169,6 +169,25 @@ fn fill_labelled(
     Ok(staged)
 }
 
+/// Actor state inspected by [`ActivitySpec::wants_portion`].
+#[derive(Clone, Copy)]
+pub struct BatchActor<'a> {
+    pub account: u64,
+    pub hp: &'a crate::combat::Health,
+    pub needs: &'a crate::survival::SurvivalStats,
+    pub bag: &'a Inventory,
+    pub belt: Option<&'a Inventory>,
+}
+
+/// Billing and timing context for [`ActivitySpec::prepare`].
+#[derive(Clone, Copy, Debug)]
+pub struct BatchContext {
+    pub account: u64,
+    pub price: i64,
+    pub tick: u64,
+    pub site: [i32; 3],
+}
+
 impl ActivitySpec {
     pub const fn service(ticks: u64, fee: i64, treasury: &'static str) -> Self {
         Self {
@@ -211,15 +230,18 @@ impl ActivitySpec {
     pub fn wants_portion(
         &self,
         town: &crate::universe::UniverseSim,
-        account: u64,
-        hp: &crate::combat::Health,
-        needs: &crate::survival::SurvivalStats,
-        bag: &Inventory,
-        belt: Option<&Inventory>,
+        actor: BatchActor<'_>,
         items: &ItemRegistry,
         tick: u64,
         site: [i32; 3],
     ) -> bool {
+        let BatchActor {
+            account,
+            hp,
+            needs,
+            bag,
+            belt,
+        } = actor;
         if self.serving.is_none()
             || hp.is_dead()
             || hp.body.bleeding > 0.0
@@ -246,7 +268,17 @@ impl ActivitySpec {
         };
         useful
             && self
-                .prepare(town, account, self.fee, bag, items, tick, site)
+                .prepare(
+                    town,
+                    BatchContext {
+                        account,
+                        price: self.fee,
+                        tick,
+                        site,
+                    },
+                    bag,
+                    items,
+                )
                 .is_ok()
     }
 
@@ -255,27 +287,27 @@ impl ActivitySpec {
     pub fn prepare(
         &self,
         town: &crate::universe::UniverseSim,
-        account: u64,
-        price: i64,
+        ctx: BatchContext,
         bag: &Inventory,
         items: &ItemRegistry,
-        tick: u64,
-        site: [i32; 3],
     ) -> Result<Inventory, String> {
-        self.stage(town, account, price, bag, items, tick, site)
+        self.stage(town, ctx, bag, items)
             .map(|(inventory, _)| inventory)
     }
 
     fn stage(
         &self,
         town: &crate::universe::UniverseSim,
-        account: u64,
-        price: i64,
+        ctx: BatchContext,
         bag: &Inventory,
         items: &ItemRegistry,
-        tick: u64,
-        site: [i32; 3],
     ) -> Result<(Inventory, Option<crate::alchemy_brew::AlchemyMastery>), String> {
+        let BatchContext {
+            account,
+            price,
+            tick,
+            site,
+        } = ctx;
         if !self.powered(town) {
             return Err("No power at this station.".into());
         }
@@ -363,8 +395,17 @@ impl ActivitySpec {
         let origin = self.serving.map_or(job.site, |kind| {
             crate::universe::work::Serving::origin(&town.supply_history, kind, job.site)
         });
-        let (filled, mastery) =
-            self.stage(town, job.account, job.price, bag, items, now, origin)?;
+        let (filled, mastery) = self.stage(
+            town,
+            BatchContext {
+                account: job.account,
+                price: job.price,
+                tick: now,
+                site: origin,
+            },
+            bag,
+            items,
+        )?;
         let stock = match self.input {
             BatchInput::Stock(key, qty) => Some((key, qty)),
             _ => None,

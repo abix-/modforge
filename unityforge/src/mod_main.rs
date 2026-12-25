@@ -49,14 +49,19 @@ pub const DEFAULT_TICK_BUDGET: usize = 32;
 #[macro_export]
 macro_rules! unityforge_mod {
     ($mod_info:path) => {
+        /// # Safety
+        ///
+        /// `bridge` must be null or point to a valid `BridgeTable` populated by the C# shim.
         #[unsafe(no_mangle)]
-        pub extern "C" fn unityforge_init(bridge: *const $crate::bridge::BridgeTable) -> i32 {
+        pub unsafe extern "C" fn unityforge_init(
+            bridge: *const $crate::bridge::BridgeTable,
+        ) -> i32 {
             if bridge.is_null() {
                 return -1;
             }
-            // install() reads the raw table (it must inspect the
-            // version before deciding how many bytes to copy).
-            if !$crate::bridge::install(bridge) {
+            // SAFETY: `bridge` was null-checked above and is provided by the C# shim
+            // conforming to the `BridgeTable` ABI contract.
+            if !unsafe { $crate::bridge::install(bridge) } {
                 return -2;
             }
             // Nothing to register for shutdown here: every hook,

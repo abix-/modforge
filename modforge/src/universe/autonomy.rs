@@ -1290,7 +1290,7 @@ impl UniverseSim {
             return Err("Build purchase rejected. No charge.");
         }
         let centre = slot.centre();
-        let value_delta = (kind.base_appraisal_value() as i64).max(15);
+        let value_delta = kind.base_appraisal_value().max(15);
         let _ = self
             .properties
             .apply_component_delta(centre[0], centre[2], value_delta);
@@ -2176,23 +2176,25 @@ mod tests {
 
     #[test]
     fn rival_bunkers_sync_into_faction_bunkers() {
-        let mut u = UniverseSim::default();
-        u.rival_bunkers = vec![
-            crate::universe::RivalBunkerState {
-                faction: "bunker_alpha".to_string(),
-                living_members: 4,
-                show_research: 0.95,
-                wall_breached: false,
-                extinct: false,
-            },
-            crate::universe::RivalBunkerState {
-                faction: "bunker_gone".to_string(),
-                living_members: 0,
-                show_research: 0.2,
-                wall_breached: false,
-                extinct: false,
-            },
-        ];
+        let mut u = UniverseSim {
+            rival_bunkers: vec![
+                crate::universe::RivalBunkerState {
+                    faction: "bunker_alpha".to_string(),
+                    living_members: 4,
+                    show_research: 0.95,
+                    wall_breached: false,
+                    extinct: false,
+                },
+                crate::universe::RivalBunkerState {
+                    faction: "bunker_gone".to_string(),
+                    living_members: 0,
+                    show_research: 0.2,
+                    wall_breached: false,
+                    extinct: false,
+                },
+            ],
+            ..Default::default()
+        };
         u.faction_bunkers.insert(
             "bunker_gone".to_string(),
             crate::bunker::BunkerComplex::new("bunker_gone", [0.0, 0.0]),

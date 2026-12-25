@@ -94,6 +94,7 @@ fn grant_regen(instance: *const c_void, args_json: *const c_char) -> Result<(), 
     }
     let item = owned_object(instance as i32);
     let args: serde_json::Value = {
+        // SAFETY: `args_json` was null-checked above and points to a NUL-terminated UTF-8 JSON C string from the Harmony shim for the duration of the callback.
         let raw = unsafe { std::ffi::CStr::from_ptr(args_json) }
             .to_str()
             .map_err(|e| format!("args not utf8: {e}"))?;

@@ -71,7 +71,7 @@ pub fn ptr() -> usize {
 /// matches a real heap pointer.
 #[inline]
 pub fn is_plausible_gamestate_pointer(raw: usize) -> bool {
-    raw >= 0x10000 && raw <= 0x7fff_ffff_ffff && (raw & 0x7) == 0
+    (0x10000..=0x7fff_ffff_ffff).contains(&raw) && (raw & 0x7) == 0
 }
 
 /// Heuristic: is a save actually loaded?
@@ -102,10 +102,12 @@ pub fn looks_loaded() -> bool {
         return false;
     }
     // SAFETY: GameState struct is statically embedded and always
-    // mapped; reading two pointer-sized fields at known offsets is
-    // safe regardless of whether a save is loaded. We never deref
-    // begin/end here, just inspect their numeric values.
+    // mapped; reading the begin pointer at a known offset is safe
+    // regardless of whether a save is loaded. We never deref it here.
     let begin = unsafe { *((p + gs_offset::horses_begin()) as *const usize) };
+    // SAFETY: GameState struct is statically embedded and always
+    // mapped; reading the end pointer at a known offset is safe
+    // regardless of whether a save is loaded. We never deref it here.
     let end = unsafe { *((p + gs_offset::horses_end()) as *const usize) };
     roster_span_looks_loaded(begin, end)
 }
@@ -154,11 +156,17 @@ pub fn diag() -> serde_json::Value {
             "context_around_slot": context,
         });
     }
-    // SAFETY: GameState is statically embedded; offsets are within
-    // its allocated range. We never deref the read pointers.
+    // SAFETY: GameState is statically embedded; horses_begin offset is within
+    // its allocated range. We never deref the read pointer.
     let roster_begin = unsafe { *((p + gs_offset::horses_begin()) as *const usize) };
+    // SAFETY: GameState is statically embedded; horses_end offset is within
+    // its allocated range. We never deref the read pointer.
     let roster_end = unsafe { *((p + gs_offset::horses_end()) as *const usize) };
+    // SAFETY: GameState is statically embedded; live_begin offset (+0x130) is within
+    // its allocated range. We never deref the read pointer.
     let live_begin = unsafe { *((p + 0x130) as *const usize) };
+    // SAFETY: GameState is statically embedded; live_end offset (+0x138) is within
+    // its allocated range. We never deref the read pointer.
     let live_end = unsafe { *((p + 0x138) as *const usize) };
 
     let stride = gs_offset::roster_stride();
@@ -275,7 +283,7 @@ pub fn roster_span_looks_loaded(begin: usize, end: usize) -> bool {
     }
     let span = end - begin;
     let stride = gs_offset::roster_stride();
-    if span % stride != 0 {
+    if !span.is_multiple_of(stride) {
         return false;
     }
     let count = span / stride;
@@ -421,9 +429,11 @@ pub fn horse_count() -> usize {
     if p == 0 {
         return 0;
     }
-    // SAFETY: begin/end pointers are stable while the world is
-    // alive; reading two pointer-sized fields from GameState.
+    // SAFETY: begin pointer is stable while the world is alive;
+    // reading a pointer-sized field from GameState at horses_begin.
     let begin = unsafe { *((p + gs_offset::horses_begin()) as *const usize) };
+    // SAFETY: end pointer is stable while the world is alive;
+    // reading a pointer-sized field from GameState at horses_end.
     let end = unsafe { *((p + gs_offset::horses_end()) as *const usize) };
     if end < begin {
         0
@@ -484,8 +494,9 @@ pub fn live_horse_count() -> usize {
     if p == 0 {
         return 0;
     }
-    // SAFETY: begin/end pointers are stable while the world is alive.
+    // SAFETY: begin pointer is stable while the world is alive.
     let begin = unsafe { *((p + live_horses_begin_off()) as *const usize) };
+    // SAFETY: end pointer is stable while the world is alive.
     let end = unsafe { *((p + live_horses_end_off()) as *const usize) };
     if end < begin { 0 } else { (end - begin) / 8 }
 }
@@ -574,8 +585,9 @@ pub fn owned_horse_count() -> usize {
     let Some(stable) = owned_stable() else {
         return 0;
     };
-    // SAFETY: stable+0x130 and stable+0x138 readability checked in owned_stable.
+    // SAFETY: stable+0x130 readability checked in owned_stable.
     let begin = unsafe { *((stable + OWNED_VEC_BEGIN_OFF) as *const usize) };
+    // SAFETY: stable+0x138 readability checked in owned_stable.
     let end = unsafe { *((stable + OWNED_VEC_END_OFF) as *const usize) };
     if end < begin { 0 } else { (end - begin) / 8 }
 }
