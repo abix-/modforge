@@ -1,9 +1,7 @@
-//! Mod entry: ModDef + the `godotforge_mod!` macro that emits the
-//! GDNative entry points Godot resolves in the mod's DLL.
+//! Mod entry metadata (`ModDef`) shared by Godot mods.
 
 /// Per-game mod description. Each game mod declares one
-/// `static MOD_INFO: godotforge::ModDef = ...;` and passes it to
-/// the `godotforge_mod!` macro.
+/// `static MOD_INFO: godotforge::ModDef = ...;`.
 pub struct ModDef {
     /// Display name, surfaced in logs.
     pub name: &'static str,
@@ -25,20 +23,3 @@ pub struct ModDef {
 
 /// Default per-frame job-drain budget.
 pub const DEFAULT_TICK_BUDGET: usize = 32;
-
-/// Emit the GDNative entry points for a Godot 3 mod.
-///
-/// `godot_gdnative_init`, `godot_nativescript_init` and
-/// `godot_gdnative_terminate` come from gdnative's own
-/// `godot_init!`; the init callback stores `$mod_info` and registers
-/// the `GodotForge` class the loader instantiates.
-#[cfg(feature = "godot3")]
-#[macro_export]
-macro_rules! godotforge_mod {
-    ($mod_info:path) => {
-        fn __godotforge_init(handle: $crate::gdnative::init::InitHandle) {
-            $crate::godot3::install(&$mod_info, handle);
-        }
-        $crate::gdnative::init::godot_init!(__godotforge_init);
-    };
-}

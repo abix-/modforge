@@ -1,7 +1,7 @@
 [workspace]
 resolver = "3"
 members = ["abioticfactor-mod","alchemyfactory-mod", "bossgangsters-mod", "contrabandpolice-mod", "corsaircove-mod", "drudge-mod", "dungeonbound-mod", "dwarf-fortress-mod", "enshrouded-mod", "fish-mod", "godotforge", "graveyardkeeper2-mod", "grounded2-mod", "hobotoughlife-mod", "horsey-mod", "humanitz-mod", "il2cpp-smoke", "jaggedalliance3-mod", "mainsequence-mod", "mechabellum-mod", "megabonk-mod", "misery-mod", "modforge", "nomanshome-mod", "nuclearepoch-mod", "obenseuer-mod", "outworld-station-mod", "poe2-mod", "pureskill-mod", "queensdomain-mod", "schedule1-mod", "scrapscrap-mod", "sevendaystodie-mod", "sintopia-mod", "survivalist-mod", "terrainvicta-mod", "thewalkingtrade-mod", "ueforge", "unityforge", "wanderburg-mod", "wwm-mod"]
-exclude = ["decomp", "vendor/hudhook"]
+exclude = ["decomp"]
 # Note: `decomp/` is intentionally NOT a workspace member yet. It depends on
 # r2sleigh which depends on libsla-sys, which does not currently build on
 # Windows MSVC. Build decomp via WSL until upstream lands the windows fix.
@@ -77,11 +77,3 @@ panic = "unwind"
 # leaves a backtrace instead of aborting the whole game DLL.
 [profile.dev]
 panic = "unwind"
-
-# Use the local hudhook fork that adds an IDXGISwapChain1::Present1
-# hook on top of the upstream DX11 hooks. Required for SDL3-based games
-# (Horsey ships SDL_GPU + SDL_render via SDL3) which call Present1
-# instead of Present. Drop this patch when upstream lands the same fix;
-# tracked at vendor/hudhook/PRESENT1-PATCH.md.
-[patch.crates-io]
-hudhook = { path = "vendor/hudhook" }
