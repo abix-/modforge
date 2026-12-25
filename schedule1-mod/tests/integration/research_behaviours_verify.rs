@@ -52,20 +52,20 @@ fn stack_fallback_multi_npc() {
                         "invoke_method",
                         json!({"handle": nh, "method": "GetType", "args": []}),
                     );
-                    if gt.ok {
-                        if let Some(th) = handle_of(&gt.result) {
-                            let tn = api.op(
-                                "invoke_method",
-                                json!({"handle": th, "method": "get_FullName", "args": []}),
-                            );
-                            npc_type = tn
-                                .result
-                                .as_str()
-                                .or_else(|| tn.result.get("str").and_then(|s| s.as_str()))
-                                .unwrap_or("?")
-                                .to_string();
-                            api.op("release_handle", json!({"handle": th}));
-                        }
+                    if gt.ok
+                        && let Some(th) = handle_of(&gt.result)
+                    {
+                        let tn = api.op(
+                            "invoke_method",
+                            json!({"handle": th, "method": "get_FullName", "args": []}),
+                        );
+                        npc_type = tn
+                            .result
+                            .as_str()
+                            .or_else(|| tn.result.get("str").and_then(|s| s.as_str()))
+                            .unwrap_or("?")
+                            .to_string();
+                        api.op("release_handle", json!({"handle": th}));
                     }
                     api.op("release_handle", json!({"handle": nh}));
                 }
@@ -85,19 +85,16 @@ fn stack_fallback_multi_npc() {
                                 "invoke_method",
                                 json!({"handle": eh, "method": "get_Item", "args": [j]}),
                             );
-                            if item.ok {
-                                if let Some(ih) = handle_of(&item.result) {
-                                    let insp = api.op("inspect_object", json!({"handle": ih}));
-                                    let tn =
-                                        insp.result["type"].as_str().unwrap_or("?").to_string();
-                                    let pri = api.op(
-                                        "read_field",
-                                        json!({"handle": ih, "field": "Priority"}),
-                                    );
-                                    let short = tn.rsplit('.').next().unwrap_or(&tn).to_string();
-                                    enabled_types.push(format!("{}(pri={})", short, pri.result));
-                                    api.op("release_handle", json!({"handle": ih}));
-                                }
+                            if item.ok
+                                && let Some(ih) = handle_of(&item.result)
+                            {
+                                let insp = api.op("inspect_object", json!({"handle": ih}));
+                                let tn = insp.result["type"].as_str().unwrap_or("?").to_string();
+                                let pri = api
+                                    .op("read_field", json!({"handle": ih, "field": "Priority"}));
+                                let short = tn.rsplit('.').next().unwrap_or(&tn).to_string();
+                                enabled_types.push(format!("{}(pri={})", short, pri.result));
+                                api.op("release_handle", json!({"handle": ih}));
                             }
                         }
                     }
@@ -186,124 +183,111 @@ fn idle_behaviour_source() {
 
     // Walk NetworkManager to find SpawnablePrefabs
     if let Some(list) = walk(&api, "FishNet.Managing.NetworkManager") {
-        if let Some(first) = list.first() {
-            if let Some(h) = first["handle"].as_i64() {
-                let prefabs = api.op(
-                    "read_field",
-                    json!({"handle": h, "field": "SpawnablePrefabs"}),
+        if let Some(first) = list.first()
+            && let Some(h) = first["handle"].as_i64()
+        {
+            let prefabs = api.op(
+                "read_field",
+                json!({"handle": h, "field": "SpawnablePrefabs"}),
+            );
+            if let Some(ph) = handle_of(&prefabs.result) {
+                // SpawnablePrefabs has GetObjects
+                let objs = api.op(
+                    "invoke_method",
+                    json!({"handle": ph, "method": "GetObjects", "args": []}),
                 );
-                if let Some(ph) = handle_of(&prefabs.result) {
-                    // SpawnablePrefabs has GetObjects
-                    let objs = api.op(
-                        "invoke_method",
-                        json!({"handle": ph, "method": "GetObjects", "args": []}),
-                    );
-                    if objs.ok {
-                        if let Some(oh) = handle_of(&objs.result) {
-                            if let Some(n) = count_of(&api, oh) {
-                                println!("  {n} spawnable prefabs");
-                                for i in 0..n {
-                                    let item = api.op(
+                if objs.ok {
+                    if let Some(oh) = handle_of(&objs.result) {
+                        if let Some(n) = count_of(&api, oh) {
+                            println!("  {n} spawnable prefabs");
+                            for i in 0..n {
+                                let item = api.op(
+                                    "invoke_method",
+                                    json!({"handle": oh, "method": "get_Item", "args": [i]}),
+                                );
+                                if !item.ok {
+                                    continue;
+                                }
+                                if let Some(ih) = handle_of(&item.result) {
+                                    let name = api.op(
                                         "invoke_method",
-                                        json!({"handle": oh, "method": "get_Item", "args": [i]}),
+                                        json!({"handle": ih, "method": "get_name", "args": []}),
                                     );
-                                    if !item.ok {
-                                        continue;
-                                    }
-                                    if let Some(ih) = handle_of(&item.result) {
-                                        let name = api.op(
-                                            "invoke_method",
-                                            json!({"handle": ih, "method": "get_name", "args": []}),
-                                        );
-                                        let pname = name
-                                            .result
-                                            .as_str()
-                                            .or_else(|| {
-                                                name.result.get("str").and_then(|s| s.as_str())
-                                            })
-                                            .unwrap_or("?");
-                                        if pname.contains("BaseEmployee")
-                                            || pname.contains("Employee")
+                                    let pname = name
+                                        .result
+                                        .as_str()
+                                        .or_else(|| name.result.get("str").and_then(|s| s.as_str()))
+                                        .unwrap_or("?");
+                                    if pname.contains("BaseEmployee") || pname.contains("Employee")
+                                    {
+                                        println!("  FOUND: {pname} at index {i}");
+                                        // Get the prefab's GameObject
+                                        let go = api.op("invoke_method",
+                                            json!({"handle": ih, "method": "get_gameObject", "args": []}));
+                                        if go.ok
+                                            && let Some(gh) = handle_of(&go.result)
                                         {
-                                            println!("  FOUND: {pname} at index {i}");
-                                            // Get the prefab's GameObject
-                                            let go = api.op("invoke_method",
-                                                json!({"handle": ih, "method": "get_gameObject", "args": []}));
-                                            if go.ok {
-                                                if let Some(gh) = handle_of(&go.result) {
-                                                    // GetComponentsInChildren<IdleBehaviour>
-                                                    // Since methods are stripped, try
-                                                    // GetComponentInChildren with type name
-                                                    let comps = api.op("invoke_method",
-                                                        json!({"handle": gh, "method": "GetComponents", "args": []}));
-                                                    if comps.ok {
-                                                        if let Some(ch) = handle_of(&comps.result) {
-                                                            if let Some(cn) = count_of(&api, ch) {
-                                                                println!(
-                                                                    "  {cn} components on {pname}:"
-                                                                );
-                                                                for ci in 0..cn {
-                                                                    let comp = api.op("invoke_method",
-                                                                        json!({"handle": ch, "method": "get_Item", "args": [ci]}));
-                                                                    if !comp.ok {
-                                                                        continue;
-                                                                    }
-                                                                    if let Some(cih) =
-                                                                        handle_of(&comp.result)
-                                                                    {
-                                                                        let insp = api.op(
-                                                                            "inspect_object",
-                                                                            json!({"handle": cih}),
-                                                                        );
-                                                                        let tn =
-                                                                            insp.result["type"]
-                                                                                .as_str()
-                                                                                .unwrap_or("?");
-                                                                        if tn.contains("Behaviour")
-                                                                            || tn.contains(
-                                                                                "Behavior",
-                                                                            )
-                                                                            || tn.contains("Idle")
-                                                                        {
-                                                                            println!(
-                                                                                "    [{ci}] {tn}"
-                                                                            );
-                                                                        }
-                                                                        api.op(
-                                                                            "release_handle",
-                                                                            json!({"handle": cih}),
-                                                                        );
-                                                                    }
-                                                                }
+                                            // GetComponentsInChildren<IdleBehaviour>
+                                            // Since methods are stripped, try
+                                            // GetComponentInChildren with type name
+                                            let comps = api.op("invoke_method",
+                                                json!({"handle": gh, "method": "GetComponents", "args": []}));
+                                            if comps.ok {
+                                                if let Some(ch) = handle_of(&comps.result) {
+                                                    if let Some(cn) = count_of(&api, ch) {
+                                                        println!("  {cn} components on {pname}:");
+                                                        for ci in 0..cn {
+                                                            let comp = api.op("invoke_method",
+                                                                json!({"handle": ch, "method": "get_Item", "args": [ci]}));
+                                                            if !comp.ok {
+                                                                continue;
                                                             }
-                                                            api.op(
-                                                                "release_handle",
-                                                                json!({"handle": ch}),
-                                                            );
+                                                            if let Some(cih) =
+                                                                handle_of(&comp.result)
+                                                            {
+                                                                let insp = api.op(
+                                                                    "inspect_object",
+                                                                    json!({"handle": cih}),
+                                                                );
+                                                                let tn = insp.result["type"]
+                                                                    .as_str()
+                                                                    .unwrap_or("?");
+                                                                if tn.contains("Behaviour")
+                                                                    || tn.contains("Behavior")
+                                                                    || tn.contains("Idle")
+                                                                {
+                                                                    println!("    [{ci}] {tn}");
+                                                                }
+                                                                api.op(
+                                                                    "release_handle",
+                                                                    json!({"handle": cih}),
+                                                                );
+                                                            }
                                                         }
-                                                    } else {
-                                                        println!(
-                                                            "  GetComponents failed: {:?}",
-                                                            comps.error
-                                                        );
                                                     }
-                                                    api.op("release_handle", json!({"handle": gh}));
+                                                    api.op("release_handle", json!({"handle": ch}));
                                                 }
+                                            } else {
+                                                println!(
+                                                    "  GetComponents failed: {:?}",
+                                                    comps.error
+                                                );
                                             }
+                                            api.op("release_handle", json!({"handle": gh}));
                                         }
-                                        api.op("release_handle", json!({"handle": ih}));
                                     }
+                                    api.op("release_handle", json!({"handle": ih}));
                                 }
                             }
-                            api.op("release_handle", json!({"handle": oh}));
                         }
-                    } else {
-                        println!("  GetObjects failed: {:?}", objs.error);
+                        api.op("release_handle", json!({"handle": oh}));
                     }
-                    api.op("release_handle", json!({"handle": ph}));
+                } else {
+                    println!("  GetObjects failed: {:?}", objs.error);
                 }
-                api.op("release_handle", json!({"handle": h}));
+                api.op("release_handle", json!({"handle": ph}));
             }
+            api.op("release_handle", json!({"handle": h}));
         }
         for inst in list.iter().skip(1) {
             if let Some(h) = inst["handle"].as_i64() {
@@ -356,61 +340,61 @@ fn idle_behaviour_source() {
                     "invoke_method",
                     json!({"handle": h, "method": "get_gameObject", "args": []}),
                 );
-                if go.ok {
-                    if let Some(gh) = handle_of(&go.result) {
-                        let gname = api.op(
+                if go.ok
+                    && let Some(gh) = handle_of(&go.result)
+                {
+                    let gname = api.op(
+                        "invoke_method",
+                        json!({"handle": gh, "method": "get_name", "args": []}),
+                    );
+                    let go_name = gname
+                        .result
+                        .as_str()
+                        .or_else(|| gname.result.get("str").and_then(|s| s.as_str()))
+                        .unwrap_or("?");
+                    // Get parent transform
+                    let tf = api.op(
+                        "invoke_method",
+                        json!({"handle": gh, "method": "get_transform", "args": []}),
+                    );
+                    let mut parent_name = String::from("(root)");
+                    if tf.ok
+                        && let Some(tfh) = handle_of(&tf.result)
+                    {
+                        let parent = api.op(
                             "invoke_method",
-                            json!({"handle": gh, "method": "get_name", "args": []}),
+                            json!({"handle": tfh, "method": "get_parent", "args": []}),
                         );
-                        let go_name = gname
-                            .result
-                            .as_str()
-                            .or_else(|| gname.result.get("str").and_then(|s| s.as_str()))
-                            .unwrap_or("?");
-                        // Get parent transform
-                        let tf = api.op(
-                            "invoke_method",
-                            json!({"handle": gh, "method": "get_transform", "args": []}),
-                        );
-                        let mut parent_name = String::from("(root)");
-                        if tf.ok {
-                            if let Some(tfh) = handle_of(&tf.result) {
-                                let parent = api.op(
+                        if parent.ok
+                            && let Some(pth) = handle_of(&parent.result)
+                        {
+                            let pgo = api.op(
+                                "invoke_method",
+                                json!({"handle": pth, "method": "get_gameObject", "args": []}),
+                            );
+                            if pgo.ok
+                                && let Some(pgh) = handle_of(&pgo.result)
+                            {
+                                let pn = api.op(
                                     "invoke_method",
-                                    json!({"handle": tfh, "method": "get_parent", "args": []}),
+                                    json!({"handle": pgh, "method": "get_name", "args": []}),
                                 );
-                                if parent.ok {
-                                    if let Some(pth) = handle_of(&parent.result) {
-                                        let pgo = api.op("invoke_method",
-                                            json!({"handle": pth, "method": "get_gameObject", "args": []}));
-                                        if pgo.ok {
-                                            if let Some(pgh) = handle_of(&pgo.result) {
-                                                let pn = api.op("invoke_method",
-                                                    json!({"handle": pgh, "method": "get_name", "args": []}));
-                                                parent_name = pn
-                                                    .result
-                                                    .as_str()
-                                                    .or_else(|| {
-                                                        pn.result
-                                                            .get("str")
-                                                            .and_then(|s| s.as_str())
-                                                    })
-                                                    .unwrap_or("?")
-                                                    .to_string();
-                                                api.op("release_handle", json!({"handle": pgh}));
-                                            }
-                                        }
-                                        api.op("release_handle", json!({"handle": pth}));
-                                    }
-                                }
-                                api.op("release_handle", json!({"handle": tfh}));
+                                parent_name = pn
+                                    .result
+                                    .as_str()
+                                    .or_else(|| pn.result.get("str").and_then(|s| s.as_str()))
+                                    .unwrap_or("?")
+                                    .to_string();
+                                api.op("release_handle", json!({"handle": pgh}));
                             }
+                            api.op("release_handle", json!({"handle": pth}));
                         }
-                        println!(
-                            "  [{i}] NPC={npc_name} IdleBehaviour.gameObject={go_name} parent={parent_name}"
-                        );
-                        api.op("release_handle", json!({"handle": gh}));
+                        api.op("release_handle", json!({"handle": tfh}));
                     }
+                    println!(
+                        "  [{i}] NPC={npc_name} IdleBehaviour.gameObject={go_name} parent={parent_name}"
+                    );
+                    api.op("release_handle", json!({"handle": gh}));
                 }
                 api.op("release_handle", json!({"handle": h}));
             }
@@ -449,17 +433,15 @@ fn priority_resolution_direction() {
                                 "invoke_method",
                                 json!({"handle": eh, "method": "get_Item", "args": [j]}),
                             );
-                            if item.ok {
-                                if let Some(ih) = handle_of(&item.result) {
-                                    let pri = api.op(
-                                        "read_field",
-                                        json!({"handle": ih, "field": "Priority"}),
-                                    );
-                                    if let Some(p) = pri.result.as_i64() {
-                                        max_pri = Some(max_pri.map_or(p, |m: i64| m.max(p)));
-                                    }
-                                    api.op("release_handle", json!({"handle": ih}));
+                            if item.ok
+                                && let Some(ih) = handle_of(&item.result)
+                            {
+                                let pri = api
+                                    .op("read_field", json!({"handle": ih, "field": "Priority"}));
+                                if let Some(p) = pri.result.as_i64() {
+                                    max_pri = Some(max_pri.map_or(p, |m: i64| m.max(p)));
                                 }
+                                api.op("release_handle", json!({"handle": ih}));
                             }
                         }
                     }

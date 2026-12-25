@@ -97,7 +97,7 @@ pub fn launch(hirer_h: i32, hirer_name: &str, debt_name: &str, now: f32) -> Laun
         return Launch::Void;
     }
     // The courier: the first free member.
-    let courier = match with(hirer_h, |com| pick_courier(com)) {
+    let courier = match with(hirer_h, pick_courier) {
         Ok(c) => c,
         Err(e) => {
             mono::log(
@@ -129,7 +129,7 @@ pub fn launch(hirer_h: i32, hirer_name: &str, debt_name: &str, now: f32) -> Laun
         return Launch::Void;
     }
     // On the road as a real 1-member Trade squad.
-    let home = with(hirer_h, |com| base_centre(com)).unwrap_or(dest);
+    let home = with(hirer_h, base_centre).unwrap_or(dest);
     let dest_j = json!({"x": dest.0, "y": dest.1});
     let squad_id = match with(hirer_h, |com| -> Result<i64, String> {
         let squad_h = handle_of(&com.invoke("AddSquad", &json!(["Trade", 0]))?)
@@ -247,15 +247,15 @@ impl mission::Mission for Courier {
         );
         let home = json!({"x": self.home.0, "y": self.home.1});
         let _ = with(self.hirer_h, |community| -> Result<(), String> {
-            if let Ok(squad) = community.invoke("GetSquad", &json!([self.squad_id])) {
-                if let Some(squad_h) = handle_of(&squad) {
-                    let squad = own(squad_h);
-                    squad.write_field("GoalTile", &home)?;
-                    community.invoke(
-                        "SetSquadAction",
-                        &json!([{ "handle": squad_h }, "GoTo", 0, home.clone(), null, false]),
-                    )?;
-                }
+            if let Ok(squad) = community.invoke("GetSquad", &json!([self.squad_id]))
+                && let Some(squad_h) = handle_of(&squad)
+            {
+                let squad = own(squad_h);
+                squad.write_field("GoalTile", &home)?;
+                community.invoke(
+                    "SetSquadAction",
+                    &json!([{ "handle": squad_h }, "GoTo", 0, home.clone(), null, false]),
+                )?;
             }
             Ok(())
         });
@@ -316,10 +316,10 @@ impl mission::Mission for Courier {
 /// Stays here because it applies Survivalist's payment couriers rules through the game's classes, fields, content, and actions.
 fn close(c: &Courier) {
     with(c.hirer_h, |com| {
-        if let Ok(sq) = com.invoke("GetSquad", &json!([c.squad_id])) {
-            if let Some(sq_h) = handle_of(&sq) {
-                let _ = com.invoke("RemoveSquad", &json!([{ "handle": sq_h }]));
-            }
+        if let Ok(sq) = com.invoke("GetSquad", &json!([c.squad_id]))
+            && let Some(sq_h) = handle_of(&sq)
+        {
+            let _ = com.invoke("RemoveSquad", &json!([{ "handle": sq_h }]));
         }
     });
     drop(own(c.hirer_h));

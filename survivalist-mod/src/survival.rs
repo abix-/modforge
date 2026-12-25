@@ -262,10 +262,10 @@ fn genome_status(_args: &Json) -> Result<Json, String> {
             let mut m = std::collections::HashMap::new();
             for_each_community(|com| {
                 let t = ctype(&com);
-                if t == "Normal" || t == "Looter" {
-                    if let Some(id) = com.read_field("Id").ok().and_then(|v| v.as_i64()) {
-                        m.insert(id, (display_name(&com), t));
-                    }
+                if (t == "Normal" || t == "Looter")
+                    && let Some(id) = com.read_field("Id").ok().and_then(|v| v.as_i64())
+                {
+                    m.insert(id, (display_name(&com), t));
                 }
                 Ok(true)
             })?;
@@ -302,13 +302,13 @@ pub fn tick(now: f32) {
         return;
     }
     LAST_SCAN_BITS.store(now.to_bits(), Ordering::Relaxed);
-    if let Err(e) = desperation_scan(now) {
-        if !e.contains("not found") {
-            mono::log(
-                LogLevel::Warn,
-                &format!("survivalist-mod: survival scan failed: {e}"),
-            );
-        }
+    if let Err(e) = desperation_scan(now)
+        && !e.contains("not found")
+    {
+        mono::log(
+            LogLevel::Warn,
+            &format!("survivalist-mod: survival scan failed: {e}"),
+        );
     }
 }
 
@@ -824,10 +824,8 @@ fn defect(doomed: &Camp, refuge: &Camp) -> Result<i64, String> {
         let _ = crate::common::with(refuge.handle, |r| {
             r.invoke("UpdateRoles", &json!([{ "handle": member.handle().0 }]))
         });
-        if refuge_looter {
-            if let Some(id) = member.read_field("Id").ok().and_then(|v| v.as_i64()) {
-                crate::genome::mark_conscript(id);
-            }
+        if refuge_looter && let Some(id) = member.read_field("Id").ok().and_then(|v| v.as_i64()) {
+            crate::genome::mark_conscript(id);
         }
         moved += 1;
     }

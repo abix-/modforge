@@ -142,13 +142,10 @@ fn check_after_reload() {
     let mut found = 0;
     for idx in 0..11 {
         let state = factory_call(&api, "GetBehaviourState", json!([idx]));
-        match &state {
-            Some(v) => {
-                let active = v["active_type"].as_str().unwrap_or("null");
-                println!("index {idx}: active={active} (ALIVE)");
-                found += 1;
-            }
-            None => {}
+        if let Some(v) = &state {
+            let active = v["active_type"].as_str().unwrap_or("null");
+            println!("index {idx}: active={active} (ALIVE)");
+            found += 1;
         }
     }
 

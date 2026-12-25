@@ -113,10 +113,10 @@ fn find_quest(quest_id: &str) -> Result<Option<i32>, String> {
             continue;
         };
         let story = own(story_h);
-        if let Ok(q) = story.invoke("FindQuestByUniqueID", &json!([quest_id])) {
-            if let Some(qh) = handle_of(&q) {
-                return Ok(Some(qh));
-            }
+        if let Ok(q) = story.invoke("FindQuestByUniqueID", &json!([quest_id]))
+            && let Some(qh) = handle_of(&q)
+        {
+            return Ok(Some(qh));
         }
     }
     Ok(None)

@@ -921,8 +921,8 @@ fn label_rows(
     // Closed chests by id: every entity with a Chest part, any kind
     // (ExileCore2 PickIt UpdateChestList takes only some paths). With
     // the half height of its model, to aim at its middle.
-    let mut chests: std::collections::HashMap<u32, (u64, String, Option<[f32; 3]>, f32)> =
-        std::collections::HashMap::new();
+    type ChestEntry = (u64, String, Option<[f32; 3]>, f32);
+    let mut chests: std::collections::HashMap<u32, ChestEntry> = std::collections::HashMap::new();
     for at in addresses {
         let Ok(e) = entities::read(&a.mem, at) else {
             continue;
@@ -1189,16 +1189,25 @@ fn enemies_and_me(
 /// game window is in front, the game is in play and neither large side
 /// panel is open (GameHelper2 PickupHelper); a new zone forgets every
 /// item and the target.
+struct ClickState<'a> {
+    state: &'a mut pickup::State,
+    fight: &'a mut attack::State,
+    dodge: &'a mut roll::State,
+    sight: &'a mut Option<(u64, terrain::Targeting)>,
+    zone: &'a mut u64,
+}
+
 fn next_click(
     run: &Hands,
     cfg: &config::Config,
-    state: &mut pickup::State,
-    fight: &mut attack::State,
-    dodge: &mut roll::State,
-    sight: &mut Option<(u64, terrain::Targeting)>,
-    zone: &mut u64,
+    ctx: &mut ClickState<'_>,
     rng: &mut fastrand::Rng,
 ) -> Result<Result<Click, &'static str>, String> {
+    let state = &mut *ctx.state;
+    let fight = &mut *ctx.fight;
+    let dodge = &mut *ctx.dodge;
+    let sight = &mut *ctx.sight;
+    let zone = &mut *ctx.zone;
     let guard = attached()?;
     let a = guard.as_ref().ok_or("not attached")?;
     let Some(hwnd) = modforge::input::find_hwnd_by_pid(a.pid) else {
@@ -1353,9 +1362,14 @@ fn hands_loop() {
         };
         // config.yaml, read again when it changed.
         let (cfg, _) = config::current();
-        let next = next_click(
-            &run, &cfg, &mut state, &mut fight, &mut dodge, &mut sight, &mut zone, &mut rng,
-        );
+        let mut ctx = ClickState {
+            state: &mut state,
+            fight: &mut fight,
+            dodge: &mut dodge,
+            sight: &mut sight,
+            zone: &mut zone,
+        };
+        let next = next_click(&run, &cfg, &mut ctx, &mut rng);
         let mut error = None;
         if let Ok(Err(why)) = &next
             && let Some(r) = HANDS.lock().as_mut()

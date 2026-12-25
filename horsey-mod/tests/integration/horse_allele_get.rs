@@ -5,7 +5,7 @@
 //! Env vars:
 //! - `HORSEY_HORSE=<name>` -> target horse (default: first owned).
 //! - `HORSEY_IDX=<0..=479>` -> read just this allele; otherwise dump
-//!                             all 480 as a vanilla block + ext block.
+//!   all 480 as a vanilla block + ext block.
 
 use crate::common;
 

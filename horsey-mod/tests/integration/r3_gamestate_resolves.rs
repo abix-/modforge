@@ -67,7 +67,7 @@ fn gamestate_ptr_resolves_via_constructor_anchor() {
     // Slot must live inside the loaded image's `.data`.
     let offset_into_image = slot.saturating_sub(image_base);
     assert!(
-        offset_into_image > 0 && offset_into_image < 0x1_000_0000,
+        offset_into_image > 0 && offset_into_image < 0x1000_0000,
         "slot 0x{slot:x} is not inside the loaded image (base 0x{image_base:x}). \
          result = {result:#}"
     );
@@ -77,7 +77,7 @@ fn gamestate_ptr_resolves_via_constructor_anchor() {
         // (the live GameState), and money at +0x308 must be bounded.
         let deref = u64_of(result, "deref").expect("result.deref missing");
         assert!(
-            deref >= 0x10000 && deref <= 0x7fff_ffff_ffff && (deref & 0x7) == 0,
+            (0x10000..=0x7fff_ffff_ffff).contains(&deref) && (deref & 0x7) == 0,
             "user reports save loaded but dereffed slot 0x{deref:x} is not \
              heap-shaped. The deref + plausibility gate rejected the value. \
              result = {result:#}"

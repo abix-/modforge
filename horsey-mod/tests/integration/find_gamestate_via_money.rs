@@ -124,8 +124,10 @@ fn find_gamestate_ptr_by_money_xref_count() {
         let re = peek_u64(&game, base + 0x288).unwrap_or(u64::MAX);
         let roster_ok = {
             let both_null = rb == 0 && re == 0;
-            let both_heap =
-                rb >= 0x10000 && re >= rb && (re - rb) % 0x24 == 0 && (re - rb) / 0x24 < 2560;
+            let both_heap = rb >= 0x10000
+                && re >= rb
+                && (re - rb).is_multiple_of(0x24)
+                && (re - rb) / 0x24 < 2560;
             both_null || both_heap
         };
         let year_match = match std::env::var("MODFORGE_EXPECT_YEAR") {
@@ -148,7 +150,7 @@ fn find_gamestate_ptr_by_money_xref_count() {
         });
     }
 
-    ranked.sort_by(|a, b| b.plausible.cmp(&a.plausible));
+    ranked.sort_by_key(|a| std::cmp::Reverse(a.plausible));
     for c in &ranked {
         let base = c.money_addr.saturating_sub(0x308);
         let tag = if c.plausible { "OK" } else { "??" };

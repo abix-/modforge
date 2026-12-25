@@ -14,7 +14,7 @@ use crate::common;
 use std::collections::BTreeMap;
 
 use common::{api, call, call_static, handle_of, ping_or_skip};
-use serde_json::{Value, json};
+use serde_json::json;
 
 #[test]
 fn relays() {
@@ -83,16 +83,15 @@ fn relays() {
                 .as_i64()
                 .unwrap_or(0);
             for i in 0..n {
-                if let Some(o) = handle_of(&call(&api, outputs, "GetValue", json!([i]))) {
-                    if api
+                if let Some(o) = handle_of(&call(&api, outputs, "GetValue", json!([i])))
+                    && api
                         .op("read_field", json!({"handle": o, "field": "delayLeft"}))
                         .result
                         .as_f64()
                         .unwrap_or(0.0)
                         > 0.0
-                    {
-                        delayed = true;
-                    }
+                {
+                    delayed = true;
                 }
             }
         }

@@ -427,10 +427,10 @@ pub(crate) fn read_owner_id(obj: &MonoObject, field: &str) -> i64 {
     }
     if let Some(oh) = json_handle(&owner_val) {
         let owner_obj = owned_object(oh);
-        if let Ok(id_val) = owner_obj.read_field("ID") {
-            if let Some(id) = id_val.as_i64() {
-                return id;
-            }
+        if let Ok(id_val) = owner_obj.read_field("ID")
+            && let Some(id) = id_val.as_i64()
+        {
+            return id;
         }
     }
     -1
@@ -448,10 +448,10 @@ fn read_mono_string_array(arr_val: &serde_json::Value) -> Vec<String> {
         .unwrap_or(0) as usize;
     let mut result = Vec::new();
     for i in 0..len {
-        if let Ok(s) = arr.invoke("Get", &json!([i as i64])) {
-            if let Some(text) = s.as_str() {
-                result.push(text.to_string());
-            }
+        if let Ok(s) = arr.invoke("Get", &json!([i as i64]))
+            && let Some(text) = s.as_str()
+        {
+            result.push(text.to_string());
         }
     }
     result

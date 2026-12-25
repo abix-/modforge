@@ -108,15 +108,14 @@ pub fn tick(now: f32) {
             ),
         );
     });
-    if mission::should_tick(now, ROB_SCAN_PERIOD_SECS, &LAST_SCAN_BITS) {
-        if let Err(e) = launch_scan(now) {
-            if !e.contains("not found") {
-                mono::log(
-                    LogLevel::Warn,
-                    &format!("survivalist-mod: rob scan failed: {e}"),
-                );
-            }
-        }
+    if mission::should_tick(now, ROB_SCAN_PERIOD_SECS, &LAST_SCAN_BITS)
+        && let Err(e) = launch_scan(now)
+        && !e.contains("not found")
+    {
+        mono::log(
+            LogLevel::Warn,
+            &format!("survivalist-mod: rob scan failed: {e}"),
+        );
     }
 }
 
@@ -128,8 +127,17 @@ fn launch_scan(now: f32) -> Result<(), String> {
     // The robber: a peaceful-but-menacing camp whose franchise
     // votes it. One robbery in flight per camp, one launch per
     // scan.
+    struct Robber {
+        robber_h: i32,
+        robber_id: i64,
+        robber_name: String,
+        robber_ctype: String,
+        votes: i64,
+        eff: f64,
+        voter_ids: Vec<i64>,
+    }
     let active: Vec<i64> = MISSIONS.lock().iter().map(|m| m.robber_id).collect();
-    let mut robber: Option<(i32, i64, String, String, i64, i64, f64, Vec<i64>)> = None;
+    let mut robber: Option<Robber> = None;
     for_each_community(|com| {
         let t = ctype(&com);
         if t != "Normal" && t != "Looter" {
@@ -207,25 +215,32 @@ fn launch_scan(now: f32) -> Result<(), String> {
         }
         if ballot.has_majority() {
             let eff = ballot.mean_score();
-            if robber.as_ref().map(|r| eff > r.6).unwrap_or(true) {
-                if let Some(old) = robber.replace((
-                    com.handle().0,
-                    id,
-                    display_name(&com),
-                    t,
-                    members,
-                    ballot.votes_for,
+            if robber.as_ref().map(|r| eff > r.eff).unwrap_or(true) {
+                if let Some(old) = robber.replace(Robber {
+                    robber_h: com.handle().0,
+                    robber_id: id,
+                    robber_name: display_name(&com),
+                    robber_ctype: t,
+                    votes: ballot.votes_for,
                     eff,
-                    ballot.voter_ids,
-                )) {
-                    drop(own(old.0));
+                    voter_ids: ballot.voter_ids,
+                }) {
+                    drop(own(old.robber_h));
                 }
                 std::mem::forget(com);
             }
         }
         Ok(true)
     })?;
-    let Some((robber_h, robber_id, robber_name, robber_ctype, _, votes, eff, voter_ids)) = robber
+    let Some(Robber {
+        robber_h,
+        robber_id,
+        robber_name,
+        robber_ctype,
+        votes,
+        eff,
+        voter_ids,
+    }) = robber
     else {
         return Ok(());
     };

@@ -16,6 +16,12 @@ pub struct ModSettings {
     /// How many times its normal area a crafting bench takes materials
     /// from (craft_bench).
     pub craft_bench_multiplier: f64,
+    /// Enable body disposal at cleaner level 2 (cleaner_level).
+    /// Off by default while diagnosing cleaner bugs.
+    pub enable_cleaner_level: bool,
+    /// Enable extended crafting bench material reach (craft_bench).
+    /// Off by default while diagnosing cleaner bugs.
+    pub enable_craft_bench: bool,
     /// Times each skill upgrade was bought again after its first
     /// unlock, keyed "<class>|<upgrade name>" (skill_repeat). One set
     /// for every save.
@@ -26,6 +32,8 @@ impl Default for ModSettings {
     fn default() -> Self {
         Self {
             craft_bench_multiplier: 50.0,
+            enable_cleaner_level: false,
+            enable_craft_bench: false,
             skill_repeats: BTreeMap::new(),
         }
     }

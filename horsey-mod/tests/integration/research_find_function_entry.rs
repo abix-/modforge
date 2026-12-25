@@ -74,7 +74,7 @@ fn looks_like_entry(b: &[u8]) -> bool {
         return true;
     }
     // push rbx then push rsi/rdi.
-    if b[0] == 0x53 && matches!(b[1], 0x55 | 0x56 | 0x57) {
+    if b[0] == 0x53 && matches!(b[1], 0x55..=0x57) {
         return true;
     }
     // push rsi + push rdi + sub rsp.

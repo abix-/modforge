@@ -596,58 +596,57 @@ fn gift_from_band(m: &Mission, max: i64) -> Result<i64, String> {
     let mut moved = 0i64;
     for mh in member_hs {
         let member = own(mh);
-        if moved < max {
-            if let Some(inv_h) = member
+        if moved < max
+            && let Some(inv_h) = member
                 .read_field("Inventory")
                 .ok()
                 .as_ref()
                 .and_then(handle_of)
-            {
-                let inv = own(inv_h);
-                while moved < max {
-                    let count = inv.list_len().unwrap_or(0);
-                    let mut pick: Option<(i32, i64)> = None;
-                    for j in 0..count {
-                        let Some(item_h) = inv
-                            .invoke("GetItem", &json!([j]))
-                            .ok()
-                            .as_ref()
-                            .and_then(handle_of)
-                        else {
-                            continue;
-                        };
-                        let item = own(item_h);
-                        let nonfood = item
-                            .invoke("GetNutrition", &json!([]))
-                            .ok()
-                            .and_then(|v| v.as_f64())
-                            .unwrap_or(0.0)
-                            <= 0.0;
-                        let amount = item
-                            .invoke("GetAmount", &json!([]))
-                            .ok()
-                            .and_then(|v| v.as_i64())
-                            .unwrap_or(1);
-                        if nonfood {
-                            std::mem::forget(item);
-                            pick = Some((item_h, amount));
-                            break;
-                        }
-                    }
-                    let Some((item_h, amount)) = pick else { break };
-                    let taken = inv.invoke(
-                        "Take",
-                        &json!([{ "handle": mh }, { "handle": item_h }, amount]),
-                    )?;
-                    let Some(taken_h) = handle_of(&taken) else {
-                        break;
+        {
+            let inv = own(inv_h);
+            while moved < max {
+                let count = inv.list_len().unwrap_or(0);
+                let mut pick: Option<(i32, i64)> = None;
+                for j in 0..count {
+                    let Some(item_h) = inv
+                        .invoke("GetItem", &json!([j]))
+                        .ok()
+                        .as_ref()
+                        .and_then(handle_of)
+                    else {
+                        continue;
                     };
-                    store_inv.invoke(
-                        "Add",
-                        &json!([{ "handle": store_bh }, { "handle": taken_h }]),
-                    )?;
-                    moved += 1;
+                    let item = own(item_h);
+                    let nonfood = item
+                        .invoke("GetNutrition", &json!([]))
+                        .ok()
+                        .and_then(|v| v.as_f64())
+                        .unwrap_or(0.0)
+                        <= 0.0;
+                    let amount = item
+                        .invoke("GetAmount", &json!([]))
+                        .ok()
+                        .and_then(|v| v.as_i64())
+                        .unwrap_or(1);
+                    if nonfood {
+                        std::mem::forget(item);
+                        pick = Some((item_h, amount));
+                        break;
+                    }
                 }
+                let Some((item_h, amount)) = pick else { break };
+                let taken = inv.invoke(
+                    "Take",
+                    &json!([{ "handle": mh }, { "handle": item_h }, amount]),
+                )?;
+                let Some(taken_h) = handle_of(&taken) else {
+                    break;
+                };
+                store_inv.invoke(
+                    "Add",
+                    &json!([{ "handle": store_bh }, { "handle": taken_h }]),
+                )?;
+                moved += 1;
             }
         }
         drop(member);

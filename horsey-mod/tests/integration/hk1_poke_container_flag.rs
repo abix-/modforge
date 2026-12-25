@@ -29,6 +29,8 @@ fn poke_container_flag() {
     eprintln!("[GATE] waiting for '{want}' to appear in owned list (up to 180s) - load your save");
     // Set HORSEY_HORSE so the helper waits for the exact horse we need.
     if std::env::var("HORSEY_HORSE").is_err() {
+        // SAFETY: integration test setup before spawning worker threads;
+        // sets the default target horse env var for the test helper.
         unsafe {
             std::env::set_var("HORSEY_HORSE", &want);
         }

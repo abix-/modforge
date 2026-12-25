@@ -113,6 +113,7 @@ fn layout(pieces: &[Piece], set: &[usize]) -> Option<Vec<(i64, i64, i64)>> {
             holes: to(&pieces[i].holes),
             family: String::new(),
             weapon: false,
+            place: Default::default(),
         })
         .collect();
     let refs: Vec<&dungeonbound_mod::grid::Piece> = owned.iter().collect();

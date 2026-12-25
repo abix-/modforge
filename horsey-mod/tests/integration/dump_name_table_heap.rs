@@ -70,15 +70,15 @@ fn dump_name_table_heap() {
         if s.ascii_inline().starts_with(&needle) {
             sso_match_count += 1;
         }
-        if bytes.len() >= stride + 0x20 {
-            if let Some(next) = MsvcStdString::parse(&bytes[stride..]) {
-                eprintln!(
-                    "  +0x{stride:x}: inline=[{}] size={} cap={}",
-                    next.ascii_inline(),
-                    next.size,
-                    next.capacity
-                );
-            }
+        if bytes.len() >= stride + 0x20
+            && let Some(next) = MsvcStdString::parse(&bytes[stride..])
+        {
+            eprintln!(
+                "  +0x{stride:x}: inline=[{}] size={} cap={}",
+                next.ascii_inline(),
+                next.size,
+                next.capacity
+            );
         }
     }
 

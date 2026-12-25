@@ -26,7 +26,7 @@ const SMALL_OFFSET: i32 = 10;
 
 /// Op responses come wrapped in the standard envelope
 /// `{ok, op, result: {...}, state, error}`. Helpers descend into `result`.
-fn result<'a>(v: &'a Value) -> &'a Value {
+fn result(v: &Value) -> &Value {
     v.get("result").unwrap_or(v)
 }
 

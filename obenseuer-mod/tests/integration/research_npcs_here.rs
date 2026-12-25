@@ -66,10 +66,10 @@ fn npcs_near_the_player() {
             .as_i64()
             .unwrap_or(0);
         for i in 0..n {
-            if let Some(r) = handle_of(&call(&api, arr, "GetValue", json!([i]))) {
-                if let Some(rid) = id(&api, r) {
-                    area_of.insert(rid, area.clone());
-                }
+            if let Some(r) = handle_of(&call(&api, arr, "GetValue", json!([i])))
+                && let Some(rid) = id(&api, r)
+            {
+                area_of.insert(rid, area.clone());
             }
         }
     }

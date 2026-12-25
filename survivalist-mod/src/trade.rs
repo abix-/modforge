@@ -144,15 +144,14 @@ pub fn tick(now: f32) {
             );
         });
     }
-    if mission::should_tick(now, TRADE_SCAN_PERIOD_SECS, &LAST_SCAN_BITS) {
-        if let Err(e) = launch_scan(now) {
-            if !e.contains("not found") {
-                mono::log(
-                    LogLevel::Warn,
-                    &format!("survivalist-mod: trade scan failed: {e}"),
-                );
-            }
-        }
+    if mission::should_tick(now, TRADE_SCAN_PERIOD_SECS, &LAST_SCAN_BITS)
+        && let Err(e) = launch_scan(now)
+        && !e.contains("not found")
+    {
+        mono::log(
+            LogLevel::Warn,
+            &format!("survivalist-mod: trade scan failed: {e}"),
+        );
     }
 }
 

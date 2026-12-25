@@ -14,9 +14,7 @@
 //! ```
 
 use crate::common;
-use common::{
-    api, count_of, first_handle, handle_of, parse_vec3, ping_or_skip, print_declared_methods, walk,
-};
+use common::{api, count_of, handle_of, parse_vec3, ping_or_skip, print_declared_methods, walk};
 use serde_json::json;
 
 #[test]
@@ -126,13 +124,13 @@ fn patrol_routes_in_scene() {
             }
 
             let members = api.op("read_field", json!({"handle": gh, "field": "Members"}));
-            if members.ok {
-                if let Some(mh) = handle_of(&members.result) {
-                    if let Some(n) = count_of(&api, mh) {
-                        println!("  Members: {n}");
-                    }
-                    api.op("release_handle", json!({"handle": mh}));
+            if members.ok
+                && let Some(mh) = handle_of(&members.result)
+            {
+                if let Some(n) = count_of(&api, mh) {
+                    println!("  Members: {n}");
                 }
+                api.op("release_handle", json!({"handle": mh}));
             }
 
             let route = api.op("read_field", json!({"handle": gh, "field": "Route"}));
@@ -195,15 +193,15 @@ fn patrol_routes_in_scene() {
     println!("\n=== FootPatrolBehaviour instances + inspect ===");
     if let Some(fpbs) = walk(&api, "ScheduleOne.NPCs.Behaviour.FootPatrolBehaviour") {
         println!("  {} FootPatrolBehaviour(s) live", fpbs.len());
-        if let Some(first) = fpbs.first() {
-            if let Some(fh) = first["handle"].as_i64() {
-                let inspect = api.op("inspect_object", json!({"handle": fh}));
-                println!(
-                    "  fpb[0] inspect:\n{}",
-                    serde_json::to_string_pretty(&inspect.result).unwrap_or_default()
-                );
-                api.op("release_handle", json!({"handle": fh}));
-            }
+        if let Some(first) = fpbs.first()
+            && let Some(fh) = first["handle"].as_i64()
+        {
+            let inspect = api.op("inspect_object", json!({"handle": fh}));
+            println!(
+                "  fpb[0] inspect:\n{}",
+                serde_json::to_string_pretty(&inspect.result).unwrap_or_default()
+            );
+            api.op("release_handle", json!({"handle": fh}));
         }
         for f in fpbs.iter().skip(1) {
             if let Some(h) = f["handle"].as_i64() {
@@ -216,15 +214,15 @@ fn patrol_routes_in_scene() {
     println!("\n=== SentryBehaviour instances + inspect ===");
     if let Some(sbs) = walk(&api, "ScheduleOne.NPCs.Behaviour.SentryBehaviour") {
         println!("  {} SentryBehaviour(s) live", sbs.len());
-        if let Some(first) = sbs.first() {
-            if let Some(sh) = first["handle"].as_i64() {
-                let inspect = api.op("inspect_object", json!({"handle": sh}));
-                println!(
-                    "  sentry[0] inspect:\n{}",
-                    serde_json::to_string_pretty(&inspect.result).unwrap_or_default()
-                );
-                api.op("release_handle", json!({"handle": sh}));
-            }
+        if let Some(first) = sbs.first()
+            && let Some(sh) = first["handle"].as_i64()
+        {
+            let inspect = api.op("inspect_object", json!({"handle": sh}));
+            println!(
+                "  sentry[0] inspect:\n{}",
+                serde_json::to_string_pretty(&inspect.result).unwrap_or_default()
+            );
+            api.op("release_handle", json!({"handle": sh}));
         }
         for s in sbs.iter().skip(1) {
             if let Some(h) = s["handle"].as_i64() {
@@ -240,15 +238,15 @@ fn patrol_routes_in_scene() {
         println!("  {} NPCBehaviour(s) live", behaviours.len());
         // Look at the last one (likely our minted NPC, since
         // vanilla NPCs load first)
-        if let Some(last) = behaviours.last() {
-            if let Some(bh) = last["handle"].as_i64() {
-                let inspect = api.op("inspect_object", json!({"handle": bh}));
-                println!(
-                    "  behaviour[last] inspect:\n{}",
-                    serde_json::to_string_pretty(&inspect.result).unwrap_or_default()
-                );
-                api.op("release_handle", json!({"handle": bh}));
-            }
+        if let Some(last) = behaviours.last()
+            && let Some(bh) = last["handle"].as_i64()
+        {
+            let inspect = api.op("inspect_object", json!({"handle": bh}));
+            println!(
+                "  behaviour[last] inspect:\n{}",
+                serde_json::to_string_pretty(&inspect.result).unwrap_or_default()
+            );
+            api.op("release_handle", json!({"handle": bh}));
         }
         for b in behaviours.iter().rev().skip(1) {
             if let Some(h) = b["handle"].as_i64() {

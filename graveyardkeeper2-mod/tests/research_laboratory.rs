@@ -1074,10 +1074,10 @@ fn research_laboratory_fertilizer_effect() {
             }
             let oid = rf(e, "id");
             println!("{id} -> {oid}");
-            if let Some(s) = oid.as_str() {
-                if !outputs.iter().any(|o| o == s) {
-                    outputs.push(s.to_string());
-                }
+            if let Some(s) = oid.as_str()
+                && !outputs.iter().any(|o| o == s)
+            {
+                outputs.push(s.to_string());
             }
         }
     }

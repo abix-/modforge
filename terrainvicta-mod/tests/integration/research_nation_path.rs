@@ -60,8 +60,8 @@ fn path(api: &Api, home: i64, goal: &str, full_only: bool) -> Option<Vec<String>
                 continue;
             };
             let next_name = name(api, next);
-            if !parent.contains_key(&next_name) {
-                parent.insert(next_name, Some(here.clone()));
+            if let std::collections::hash_map::Entry::Vacant(e) = parent.entry(next_name) {
+                e.insert(Some(here.clone()));
                 queue.push_back(next);
             }
         }

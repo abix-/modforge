@@ -248,9 +248,11 @@ fn craft_station_item_boxes() {
     }
 }
 
+type BoxSize = (f64, f64, f64);
+
 /// Original _itemsCollider box sizes per station, read live by
 /// craft_station_item_boxes on 2026-09-29.
-const BOX_SIZES: &[(&str, &[(f64, f64, f64)])] = &[
+const BOX_SIZES: &[(&str, &[BoxSize])] = &[
     ("CraftingStationLevel1", &[(0.90, 2.19, 2.37)]),
     ("CraftingStationLevel2", &[(3.49, 4.00, 6.00)]),
     ("CraftingStationLevel3", &[(13.93, 6.06, 19.93)]),
@@ -424,20 +426,20 @@ fn staff_member() {
         let shown = v.get("str").cloned().unwrap_or_else(|| v.clone());
         println!("field {k} = {shown}");
         let l = k.to_ascii_lowercase();
-        if ["job", "data", "runtime"].iter().any(|w| l.contains(w)) {
-            if let Some(ch) = handle_of(v) {
-                let cf = common::fields(&api, ch).unwrap_or(Value::Null);
-                if let Some(cm) = cf["fields"].as_object() {
-                    for (ck, cv) in cm {
-                        if cv.as_str().is_some_and(|s| s.starts_with("<getter")) {
-                            continue;
-                        }
-                        let cs = cv.get("str").cloned().unwrap_or_else(|| cv.clone());
-                        println!("    {k}.{ck} = {cs}");
+        if ["job", "data", "runtime"].iter().any(|w| l.contains(w))
+            && let Some(ch) = handle_of(v)
+        {
+            let cf = common::fields(&api, ch).unwrap_or(Value::Null);
+            if let Some(cm) = cf["fields"].as_object() {
+                for (ck, cv) in cm {
+                    if cv.as_str().is_some_and(|s| s.starts_with("<getter")) {
+                        continue;
                     }
+                    let cs = cv.get("str").cloned().unwrap_or_else(|| cv.clone());
+                    println!("    {k}.{ck} = {cs}");
                 }
-                release(&api, ch);
             }
+            release(&api, ch);
         }
     }
     for v in &list {

@@ -65,12 +65,6 @@ pub fn get_or_seed(id: i64, ctype: &str) -> Vec<f64> {
     FACTIONS.get_or_seed(id, || seed(id, ctype))
 }
 
-/// Teach one faction trait from a successful or failed choice.
-/// Stays here because Survivalist owns its trait catalog, seed policy, conscript rules, and game-save adapter; Modforge owns the genome machinery.
-pub fn reinforce(id: i64, trait_index: usize, direction_up: bool, magnitude: f64) {
-    FACTIONS.reinforce(id, trait_index, direction_up, magnitude);
-}
-
 /// Teach several faction traits from the same outcome.
 /// Stays here because Survivalist owns its trait catalog, seed policy, conscript rules, and game-save adapter; Modforge owns the genome machinery.
 pub fn reinforce_traits(id: i64, trait_indices: &[usize], direction_up: bool, magnitude: f64) {
@@ -94,12 +88,6 @@ pub fn remove(id: i64) {
 /// Stays here because Survivalist owns its trait catalog, seed policy, conscript rules, and game-save adapter; Modforge owns the genome machinery.
 pub fn individual(char_id: i64, ctype: &str) -> Vec<f64> {
     INDIVIDUALS.get_or_seed(char_id, || seed(char_id, ctype))
-}
-
-/// Teach one survivor trait from experience.
-/// Stays here because Survivalist owns its trait catalog, seed policy, conscript rules, and game-save adapter; Modforge owns the genome machinery.
-pub fn reinforce_individual(char_id: i64, trait_index: usize, direction_up: bool, magnitude: f64) {
-    INDIVIDUALS.reinforce(char_id, trait_index, direction_up, magnitude);
 }
 
 /// Teach every survivor who voted for the resolved choice.
@@ -243,7 +231,7 @@ fn on_restore(seed: i64, v: &Json) {
 pub fn persistence_tick(now: f32) {
     STORE.persistence_tick(
         now,
-        || crate::common::session_seed(),
+        crate::common::session_seed,
         &[&FACTIONS, &INDIVIDUALS],
         store_path,
         build_doc,

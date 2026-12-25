@@ -47,10 +47,10 @@ fn black_canvas_triggers_by_area() {
             .as_i64()
             .unwrap_or(0);
         for i in 0..n {
-            if let Some(r) = handle_of(&call(&api, arr, "GetValue", json!([i]))) {
-                if let Some(id) = call(&api, r, "GetInstanceID", json!([])).as_i64() {
-                    area_of.insert(id, area.clone());
-                }
+            if let Some(r) = handle_of(&call(&api, arr, "GetValue", json!([i])))
+                && let Some(id) = call(&api, r, "GetInstanceID", json!([])).as_i64()
+            {
+                area_of.insert(id, area.clone());
             }
         }
     }

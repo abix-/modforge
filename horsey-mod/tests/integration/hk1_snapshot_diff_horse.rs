@@ -44,7 +44,7 @@ fn snapshot_diff_horse() {
     while t0.elapsed().as_secs() < wait_secs {
         std::thread::sleep(Duration::from_secs(1));
         let remaining = wait_secs.saturating_sub(t0.elapsed().as_secs());
-        if remaining % 5 == 0 && remaining > 0 {
+        if remaining.is_multiple_of(5) && remaining > 0 {
             eprintln!("  ... {remaining}s remaining");
         }
     }

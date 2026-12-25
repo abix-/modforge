@@ -18,8 +18,8 @@
 //!   invasion target, and squads. The observability surface for
 //!   verifying wars live.
 //! - `war_ignite {attacker, defender, days?}`: force a war between
-//!   two named communities through the game's own SetRelationship
-//!   + SetInvasionTarget. The live-verification probe (watch the
+//!   two named communities through the game's own SetRelationship +
+//!   SetInvasionTarget. The live-verification probe (watch the
 //!   attacker's squad form via war_status afterwards).
 
 use std::ffi::c_void;

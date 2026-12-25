@@ -35,16 +35,12 @@ pub use modforge::storyteller::{Outcome, Rule};
 /// Advance this system when its scheduled game update is due.
 /// Stays here because it applies Survivalist's storyteller pacing rules through the game's classes, fields, content, and actions.
 pub fn tick(now: f32) {
-    DIRECTOR.tick(
-        now,
-        || session_seed(),
-        |rule, err| {
-            mono::log(
-                LogLevel::Warn,
-                &format!("survivalist-mod: storyteller -- rule {rule} failed: {err}"),
-            );
-        },
-    );
+    DIRECTOR.tick(now, session_seed, |rule, err| {
+        mono::log(
+            LogLevel::Warn,
+            &format!("survivalist-mod: storyteller -- rule {rule} failed: {err}"),
+        );
+    });
 }
 
 /// The brutal-but-survivable line for a pressure event: is it safe

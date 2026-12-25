@@ -97,29 +97,6 @@ fn spawn_and_configure(
     Some(idx)
 }
 
-fn watch_behaviour(
-    api: &modforge::client::Api<serde_json::Value>,
-    label: &str,
-    idx: i64,
-    seconds: u64,
-    interval: u64,
-) {
-    println!("\n=== Watching {label} (index {idx}) for {seconds}s ===");
-    println!("  >>> PUNCH THIS GOON NOW <<<");
-    let ticks = seconds / interval;
-    for tick in 0..ticks {
-        std::thread::sleep(std::time::Duration::from_secs(interval));
-        if let Some(v) = factory_call(api, "GetBehaviourState", json!([idx])) {
-            let active = v["active_type"].as_str().unwrap_or("null");
-            let enabled = v["enabled_count"].as_i64().unwrap_or(0);
-            println!("  tick {tick}: active={active} enabled={enabled}");
-        } else {
-            println!("  tick {tick}: GetBehaviourState failed (NPC dead?)");
-            break;
-        }
-    }
-}
-
 #[test]
 fn isolate_responses_vs_aggression() {
     let api = api();

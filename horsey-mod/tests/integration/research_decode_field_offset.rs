@@ -65,7 +65,7 @@ fn decode_field_offset_via_string_anchor() {
     .expect("decode_field_offset_via_string");
 
     let mut top: Vec<(i64, usize)> = hist.into_iter().collect();
-    top.sort_by(|a, b| b.1.cmp(&a.1));
+    top.sort_by_key(|a| std::cmp::Reverse(a.1));
     for (i, (disp, count)) in top.iter().take(5).enumerate() {
         game.log().event(
             "HISTOGRAM",

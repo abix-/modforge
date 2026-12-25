@@ -300,12 +300,11 @@ fn second_area_kept_quiet() {
         off.extend(obj(&api, c, "get_gameObject"));
     }
     for c in new_copies(&api, "UnityEngine.Camera", &before[2]) {
-        if name_of(&api, c).starts_with("screenshot_camera") {
-            if let Some(parent) =
+        if name_of(&api, c).starts_with("screenshot_camera")
+            && let Some(parent) =
                 obj(&api, c, "get_transform").and_then(|t| obj(&api, t, "get_parent"))
-            {
-                off.extend(obj(&api, parent, "get_gameObject"));
-            }
+        {
+            off.extend(obj(&api, parent, "get_gameObject"));
         }
     }
     for c in new_copies(&api, "info_navigation", &before[3]) {

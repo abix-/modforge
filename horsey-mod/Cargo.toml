@@ -77,7 +77,6 @@ windows-sys = { workspace = true, features = [
     "Win32_System_ProcessStatus",
     "Win32_UI_Input_KeyboardAndMouse",
 ] }
-widestring = { workspace = true }
 clap = { workspace = true }
 regex = { workspace = true }
 retour = { workspace = true }

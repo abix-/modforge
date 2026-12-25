@@ -518,10 +518,10 @@ fn min_chance(step: Step) -> f64 {
 /// (best Crackdown or Purge chance), else of any other faction.
 fn siege_target(attacks: &[(Option_, bool)]) -> Result<Option<i64>, String> {
     let current = *SIEGE.lock().map_err(|e| format!("siege: {e}"))?;
-    if let Some(n) = current {
-        if attacks.iter().any(|(o, _)| o.nation == n) {
-            return Ok(Some(n));
-        }
+    if let Some(n) = current
+        && attacks.iter().any(|(o, _)| o.nation == n)
+    {
+        return Ok(Some(n));
     }
     for enemies_only in [true, false] {
         // (ring, weakness) per nation.

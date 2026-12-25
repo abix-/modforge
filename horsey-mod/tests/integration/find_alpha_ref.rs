@@ -34,8 +34,10 @@ fn read_qwords(game: &modforge::harness::RunningGame, addr: u64, n: usize) -> Ve
         .filter_map(|h| u8::from_str_radix(h, 16).ok())
         .collect();
     bytes
-        .chunks_exact(8)
-        .map(|c| u64::from_le_bytes(c.try_into().unwrap()))
+        .as_chunks::<8>()
+        .0
+        .iter()
+        .map(|&c| u64::from_le_bytes(c))
         .collect()
 }
 

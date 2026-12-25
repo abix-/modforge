@@ -99,7 +99,7 @@ fn ptr_is_null_or_heap_shaped() {
     }
 
     assert!(
-        p >= 0x10000 && p <= 0x7fff_ffff_ffff && (p & 0x7) == 0,
+        (0x10000..=0x7fff_ffff_ffff).contains(&p) && (p & 0x7) == 0,
         "ptr 0x{p:x} is non-zero but not heap-shaped (low / kernel / \
          misaligned). The plausibility gate let through garbage. diag = {d:#}"
     );
@@ -130,7 +130,7 @@ fn save_loaded_yields_real_bounded_values() {
          null or was rejected by the plausibility gate. diag = {d:#}"
     );
     assert!(
-        p >= 0x10000 && p <= 0x7fff_ffff_ffff && (p & 0x7) == 0,
+        (0x10000..=0x7fff_ffff_ffff).contains(&p) && (p & 0x7) == 0,
         "ptr 0x{p:x} is non-zero but not heap-shaped. diag = {d:#}"
     );
 
@@ -167,7 +167,7 @@ fn save_loaded_yields_real_bounded_values() {
          this large suggests deref returned garbage. diag = {d:#}"
     );
     assert!(
-        year >= 1 && year < 10_000,
+        (1..10_000).contains(&year),
         "year = {year}; real saves have year in [1, 10000). diag = {d:#}"
     );
     assert!(

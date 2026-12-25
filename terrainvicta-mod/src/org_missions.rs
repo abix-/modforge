@@ -51,13 +51,13 @@ pub fn install() {
     ));
     // A hot reload lands in a running campaign, where the load patch
     // will not fire again.
-    if let Ok(Some(faction)) = player() {
-        if let Err(e) = reapply(&faction) {
-            log(
-                LogLevel::Warn,
-                &format!("terrainvicta-mod: org missions reapply: {e}"),
-            );
-        }
+    if let Ok(Some(faction)) = player()
+        && let Err(e) = reapply(&faction)
+    {
+        log(
+            LogLevel::Warn,
+            &format!("terrainvicta-mod: org missions reapply: {e}"),
+        );
     }
 }
 
@@ -163,10 +163,10 @@ fn reapply(faction: &MonoObject) -> Result<usize, String> {
                 continue;
             };
             for mission in missions {
-                if let Some(template) = mission_template(faction, mission)? {
-                    if add_to_org(&org, &template, mission)? {
-                        added += 1;
-                    }
+                if let Some(template) = mission_template(faction, mission)?
+                    && add_to_org(&org, &template, mission)?
+                {
+                    added += 1;
                 }
             }
         }
@@ -224,7 +224,7 @@ fn grant(mission: &str, count: usize, stat: &str) -> Result<Json, String> {
         }
         candidates.push((stat_of(&c, stat)?, c));
     }
-    candidates.sort_by(|a, b| b.0.cmp(&a.0));
+    candidates.sort_by_key(|a| std::cmp::Reverse(a.0));
     let mut grants = load_grants();
     let mut done = Vec::new();
     for (value, c) in candidates.into_iter().take(count) {

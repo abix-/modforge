@@ -95,7 +95,7 @@ fn op(args: &Json) -> Result<Json, String> {
     let set_on = args.get("enabled").and_then(Json::as_bool);
     let set_size = args.get("size").and_then(Json::as_f64).map(|v| v as f32);
     if let Some(s) = set_size
-        && !(s >= 1.0)
+        && (s.is_nan() || s < 1.0)
     {
         return Err(format!("size must be at least 1, got {s}"));
     }

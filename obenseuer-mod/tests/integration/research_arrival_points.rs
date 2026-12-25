@@ -44,10 +44,10 @@ fn arrival_points() {
             .as_i64()
             .unwrap_or(0);
         for i in 0..n {
-            if let Some(top) = handle_of(&call(&api, arr, "GetValue", json!([i]))) {
-                if let Some(id) = call(&api, top, "GetInstanceID", json!([])).as_i64() {
-                    area_of_top.insert(id, area.clone());
-                }
+            if let Some(top) = handle_of(&call(&api, arr, "GetValue", json!([i])))
+                && let Some(id) = call(&api, top, "GetInstanceID", json!([])).as_i64()
+            {
+                area_of_top.insert(id, area.clone());
             }
         }
     }

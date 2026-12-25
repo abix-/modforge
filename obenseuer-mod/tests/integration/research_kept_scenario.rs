@@ -675,46 +675,45 @@ fn kept_areas_played_through() {
             "Unityforge.Shim.FirstCopyGuard",
             "AreaCopy",
             json!(["NPCManager", away]),
-        )) {
-            if let Some(list) = handle_of(&call(&api, manager, "GetAllNPCs", json!([]))) {
-                let n = call(&api, list, "get_Count", json!([]))
-                    .as_i64()
-                    .unwrap_or(0);
-                for i in 0..n {
-                    let Some(info) = handle_of(&call(&api, list, "get_Item", json!([i]))) else {
-                        continue;
-                    };
-                    let Some(ctrl) = handle_of(
-                        &api.op(
-                            "read_field",
-                            json!({"handle": info, "field": "npcController"}),
-                        )
+        )) && let Some(list) = handle_of(&call(&api, manager, "GetAllNPCs", json!([])))
+        {
+            let n = call(&api, list, "get_Count", json!([]))
+                .as_i64()
+                .unwrap_or(0);
+            for i in 0..n {
+                let Some(info) = handle_of(&call(&api, list, "get_Item", json!([i]))) else {
+                    continue;
+                };
+                let Some(ctrl) = handle_of(
+                    &api.op(
+                        "read_field",
+                        json!({"handle": info, "field": "npcController"}),
+                    )
+                    .result,
+                ) else {
+                    continue;
+                };
+                let Some(data) = handle_of(
+                    &api.op("read_field", json!({"handle": ctrl, "field": "Data"}))
                         .result,
-                    ) else {
-                        continue;
-                    };
-                    let Some(data) = handle_of(
-                        &api.op("read_field", json!({"handle": ctrl, "field": "Data"}))
-                            .result,
-                    ) else {
-                        continue;
-                    };
-                    let Some(state) = handle_of(
-                        &api.op("read_field", json!({"handle": data, "field": "state"}))
-                            .result,
-                    ) else {
-                        continue;
-                    };
-                    seen += 1;
-                    let scene = api
-                        .op(
-                            "read_field",
-                            json!({"handle": state, "field": "currentScene"}),
-                        )
-                        .result;
-                    if scene.as_str() == Some(home.as_str()) {
-                        misfiled.push(call(&api, info, "get_name", json!([])));
-                    }
+                ) else {
+                    continue;
+                };
+                let Some(state) = handle_of(
+                    &api.op("read_field", json!({"handle": data, "field": "state"}))
+                        .result,
+                ) else {
+                    continue;
+                };
+                seen += 1;
+                let scene = api
+                    .op(
+                        "read_field",
+                        json!({"handle": state, "field": "currentScene"}),
+                    )
+                    .result;
+                if scene.as_str() == Some(home.as_str()) {
+                    misfiled.push(call(&api, info, "get_name", json!([])));
                 }
             }
         }

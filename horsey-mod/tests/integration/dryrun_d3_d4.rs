@@ -14,11 +14,11 @@
 //! Targets checked:
 //!   - genes.ext.combinator.dryrun  (1 target: GENE_COMBINATOR)
 //!   - genes.ext.lifecycle.dryrun   (2 targets: HORSE_CONSTRUCTOR,
-//!                                              HORSE_DESTRUCTOR)
+//!     HORSE_DESTRUCTOR)
 //!   - genes.ext.save.dryrun        (4 targets: SAVE_WRITER,
-//!                                              LOAD_GAME,
-//!                                              HORSE_SAVE_WRITER,
-//!                                              HORSE_SAVE_LOADER)
+//!     LOAD_GAME,
+//!     HORSE_SAVE_WRITER,
+//!     HORSE_SAVE_LOADER)
 //!
 //! Failure of this test => DO NOT arm those detours. Re-derive the
 //! address (the -16 adjustment is probably wrong for that one) and

@@ -110,15 +110,14 @@ pub fn tick(now: f32) {
             ),
         );
     });
-    if mission::should_tick(now, SCAV_SCAN_PERIOD_SECS, &LAST_SCAN_BITS) {
-        if let Err(e) = launch_scan(now) {
-            if !e.contains("not found") {
-                mono::log(
-                    LogLevel::Warn,
-                    &format!("survivalist-mod: scavenge scan failed: {e}"),
-                );
-            }
-        }
+    if mission::should_tick(now, SCAV_SCAN_PERIOD_SECS, &LAST_SCAN_BITS)
+        && let Err(e) = launch_scan(now)
+        && !e.contains("not found")
+    {
+        mono::log(
+            LogLevel::Warn,
+            &format!("survivalist-mod: scavenge scan failed: {e}"),
+        );
     }
 }
 
@@ -327,11 +326,20 @@ fn launch_scan(now: f32) -> Result<(), String> {
     Ok(())
 }
 
+type ScavengeTarget = (i32, (f64, f64), String, i64);
+
 /// The nearest ownerless building holding loot: (handle, centre
 /// tile, name, stack count). Walks the game's own public props list
 /// (PropManager.AllProps), the same list its scavenging brain uses.
 /// Stays here because it applies Survivalist's scavenging missions rules through the game's classes, fields, content, and actions.
-fn find_target(home: (i64, i64)) -> Result<Option<(i32, (f64, f64), String, i64)>, String> {
+fn find_target(home: (i64, i64)) -> Result<Option<ScavengeTarget>, String> {
+    struct BestTarget {
+        handle: i32,
+        tile: (f64, f64),
+        name: String,
+        items: i64,
+        dist_sq: f64,
+    }
     let pm = prop_manager()?;
     let list_h = handle_of(&pm.read_field("AllProps")?).ok_or("AllProps is null")?;
     let list = own(list_h);
@@ -341,7 +349,7 @@ fn find_target(home: (i64, i64)) -> Result<Option<(i32, (f64, f64), String, i64)
     // stop the walk on the first faulting index instead of letting it
     // abort (and log-spam) the whole scan.
     let count = list.list_len().unwrap_or(0);
-    let mut best: Option<(i32, (f64, f64), String, i64, f64)> = None;
+    let mut best: Option<BestTarget> = None;
     for i in 0..count {
         let ph = match list.list_handle(i) {
             Ok(Some(handle)) => handle,
@@ -377,19 +385,25 @@ fn find_target(home: (i64, i64)) -> Result<Option<(i32, (f64, f64), String, i64)
         };
         let ptile = (ptile.0 as f64, ptile.1 as f64);
         let d2 = (ptile.0 - home.0 as f64).powi(2) + (ptile.1 - home.1 as f64).powi(2);
-        if best.as_ref().map(|b| d2 < b.4).unwrap_or(true) {
+        if best.as_ref().map(|b| d2 < b.dist_sq).unwrap_or(true) {
             let name = prop
                 .invoke("GetDisplayNameString", &json!([]))
                 .ok()
                 .and_then(|v| v.as_str().map(str::to_string))
                 .unwrap_or_else(|| "a ruin".into());
-            if let Some((old_h, ..)) = best.replace((ph, ptile, name, items, d2)) {
-                drop(own(old_h));
+            if let Some(old) = best.replace(BestTarget {
+                handle: ph,
+                tile: ptile,
+                name,
+                items,
+                dist_sq: d2,
+            }) {
+                drop(own(old.handle));
             }
             std::mem::forget(prop);
         }
     }
-    Ok(best.map(|(h, tile, name, items, _)| (h, tile, name, items)))
+    Ok(best.map(|b| (b.handle, b.tile, b.name, b.items)))
 }
 
 /// Open the game's complete prop list to find abandoned loot.

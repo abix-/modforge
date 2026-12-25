@@ -385,6 +385,12 @@ pub struct RadarLabel<'a> {
     pub height: f32,
 }
 
+/// A radar path: cells with ground height, if computed.
+pub type RadarPath = Option<Vec<([f32; 2], f32)>>;
+
+/// A tracked node mark on the radar: cell, ground height, and optional path.
+pub type RadarMark = ([f32; 2], f32, RadarPath);
+
 /// The large map radar after Radar.DrawLargeMap, DrawTgtFiles and
 /// DrawDirectionLines: the walkable outline picture under the map, each
 /// label's name on a black box, and a path from the player to each
@@ -397,7 +403,7 @@ pub fn radar(
     player_height: f32,
     picture: Option<&std::sync::Arc<modforge::overlay::Image>>,
     labels: &[RadarLabel],
-    paths: &[Option<Vec<([f32; 2], f32)>>],
+    paths: &[RadarPath],
 ) -> Vec<Shape> {
     let mut out = Vec::new();
     let from_player = |cell: [f32; 2], height: f32| {
@@ -467,7 +473,7 @@ pub fn radar_marks(
     view: &crate::radar::MapView,
     player: [f32; 2],
     player_height: f32,
-    marks: &[([f32; 2], f32, Option<Vec<([f32; 2], f32)>>)],
+    marks: &[RadarMark],
     color: Rgb,
 ) -> Vec<Shape> {
     let from_player = |cell: [f32; 2], height: f32| {
@@ -854,7 +860,8 @@ pub fn atlas(nodes: &[AtlasNode], routes: &[AtlasRoute], window: (f32, f32)) -> 
         }
     }
     // Route names, grouped by their first step.
-    let mut steps: Vec<([[f32; 2]; 2], Vec<(String, Rgb)>)> = Vec::new();
+    type StepGroup = ([[f32; 2]; 2], Vec<(String, Rgb)>);
+    let mut steps: Vec<StepGroup> = Vec::new();
     for r in routes.iter().filter(|r| r.points.len() >= 2) {
         let key = [r.points[0], r.points[1]];
         let text = (format!("{} ({})", r.name, r.hops), r.color);

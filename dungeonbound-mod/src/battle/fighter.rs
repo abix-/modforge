@@ -43,6 +43,15 @@ pub const GATE_DODGE: &str = "dodge";
 pub const GATE_CRIT: &str = "crit";
 pub const GATE_MULTI: &str = "multi";
 
+/// Parameters describing a status application on a fighter.
+#[derive(Debug, Clone, Copy)]
+pub struct StatusSpec {
+    pub stack_amount: i64,
+    pub dmg_per_stack: f64,
+    pub freeze_bonus_turns: i64,
+    pub reflected: bool,
+}
+
 /// ability_timer.gd.
 #[derive(Clone, Debug)]
 pub struct Timer {
@@ -649,18 +658,19 @@ impl Fighter {
 
     /// apply_status / _land_status. `foe` is the other side's fighter
     /// (nullify and reflect); `db` finds stagger.
+    /// Parameters for [`Fighter::apply_status`].
     pub fn apply_status(
         &mut self,
         status: &Status,
-        stack_amount: i64,
-        dmg_per_stack: f64,
-        freeze_bonus_turns: i64,
-        reflected: bool,
+        spec: StatusSpec,
         foe: Option<&mut Fighter>,
         db: &Db,
         rng: &mut fastrand::Rng,
     ) -> bool {
-        let mut stack_amount = stack_amount;
+        let mut stack_amount = spec.stack_amount;
+        let dmg_per_stack = spec.dmg_per_stack;
+        let freeze_bonus_turns = spec.freeze_bonus_turns;
+        let reflected = spec.reflected;
         if self.below_half_status_immune && self.is_below_half_hp() {
             return false;
         }
@@ -704,7 +714,18 @@ impl Fighter {
                 && self.has_status(Kind::Reflect)
             {
                 self.spend_status_stack(Kind::Reflect);
-                foe.apply_status(status, stack_amount, dmg_per_stack, 0, true, None, db, rng);
+                foe.apply_status(
+                    status,
+                    StatusSpec {
+                        stack_amount,
+                        dmg_per_stack,
+                        freeze_bonus_turns: 0,
+                        reflected: true,
+                    },
+                    None,
+                    db,
+                    rng,
+                );
                 return false;
             }
         }

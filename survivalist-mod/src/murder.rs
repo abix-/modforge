@@ -105,13 +105,13 @@ pub fn tick(now: f32) {
         if MISSION.lock().is_some() {
             return;
         }
-        if let Err(e) = launch_scan(now) {
-            if !e.contains("not found") {
-                mono::log(
-                    LogLevel::Warn,
-                    &format!("survivalist-mod: murder scan failed: {e}"),
-                );
-            }
+        if let Err(e) = launch_scan(now)
+            && !e.contains("not found")
+        {
+            mono::log(
+                LogLevel::Warn,
+                &format!("survivalist-mod: murder scan failed: {e}"),
+            );
         }
     }
 }
@@ -121,8 +121,18 @@ pub fn tick(now: f32) {
 /// Find one faction ready to start assassination missions.
 /// Stays here because it applies Survivalist's assassination missions rules through the game's classes, fields, content, and actions.
 fn launch_scan(now: f32) -> Result<(), String> {
+    struct Plotter {
+        camp_h: i32,
+        camp_id: i64,
+        camp_name: String,
+        camp_ctype: String,
+        votes: i64,
+        eff: f64,
+        voter_ids: Vec<i64>,
+        enemy_h: i32,
+    }
     // The camp with the darkest franchise among those AT WAR.
-    let mut plotter: Option<(i32, i64, String, String, i64, i64, f64, Vec<i64>, i32)> = None;
+    let mut plotter: Option<Plotter> = None;
     for_each_community(|com| {
         let t = ctype(&com);
         if t != "Normal" && t != "Looter" {
@@ -175,20 +185,19 @@ fn launch_scan(now: f32) -> Result<(), String> {
         }
         if ballot.has_majority() {
             let eff = ballot.mean_score();
-            if plotter.as_ref().map(|p| eff > p.6).unwrap_or(true) {
-                if let Some(old) = plotter.replace((
-                    com.handle().0,
-                    id,
-                    display_name(&com),
-                    t,
-                    members,
-                    ballot.votes_for,
+            if plotter.as_ref().map(|p| eff > p.eff).unwrap_or(true) {
+                if let Some(old) = plotter.replace(Plotter {
+                    camp_h: com.handle().0,
+                    camp_id: id,
+                    camp_name: display_name(&com),
+                    camp_ctype: t,
+                    votes: ballot.votes_for,
                     eff,
-                    ballot.voter_ids,
+                    voter_ids: ballot.voter_ids,
                     enemy_h,
-                )) {
-                    drop(own(old.0));
-                    drop(own(old.8));
+                }) {
+                    drop(own(old.camp_h));
+                    drop(own(old.enemy_h));
                 }
                 std::mem::forget(com);
                 return Ok(true);
@@ -197,7 +206,16 @@ fn launch_scan(now: f32) -> Result<(), String> {
         drop(own(enemy_h));
         Ok(true)
     })?;
-    let Some((camp_h, camp_id, camp_name, camp_ctype, _, votes, eff, voter_ids, enemy_h)) = plotter
+    let Some(Plotter {
+        camp_h,
+        camp_id,
+        camp_name,
+        camp_ctype,
+        votes,
+        eff,
+        voter_ids,
+        enemy_h,
+    }) = plotter
     else {
         return Ok(());
     };
@@ -239,7 +257,7 @@ fn launch_scan(now: f32) -> Result<(), String> {
     };
 
     // Walk out as a real 1-member squad toward the victim.
-    let home = with(camp_h, |com| crate::common::base_centre(com)).unwrap_or((0, 0));
+    let home = with(camp_h, crate::common::base_centre).unwrap_or((0, 0));
     let vtile = with(victim_h, |v| v.invoke("get_Tile", &json!([])))?;
     let squad_id = with(camp_h, |com| -> Result<i64, String> {
         let squad_h = handle_of(&com.invoke("AddSquad", &json!(["Trade", 0]))?)
@@ -471,10 +489,10 @@ impl mission::Mission for Mission {
             return Ok(Step::Continue);
         }
         with(self.camp_h, |com| {
-            if let Ok(sq) = com.invoke("GetSquad", &json!([self.squad_id])) {
-                if let Some(sq_h) = handle_of(&sq) {
-                    let _ = com.invoke("RemoveSquad", &json!([{ "handle": sq_h }]));
-                }
+            if let Ok(sq) = com.invoke("GetSquad", &json!([self.squad_id]))
+                && let Some(sq_h) = handle_of(&sq)
+            {
+                let _ = com.invoke("RemoveSquad", &json!([{ "handle": sq_h }]));
             }
         });
         with(self.operative_h, |o| {

@@ -14,7 +14,6 @@ mod cleaner_level;
 mod cleaner_trace;
 mod craft_bench;
 mod flee_return;
-mod nav_snap;
 mod no_death;
 mod settings;
 mod skill_repeat;
@@ -43,12 +42,16 @@ fn on_init() {
     settings::install();
     skill_repeat::install();
     store_open::install();
-    // Off while finding which change stops cleaners (todo.md).
-    // cleaner_level::install();
+    // Off by default while finding which change stops cleaners.
+    let cfg = settings::settings().get();
+    if cfg.enable_cleaner_level {
+        cleaner_level::install();
+    }
     barbed_wire::install();
-    // craft_bench::install();
+    if cfg.enable_craft_bench {
+        craft_bench::install();
+    }
     spiked_wall::install();
-    // nav_snap::install();
     cleaner_trace::install();
     match unityforge::hook::patch_postfix(
         "Il2CppRuntime.Progression.Skills.Skill",

@@ -375,6 +375,10 @@ fn resolve_payoff(payoff: Payoff, now: f32) {
     }
 }
 
+type Tile = (i64, i64);
+type MapBounds = (Tile, i64);
+pub type EdgeBand = (i32, i64, Tile);
+
 /// The centroid of all settlements and the spread (max distance
 /// from the centroid to any of them): the populated heart of the
 /// map and roughly how wide it is, in tile coordinates. None when
@@ -382,7 +386,7 @@ fn resolve_payoff(payoff: Payoff, now: f32) {
 /// without knowing the map's absolute bounds.
 /// Stays here because Survivalist selects the communities and its
 /// minimum spread; Modforge owns only the coordinate calculation.
-fn map_centroid_and_spread() -> Result<Option<((i64, i64), i64)>, String> {
+fn map_centroid_and_spread() -> Result<Option<MapBounds>, String> {
     let mut centres: Vec<(i64, i64)> = Vec::new();
     for_each_community(|com| {
         let t = ctype(&com);
@@ -432,7 +436,7 @@ pub fn spawn_band_at_edge(
     min_count: i64,
     max_count: i64,
     armed: bool,
-) -> Result<Option<(i32, i64, (i64, i64))>, String> {
+) -> Result<Option<EdgeBand>, String> {
     let Some((centroid, spread)) = map_centroid_and_spread()? else {
         return Ok(None);
     };

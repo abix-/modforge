@@ -65,12 +65,12 @@ fn hk1_move_verify() {
         std::thread::sleep(std::time::Duration::from_millis(1000));
         let now = snapshot(&game);
         for (i, (idx, c, x, y)) in now.iter().enumerate() {
-            if let Some((_, pc, px, py)) = last.get(i) {
-                if c != pc || (x - px).abs() > 0.01 || (y - py).abs() > 0.01 {
-                    eprintln!(
-                        "[CHANGE] horse[{idx}] container {pc}->{c}  scene ({px},{py})->({x},{y})"
-                    );
-                }
+            if let Some((_, pc, px, py)) = last.get(i)
+                && (c != pc || (x - px).abs() > 0.01 || (y - py).abs() > 0.01)
+            {
+                eprintln!(
+                    "[CHANGE] horse[{idx}] container {pc}->{c}  scene ({px},{py})->({x},{y})"
+                );
             }
         }
         last = now;

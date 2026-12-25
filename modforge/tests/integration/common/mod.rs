@@ -12,6 +12,8 @@ pub struct CountingAlloc;
 
 static ALLOC_COUNT: AtomicUsize = AtomicUsize::new(0);
 
+// SAFETY: CountingAlloc delegates all allocation, deallocation, and reallocation
+// calls directly to `std::alloc::System` without altering pointer or layout invariants.
 unsafe impl GlobalAlloc for CountingAlloc {
     unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
         ALLOC_COUNT.fetch_add(1, Ordering::Relaxed);

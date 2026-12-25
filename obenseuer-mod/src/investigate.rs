@@ -195,11 +195,12 @@ extern "C" fn on_deserialized(
     _out: *mut std::os::raw::c_char,
     _cap: i32,
 ) -> i32 {
-    // SAFETY: the shim passes NUL-terminated UTF-8 valid during the call.
     let text = |p: *const std::os::raw::c_char| {
         if p.is_null() {
             String::new()
         } else {
+            // SAFETY: the shim passes NUL-terminated UTF-8 valid during the call,
+            // and `p` was checked non-null above.
             unsafe { std::ffi::CStr::from_ptr(p) }
                 .to_string_lossy()
                 .into_owned()
@@ -440,7 +441,7 @@ fn group(text: &str) -> Json {
         *counts.entry((line.trim().to_string(), at)).or_default() += 1;
     }
     let mut rows: Vec<_> = counts.into_iter().collect();
-    rows.sort_by(|a, b| b.1.cmp(&a.1));
+    rows.sort_by_key(|a| std::cmp::Reverse(a.1));
     json!({
         "total": total,
         "groups": rows.iter().take(20).map(|((error, at), n)| json!({"count": n, "error": error, "at": at})).collect::<Vec<_>>(),

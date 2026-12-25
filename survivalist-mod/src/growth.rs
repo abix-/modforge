@@ -21,6 +21,7 @@
 //!    - Looter settlements take nobody in v1 (their recruitment
 //!      personality is an open doctrine question with the
 //!      operator).
+//!
 //!    Population is now bounded by REAL beds, not by the worldgen
 //!    headcount: this is the first mechanism that can grow a camp
 //!    past its starting size, and it only moves people who
@@ -225,12 +226,11 @@ fn squad_anchors(com: &MonoObject) -> Vec<(f32, f32)> {
             continue;
         };
         let squad = own(s_h);
-        if let Ok(leader_j) = squad.invoke("GetLeader", &json!([])) {
-            if let Some(l_h) = handle_of(&leader_j) {
-                if let Some(p) = pos_of(&own(l_h)) {
-                    out.push(p);
-                }
-            }
+        if let Ok(leader_j) = squad.invoke("GetLeader", &json!([]))
+            && let Some(l_h) = handle_of(&leader_j)
+            && let Some(p) = pos_of(&own(l_h))
+        {
+            out.push(p);
         }
     }
     out
@@ -407,10 +407,10 @@ fn absorb_group(group: &MonoObject, door: &mut OpenDoor) -> Result<i64, String> 
         // Looter faction). A welcomed refugee at a Normal camp is
         // NOT marked: they earned a voice. Only the seized are
         // silenced.
-        if door.press_gang {
-            if let Some(id) = member.read_field("Id").ok().and_then(|v| v.as_i64()) {
-                crate::genome::mark_conscript(id);
-            }
+        if door.press_gang
+            && let Some(id) = member.read_field("Id").ok().and_then(|v| v.as_i64())
+        {
+            crate::genome::mark_conscript(id);
         }
         moved += 1;
         door.headroom -= 1;

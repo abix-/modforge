@@ -140,10 +140,10 @@ fn takes_deposits(
     if read_owner_id(storage, "StorageOwner") > 1 && !permission {
         return Ok(false);
     }
-    if let Some(lock) = field_obj(storage, "_Lock")? {
-        if lock.read_field("Locked")?.as_bool().unwrap_or(false) {
-            return Ok(false);
-        }
+    if let Some(lock) = field_obj(storage, "_Lock")?
+        && lock.read_field("Locked")?.as_bool().unwrap_or(false)
+    {
+        return Ok(false);
     }
     for component in ["Trade", "CraftingBase"] {
         if obj(&storage.invoke("GetComponent", &json!([component]))?).is_some() {

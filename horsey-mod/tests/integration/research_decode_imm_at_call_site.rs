@@ -76,7 +76,7 @@ fn decode_imm_at_call_site() {
     .expect("decode_imm_at_call_site");
 
     let mut top: Vec<(i64, usize)> = hist.into_iter().collect();
-    top.sort_by(|a, b| b.1.cmp(&a.1));
+    top.sort_by_key(|a| std::cmp::Reverse(a.1));
     for (i, (val, count)) in top.iter().take(10).enumerate() {
         game.log().event(
             "HISTOGRAM",

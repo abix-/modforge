@@ -88,7 +88,7 @@ fn heap_shaped(addr: u64) -> bool {
     // 0x20000001c-style values pass a loose 0x10000 check but aren't real heap
     // addresses and will fault when dereferenced. Require the upper 32 bits to
     // be non-zero to filter that out.
-    addr >= 0x1_0000_0000 && addr < 0x7fff_ffff_ffff && (addr & 0x7) == 0
+    (0x1_0000_0000..0x7fff_ffff_ffff).contains(&addr) && (addr & 0x7) == 0
 }
 
 #[test]
@@ -171,10 +171,8 @@ fn investigate_roster_and_live_chain() {
                 "  slot+{slot:02}: deref 0x{qv:x} -> age@0x1fc={age} tired_a@0x205={tired_a} \
                  [age_ok={plausible_age} tired_ok={plausible_tired}]"
             );
-            if plausible_age && plausible_tired {
-                if !horse_ptr_slots.contains(&slot) {
-                    horse_ptr_slots.push(slot);
-                }
+            if plausible_age && plausible_tired && !horse_ptr_slots.contains(&slot) {
+                horse_ptr_slots.push(slot);
             }
         }
     }
@@ -199,7 +197,7 @@ fn investigate_roster_and_live_chain() {
             let e = read_u64(&sub, off + 8);
             if heap_shaped(b) && heap_shaped(e) && e >= b {
                 let span = (e - b) as usize;
-                if span > 0 && span % 8 == 0 {
+                if span > 0 && span.is_multiple_of(8) {
                     let n = span / 8;
                     if (1..=200).contains(&n) {
                         found_pairs.push((off, b, e, n));

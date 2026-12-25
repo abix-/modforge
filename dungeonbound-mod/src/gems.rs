@@ -52,11 +52,14 @@ pub fn register_ops() {
     )]);
 }
 
+type StatList = Vec<(&'static str, f64)>;
+type SocketPreview = (StatList, read::Fold, f64);
+
 /// What the game would make of `target` with `gem` in it, or why not.
 fn socketed(
     gem: &mut Gd<Object>,
     target: &mut Gd<Object>,
-) -> Result<Result<(Vec<(&'static str, f64)>, read::Fold, f64), String>, String> {
+) -> Result<Result<SocketPreview, String>, String> {
     let mut db: Gd<Object> = read::held(&read::node("/root/LootDB")?, "GemDB")?;
     let (g, t) = (gem.to_variant(), target.to_variant());
     let why = read::call(&mut db, "refusal", &[g.clone(), t.clone()])?.to_string();
@@ -64,7 +67,7 @@ fn socketed(
         return Ok(Err(why));
     }
     let mut equipment = read::node("/root/EquipmentDB")?;
-    let made = if read::call(&mut db, "levels_up", &[g.clone()])?
+    let made = if read::call(&mut db, "levels_up", std::slice::from_ref(&g))?
         .try_to::<bool>()
         .unwrap_or(false)
     {
@@ -171,7 +174,7 @@ pub fn gems(args: &Json) -> Result<Json, String> {
     // in place of the plain one.
     let mut g = seen.grid();
     let owned: Vec<grid::Piece> = list.iter().map(|o| o.piece.clone()).collect();
-    let mut kept: Vec<(usize, Vec<(&'static str, f64)>, f64)> = Vec::new();
+    let mut kept: Vec<(usize, StatList, f64)> = Vec::new();
     let mut refused: Vec<(i64, String)> = Vec::new();
     let mut priced: Vec<grid::Piece> = Vec::new();
     for (k, got) in made.into_iter().enumerate() {

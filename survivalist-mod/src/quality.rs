@@ -595,10 +595,10 @@ pub(crate) fn find_prototype(name: &str) -> Result<Option<i32>, String> {
             continue;
         };
         let story = own(story_h);
-        if let Ok(p) = story.invoke("FindEquipmentPrototypeByName", &json!([name])) {
-            if let Some(ph) = handle_of(&p) {
-                return Ok(Some(ph));
-            }
+        if let Ok(p) = story.invoke("FindEquipmentPrototypeByName", &json!([name]))
+            && let Some(ph) = handle_of(&p)
+        {
+            return Ok(Some(ph));
         }
     }
     Ok(None)

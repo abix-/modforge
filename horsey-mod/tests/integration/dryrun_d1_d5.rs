@@ -7,9 +7,9 @@
 //!
 //! Covered:
 //!   - genes.ext.dryrun         (D1: EVAL_DIPLOID_BLEND_A,
-//!                                   EVAL_DIPLOID_BLEND_B,
-//!                                   GENE_ALLELE_SWAP,
-//!                                   GENE_DEATH_DRIFT [unwired])
+//!     EVAL_DIPLOID_BLEND_B,
+//!     GENE_ALLELE_SWAP,
+//!     GENE_DEATH_DRIFT [unwired])
 //!   - genes.ext.render.dryrun  (D5: APPLY_GENE_TO_HORSE)
 //!
 //! All entries assert an MSVC function-entry shape via the same

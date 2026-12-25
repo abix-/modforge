@@ -10,7 +10,7 @@ pub mod status;
 mod tests {
     use std::sync::Arc;
 
-    use super::fighter::{Fighter, Tick};
+    use super::fighter::{Fighter, StatusSpec, Tick};
     use super::status::{Data, Db, Kind};
 
     fn status(id: &str, kind: Kind, tick: f64, duration: f64) -> Arc<Data> {
@@ -46,7 +46,18 @@ mod tests {
         let poison = status("poison", Kind::Poison, 1.0, 4.0);
         let mut rng = fastrand::Rng::with_seed(1);
         let mut f = fighter(100);
-        assert!(f.apply_status(&poison, 3, 2.0, 0, false, None, &db, &mut rng));
+        assert!(f.apply_status(
+            &poison,
+            StatusSpec {
+                stack_amount: 3,
+                dmg_per_stack: 2.0,
+                freeze_bonus_turns: 0,
+                reflected: false,
+            },
+            None,
+            &db,
+            &mut rng,
+        ));
         let mut hurt = Vec::new();
         for _ in 0..6 {
             for t in f.tick_statuses(1.0) {
@@ -71,11 +82,17 @@ mod tests {
         };
         let mut rng = fastrand::Rng::with_seed(1);
         let mut f = fighter(100);
-        assert!(f.apply_status(&stun, 1, 0.0, 0, false, None, &db, &mut rng));
-        assert!(f.apply_status(&stun, 1, 0.0, 0, false, None, &db, &mut rng));
+        let stun_spec = StatusSpec {
+            stack_amount: 1,
+            dmg_per_stack: 0.0,
+            freeze_bonus_turns: 0,
+            reflected: false,
+        };
+        assert!(f.apply_status(&stun, stun_spec, None, &db, &mut rng));
+        assert!(f.apply_status(&stun, stun_spec, None, &db, &mut rng));
         assert_eq!(f.get_status_stacks(Kind::Stagger), 2);
         assert!(f.attack_rate() > 0.0);
-        assert!(f.apply_status(&stun, 1, 0.0, 0, false, None, &db, &mut rng));
+        assert!(f.apply_status(&stun, stun_spec, None, &db, &mut rng));
         assert!(f.has_status(Kind::Stun));
         assert_eq!(f.attack_rate(), 0.0);
         assert!((f.stun_immunity - 3.5).abs() < 1e-9);

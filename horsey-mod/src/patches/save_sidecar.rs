@@ -295,9 +295,8 @@ mod tests {
     fn make_genome(seed: u8) -> genes::ExtHorseGenome {
         let mut g = genes::ExtHorseGenome::empty();
         for i in 0..EXT_GENE_COUNT {
-            g.alleles[i] = ((seed.wrapping_add(i as u8)) & 0x3) as u8;
-            g.alleles[i + EXT_GENE_COUNT] =
-                ((seed.wrapping_mul(3).wrapping_add(i as u8)) & 0x3) as u8;
+            g.alleles[i] = (seed.wrapping_add(i as u8)) & 0x3;
+            g.alleles[i + EXT_GENE_COUNT] = (seed.wrapping_mul(3).wrapping_add(i as u8)) & 0x3;
         }
         g
     }
@@ -315,7 +314,7 @@ mod tests {
 
     #[test]
     fn header_rejects_bad_magic() {
-        let buf = vec![0u8; 20];
+        let buf = [0u8; 20];
         // Leave magic zeroed; rest of header is fine bytes but we
         // shouldn't even reach it.
         let mut r = Cursor::new(&buf[..]);

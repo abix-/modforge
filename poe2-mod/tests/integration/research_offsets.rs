@@ -173,11 +173,11 @@ fn zone_details_texts() {
     let printable = |s: &String| s.len() >= 3 && s.chars().all(|c| (' '..='~').contains(&c));
     let mut found = 0;
     for (i, r) in g.remote.words(details, 0x400).into_iter().enumerate() {
-        if r < 0x1_0000 || r > 0x7FFF_FFFF_FFFF {
+        if !(0x1_0000..=0x7FFF_FFFF_FFFF).contains(&r) {
             continue;
         }
         for (j, t) in g.remote.words(r, 0x80).into_iter().enumerate() {
-            if t < 0x1_0000 || t > 0x7FFF_FFFF_FFFF {
+            if !(0x1_0000..=0x7FFF_FFFF_FFFF).contains(&t) {
                 continue;
             }
             if let Some(s) = g.remote.wide_cstr(t, 128).filter(printable) {

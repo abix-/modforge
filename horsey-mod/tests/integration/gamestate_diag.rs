@@ -104,8 +104,9 @@ fn looks_loaded_is_internally_consistent_with_diag() {
             .unwrap_or(0);
         let too_small = begin < 0x10000;
         let inverted = end < begin;
-        let misaligned = end >= begin && (end - begin) % 0x24 != 0;
-        let over_cap = end >= begin && (end - begin) % 0x24 == 0 && (end - begin) / 0x24 >= 2560;
+        let misaligned = end >= begin && !(end - begin).is_multiple_of(0x24);
+        let over_cap =
+            end >= begin && (end - begin).is_multiple_of(0x24) && (end - begin) / 0x24 >= 2560;
         assert!(
             too_small || inverted || misaligned || over_cap,
             "verdict=false but no rejection reason fired; diag = {d:#}"

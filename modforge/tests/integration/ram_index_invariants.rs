@@ -189,14 +189,14 @@ fn uniform_grid_matches_linear_scan_before_and_after_moving_actors() {
     check_queries(&grid, &pts);
 
     // Move all 500 actors across cell boundaries
-    for i in 0..pts.len() {
-        let (id, old) = pts[i];
+    for (id, slot) in &mut pts {
+        let old = *slot;
         let new = [
             (old[0] + 19.5).clamp(-199.0, 199.0),
             (old[1] - 17.25).clamp(-199.0, 199.0),
         ];
-        grid.move_point(id, old, new);
-        pts[i].1 = new;
+        grid.move_point(*id, old, new);
+        *slot = new;
     }
 
     check_queries(&grid, &pts);

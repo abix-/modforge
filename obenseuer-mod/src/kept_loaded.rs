@@ -129,7 +129,10 @@ const TICK_EVERY: u32 = 30;
 /// area's door destinations; load the next one when none is loading.
 pub(crate) fn tick() {
     measure_frame();
-    if TICKS.fetch_add(1, Ordering::Relaxed) % TICK_EVERY != 0 {
+    if !TICKS
+        .fetch_add(1, Ordering::Relaxed)
+        .is_multiple_of(TICK_EVERY)
+    {
         return;
     }
     let cfg = crate::settings::get().get().kept_loaded.clone();
@@ -179,13 +182,13 @@ pub(crate) fn tick() {
         queue.retain(|a| !areas.contains_key(a));
         (!queue.is_empty()).then(|| queue.remove(0))
     };
-    if let Some(area) = next {
-        if let Err(e) = load_alongside(Some(area.clone())) {
-            unityforge::mono::log(
-                unityforge::mono::LogLevel::Warn,
-                &format!("obenseuer-mod: load {area} alongside: {e}"),
-            );
-        }
+    if let Some(area) = next
+        && let Err(e) = load_alongside(Some(area.clone()))
+    {
+        unityforge::mono::log(
+            unityforge::mono::LogLevel::Warn,
+            &format!("obenseuer-mod: load {area} alongside: {e}"),
+        );
     }
 }
 
@@ -234,11 +237,11 @@ static LOAD_STARTED: Mutex<Option<std::time::Instant>> = Mutex::new(None);
 fn measure_frame() {
     let now = std::time::Instant::now();
     let last = LAST_FRAME.lock().unwrap().replace(now);
-    if let Some(last) = last {
-        if !LOADING.lock().unwrap().is_empty() {
-            let mut longest = LONGEST_FRAME.lock().unwrap();
-            *longest = longest.max((now - last).as_secs_f64());
-        }
+    if let Some(last) = last
+        && !LOADING.lock().unwrap().is_empty()
+    {
+        let mut longest = LONGEST_FRAME.lock().unwrap();
+        *longest = longest.max((now - last).as_secs_f64());
     }
 }
 
@@ -300,10 +303,10 @@ fn set_loading_priority(level: Option<&str>) {
             *previous = invoke_static(APP, "get_backgroundLoadingPriority", &json!([])).ok();
         }
         let _ = invoke_static(APP, "set_backgroundLoadingPriority", &json!([level]));
-    } else if LOADING.lock().unwrap().is_empty() {
-        if let Some(p) = previous.take() {
-            let _ = invoke_static(APP, "set_backgroundLoadingPriority", &json!([p]));
-        }
+    } else if LOADING.lock().unwrap().is_empty()
+        && let Some(p) = previous.take()
+    {
+        let _ = invoke_static(APP, "set_backgroundLoadingPriority", &json!([p]));
     }
 }
 
@@ -484,6 +487,8 @@ extern "C" fn on_following_target(
     if args.is_null() || !crate::settings::get().get().kept_loaded.auto {
         return 0;
     }
+    // SAFETY: `args` was checked non-null above and the shim passes a valid
+    // NUL-terminated UTF-8 string for the duration of this callback.
     let text = unsafe { std::ffi::CStr::from_ptr(args) }
         .to_string_lossy()
         .into_owned();
@@ -815,13 +820,13 @@ fn enter_area(area: &str) -> Result<(), String> {
     }
     // The waypoint graph from its switched-on waypoints (the navigation
     // file went in before switching on).
-    if nav.is_ok() {
-        if let Err(e) = map_waypoints() {
-            unityforge::mono::log(
-                unityforge::mono::LogLevel::Warn,
-                &format!("obenseuer-mod: kept_loaded: {area}: waypoints: {e}"),
-            );
-        }
+    if nav.is_ok()
+        && let Err(e) = map_waypoints()
+    {
+        unityforge::mono::log(
+            unityforge::mono::LogLevel::Warn,
+            &format!("obenseuer-mod: kept_loaded: {area}: waypoints: {e}"),
+        );
     }
     // Step 10 (the player at the arrival point) is done by the door before
     // the area left switches off (docs/kept-areas.md, the door).
@@ -835,7 +840,7 @@ fn enter_area(area: &str) -> Result<(), String> {
         // radiation), SoundscapeGlobal (the area's sound). Then the
         // handlers taken out when it was left go back (docs/kept-areas.md,
         // rule 1, which copy and game-wide events).
-        let later = DATA_APPLIED.lock().unwrap().iter().any(|a| *a == area);
+        let later = DATA_APPLIED.lock().unwrap().contains(&area);
         let mut subscribed_again = Vec::new();
         if later {
             if let Err(e) = fresh_soundscapes(&area) {

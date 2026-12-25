@@ -8,10 +8,10 @@
 //! - `HORSEY_HORSE=<name>` -> target horse (default: first owned).
 //! - `HORSEY_IDX=<0..=479>` -> allele index (default: 0).
 //! - `HORSEY_VALUE=<u8>` -> value to write (default: 0).
-//!                          For ext alleles, clamped to 0..=3.
+//!   For ext alleles, clamped to 0..=3.
 //! - `HORSEY_ALL=1` -> write `HORSEY_VALUE` to ALL 480 alleles.
 //! - `HORSEY_ARM_RENDER=1` -> arm D5 render trampoline before write
-//!                            (required for ext writes to be visible).
+//!   (required for ext writes to be visible).
 //!
 //! Examples:
 //!   HORSEY_VALUE=3 HORSEY_ALL=1 cargo test --test horse_allele_set

@@ -56,15 +56,15 @@ fn behaviour_inventory() {
                 println!("\n--- {short}: {} instance(s) LIVE ---", list.len());
 
                 // Inspect the first instance to see fields
-                if let Some(first) = list.first() {
-                    if let Some(fh) = first["handle"].as_i64() {
-                        let inspect = api.op("inspect_object", json!({"handle": fh}));
-                        println!(
-                            "  inspect[0]:\n{}",
-                            serde_json::to_string_pretty(&inspect.result).unwrap_or_default()
-                        );
-                        api.op("release_handle", json!({"handle": fh}));
-                    }
+                if let Some(first) = list.first()
+                    && let Some(fh) = first["handle"].as_i64()
+                {
+                    let inspect = api.op("inspect_object", json!({"handle": fh}));
+                    println!(
+                        "  inspect[0]:\n{}",
+                        serde_json::to_string_pretty(&inspect.result).unwrap_or_default()
+                    );
+                    api.op("release_handle", json!({"handle": fh}));
                 }
                 // Release remaining handles
                 for inst in list.iter().skip(1) {
@@ -99,97 +99,94 @@ fn behaviour_inventory() {
         match instances {
             Some(list) if !list.is_empty() => {
                 println!("\n--- {short} ({} live): inspecting first ---", list.len());
-                if let Some(first) = list.first() {
-                    if let Some(nh) = first["handle"].as_i64() {
-                        // Get all components on this NPC
-                        let comps = api.op(
-                            "invoke_method",
-                            json!({
-                                "handle": nh,
-                                "method": "GetComponents",
-                                "args": [],
-                            }),
-                        );
-                        if comps.ok {
-                            if let Some(ch) = handle_of(&comps.result) {
-                                let count = api.op(
-                                    "invoke_method",
-                                    json!({
-                                        "handle": ch,
-                                        "method": "get_Length",
-                                        "args": [],
-                                    }),
-                                );
-                                if let Some(n) = count.result.as_i64() {
-                                    println!("  {} components total", n);
-                                    for i in 0..n {
-                                        let item = api.op(
-                                            "invoke_method",
-                                            json!({
-                                                "handle": ch,
-                                                "method": "get_Item",
-                                                "args": [i],
-                                            }),
-                                        );
-                                        if item.ok {
-                                            // Print the type name
-                                            if let Some(ih) = handle_of(&item.result) {
-                                                let gt = api.op(
+                if let Some(first) = list.first()
+                    && let Some(nh) = first["handle"].as_i64()
+                {
+                    // Get all components on this NPC
+                    let comps = api.op(
+                        "invoke_method",
+                        json!({
+                            "handle": nh,
+                            "method": "GetComponents",
+                            "args": [],
+                        }),
+                    );
+                    if comps.ok {
+                        if let Some(ch) = handle_of(&comps.result) {
+                            let count = api.op(
+                                "invoke_method",
+                                json!({
+                                    "handle": ch,
+                                    "method": "get_Length",
+                                    "args": [],
+                                }),
+                            );
+                            if let Some(n) = count.result.as_i64() {
+                                println!("  {} components total", n);
+                                for i in 0..n {
+                                    let item = api.op(
+                                        "invoke_method",
+                                        json!({
+                                            "handle": ch,
+                                            "method": "get_Item",
+                                            "args": [i],
+                                        }),
+                                    );
+                                    if item.ok {
+                                        // Print the type name
+                                        if let Some(ih) = handle_of(&item.result) {
+                                            let gt = api.op(
+                                                "invoke_method",
+                                                json!({
+                                                    "handle": ih,
+                                                    "method": "GetType",
+                                                    "args": [],
+                                                }),
+                                            );
+                                            if gt.ok
+                                                && let Some(th) = handle_of(&gt.result)
+                                            {
+                                                let tn = api.op(
                                                     "invoke_method",
                                                     json!({
-                                                        "handle": ih,
-                                                        "method": "GetType",
+                                                        "handle": th,
+                                                        "method": "get_FullName",
                                                         "args": [],
                                                     }),
                                                 );
-                                                if gt.ok {
-                                                    if let Some(th) = handle_of(&gt.result) {
-                                                        let tn = api.op(
-                                                            "invoke_method",
-                                                            json!({
-                                                                "handle": th,
-                                                                "method": "get_FullName",
-                                                                "args": [],
-                                                            }),
-                                                        );
-                                                        let name = tn
-                                                            .result
-                                                            .as_str()
-                                                            .or_else(|| {
-                                                                tn.result
-                                                                    .get("str")
-                                                                    .and_then(|s| s.as_str())
-                                                            })
-                                                            .unwrap_or("?");
-                                                        // Filter to only Behaviour components
-                                                        if name.contains("Behaviour")
-                                                            || name.contains("Behavior")
-                                                        {
-                                                            println!("  [{i}] {name}");
-                                                        }
-                                                        api.op(
-                                                            "release_handle",
-                                                            json!({"handle": th}),
-                                                        );
-                                                    }
+                                                let name = tn
+                                                    .result
+                                                    .as_str()
+                                                    .or_else(|| {
+                                                        tn.result
+                                                            .get("str")
+                                                            .and_then(|s| s.as_str())
+                                                    })
+                                                    .unwrap_or("?");
+                                                // Filter to only Behaviour components
+                                                if name.contains("Behaviour")
+                                                    || name.contains("Behavior")
+                                                {
+                                                    println!("  [{i}] {name}");
                                                 }
-                                                api.op("release_handle", json!({"handle": ih}));
+                                                api.op("release_handle", json!({"handle": th}));
                                             }
+                                            api.op("release_handle", json!({"handle": ih}));
                                         }
                                     }
                                 }
-                                api.op("release_handle", json!({"handle": ch}));
                             }
-                        } else {
-                            // Fallback: just inspect the NPC
-                            let inspect = api.op("inspect_object", json!({"handle": nh}));
-                            println!(
-                                "  GetComponents failed, inspect:\n{}",
-                                serde_json::to_string_pretty(&inspect.result).unwrap_or_default()
-                            );
+                            api.op("release_handle", json!({"handle": ch}));
                         }
-                        api.op("release_handle", json!({"handle": nh}));
+                    } else {
+                        // Fallback: just inspect the NPC
+                        let inspect = api.op("inspect_object", json!({"handle": nh}));
+                        println!(
+                            "  GetComponents failed, inspect:\n{}",
+                            serde_json::to_string_pretty(&inspect.result).unwrap_or_default()
+                        );
                     }
+                    api.op("release_handle", json!({"handle": nh}));
                 }
                 for inst in list.iter().skip(1) {
                     if let Some(h) = inst["handle"].as_i64() {
@@ -272,62 +269,62 @@ fn behaviour_deep_inspect() {
         match instances {
             Some(list) if !list.is_empty() => {
                 println!("  {} instance(s)", list.len());
-                if let Some(first) = list.first() {
-                    if let Some(fh) = first["handle"].as_i64() {
-                        let inspect = api.op("inspect_object", json!({"handle": fh}));
-                        if let Some(fields) = inspect.result["fields"].as_object() {
-                            for (k, v) in fields {
-                                // Skip FishNet/Unity noise
-                                if k.starts_with("_rpc")
-                                    || k.starts_with("_sync")
-                                    || k.starts_with("_buffered")
-                                    || k.starts_with("_lastReceived")
-                                    || k.starts_with("_lastReplicate")
-                                    || k.starts_with("_lastSent")
-                                    || k.starts_with("_lastRecon")
-                                    || k.starts_with("_lastMayChange")
-                                    || k.starts_with("_networkConnection")
-                                    || k.starts_with("_networkObject")
-                                    || k.starts_with("_observersRpc")
-                                    || k.starts_with("_serverRpc")
-                                    || k.starts_with("_targetRpc")
-                                    || k.starts_with("_reconcileRpc")
-                                    || k.starts_with("_replicateRpc")
-                                    || k.starts_with("_rpcHash")
-                                    || k.starts_with("_rpcLinks")
-                                    || k.starts_with("_rpcMethod")
-                                    || k.starts_with("_transport")
-                                    || k.starts_with("_onStart")
-                                    || k.starts_with("_onStop")
-                                    || k.starts_with("_prediction")
-                                    || k.starts_with("_initializedOnce")
-                                    || k.starts_with("_remaining")
-                                    || k.starts_with("_syncType")
-                                    || k.starts_with("_syncVar")
-                                    || k.starts_with("_componentIndex")
-                                    || k == "m_CachedPtr"
-                                    || k == "isWrapped"
-                                    || k == "m_CancellationTokenSource"
-                                {
-                                    continue;
-                                }
-                                // Compact print
-                                let val_str = if v.is_string() {
-                                    format!("\"{}\"", v.as_str().unwrap())
-                                } else if v.is_object() {
-                                    if let Some(t) = v.get("il2cpp_type") {
-                                        format!("<{}>", t.as_str().unwrap_or("?"))
-                                    } else {
-                                        v.to_string()
-                                    }
+                if let Some(first) = list.first()
+                    && let Some(fh) = first["handle"].as_i64()
+                {
+                    let inspect = api.op("inspect_object", json!({"handle": fh}));
+                    if let Some(fields) = inspect.result["fields"].as_object() {
+                        for (k, v) in fields {
+                            // Skip FishNet/Unity noise
+                            if k.starts_with("_rpc")
+                                || k.starts_with("_sync")
+                                || k.starts_with("_buffered")
+                                || k.starts_with("_lastReceived")
+                                || k.starts_with("_lastReplicate")
+                                || k.starts_with("_lastSent")
+                                || k.starts_with("_lastRecon")
+                                || k.starts_with("_lastMayChange")
+                                || k.starts_with("_networkConnection")
+                                || k.starts_with("_networkObject")
+                                || k.starts_with("_observersRpc")
+                                || k.starts_with("_serverRpc")
+                                || k.starts_with("_targetRpc")
+                                || k.starts_with("_reconcileRpc")
+                                || k.starts_with("_replicateRpc")
+                                || k.starts_with("_rpcHash")
+                                || k.starts_with("_rpcLinks")
+                                || k.starts_with("_rpcMethod")
+                                || k.starts_with("_transport")
+                                || k.starts_with("_onStart")
+                                || k.starts_with("_onStop")
+                                || k.starts_with("_prediction")
+                                || k.starts_with("_initializedOnce")
+                                || k.starts_with("_remaining")
+                                || k.starts_with("_syncType")
+                                || k.starts_with("_syncVar")
+                                || k.starts_with("_componentIndex")
+                                || k == "m_CachedPtr"
+                                || k == "isWrapped"
+                                || k == "m_CancellationTokenSource"
+                            {
+                                continue;
+                            }
+                            // Compact print
+                            let val_str = if v.is_string() {
+                                format!("\"{}\"", v.as_str().unwrap())
+                            } else if v.is_object() {
+                                if let Some(t) = v.get("il2cpp_type") {
+                                    format!("<{}>", t.as_str().unwrap_or("?"))
                                 } else {
                                     v.to_string()
-                                };
-                                println!("  {k} = {val_str}");
-                            }
+                                }
+                            } else {
+                                v.to_string()
+                            };
+                            println!("  {k} = {val_str}");
                         }
-                        api.op("release_handle", json!({"handle": fh}));
                     }
+                    api.op("release_handle", json!({"handle": fh}));
                 }
                 for inst in list.iter().skip(1) {
                     if let Some(h) = inst["handle"].as_i64() {

@@ -151,16 +151,15 @@ fn scan_holder() -> Result<Option<String>, String> {
                     .ok()
                     .as_ref()
                     .and_then(handle_of)
+                    && inventory_has_rifle(inv_h)?
                 {
-                    if inventory_has_rifle(inv_h)? {
-                        let who = member
-                            .invoke("GetDisplayNameString", &json!([]))
-                            .ok()
-                            .and_then(|v| v.as_str().map(str::to_string))
-                            .unwrap_or_else(|| "<unnamed>".into());
-                        found = Some(format!("{who} of {camp}"));
-                        return Ok(false);
-                    }
+                    let who = member
+                        .invoke("GetDisplayNameString", &json!([]))
+                        .ok()
+                        .and_then(|v| v.as_str().map(str::to_string))
+                        .unwrap_or_else(|| "<unnamed>".into());
+                    found = Some(format!("{who} of {camp}"));
+                    return Ok(false);
                 }
             }
         }
@@ -183,11 +182,10 @@ fn scan_holder() -> Result<Option<String>, String> {
                     .ok()
                     .as_ref()
                     .and_then(handle_of)
+                    && inventory_has_rifle(inv_h)?
                 {
-                    if inventory_has_rifle(inv_h)? {
-                        found = Some(format!("the stores of {camp}"));
-                        return Ok(false);
-                    }
+                    found = Some(format!("the stores of {camp}"));
+                    return Ok(false);
                 }
             }
         }

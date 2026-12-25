@@ -77,20 +77,20 @@ fn dump_responses_type(
         "read_field",
         json!({"handle": npc_handle, "field": "Awareness"}),
     );
-    if aware_r.ok {
-        if let Some(ah) = handle_of(&aware_r.result) {
-            let aware_resp = api.op("read_field", json!({"handle": ah, "field": "Responses"}));
-            if aware_resp.ok {
-                if let Some(arh) = handle_of(&aware_resp.result) {
-                    let aware_type = get_type_name(api, arh);
-                    println!("  {label} Awareness.Responses type: {aware_type}");
-                    api.op("release_handle", json!({"handle": arh}));
-                } else {
-                    println!("  {label} Awareness.Responses: null");
-                }
+    if aware_r.ok
+        && let Some(ah) = handle_of(&aware_r.result)
+    {
+        let aware_resp = api.op("read_field", json!({"handle": ah, "field": "Responses"}));
+        if aware_resp.ok {
+            if let Some(arh) = handle_of(&aware_resp.result) {
+                let aware_type = get_type_name(api, arh);
+                println!("  {label} Awareness.Responses type: {aware_type}");
+                api.op("release_handle", json!({"handle": arh}));
+            } else {
+                println!("  {label} Awareness.Responses: null");
             }
-            api.op("release_handle", json!({"handle": ah}));
         }
+        api.op("release_handle", json!({"handle": ah}));
     }
 
     api.op("release_handle", json!({"handle": rh}));
@@ -111,73 +111,73 @@ fn compare_responses_type() {
     );
     if pool.ok {
         let instances = pool.result.as_array().cloned().unwrap_or_default();
-        if let Some(first) = instances.first() {
-            if let Some(ph) = first["handle"].as_i64() {
-                // Read goons list
-                let goons_r = api.op("read_field", json!({"handle": ph, "field": "goons"}));
-                if goons_r.ok {
-                    if let Some(gh) = handle_of(&goons_r.result) {
+        if let Some(first) = instances.first()
+            && let Some(ph) = first["handle"].as_i64()
+        {
+            // Read goons list
+            let goons_r = api.op("read_field", json!({"handle": ph, "field": "goons"}));
+            if goons_r.ok {
+                if let Some(gh) = handle_of(&goons_r.result) {
+                    let count_r = api.op(
+                        "invoke_method",
+                        json!({"handle": gh, "method": "get_Count", "args": []}),
+                    );
+                    let count = count_r.result.as_i64().unwrap_or(0);
+                    println!("  GoonPool has {count} goons");
+
+                    if count > 0 {
+                        // Get first goon
+                        let item_r = api.op(
+                            "invoke_method",
+                            json!({"handle": gh, "method": "get_Item", "args": [0]}),
+                        );
+                        if item_r.ok
+                            && let Some(goon_h) = handle_of(&item_r.result)
+                        {
+                            // What type is the goon itself?
+                            let goon_type = get_type_name(&api, goon_h);
+                            println!("  vanilla goon type: {goon_type}");
+
+                            dump_responses_type(&api, goon_h, "vanilla goon");
+                            api.op("release_handle", json!({"handle": goon_h}));
+                        }
+                    }
+                    api.op("release_handle", json!({"handle": gh}));
+                }
+            } else {
+                // Try Goons (capitalized)
+                let goons_r2 = api.op("read_field", json!({"handle": ph, "field": "Goons"}));
+                if goons_r2.ok {
+                    if let Some(gh) = handle_of(&goons_r2.result) {
                         let count_r = api.op(
                             "invoke_method",
                             json!({"handle": gh, "method": "get_Count", "args": []}),
                         );
                         let count = count_r.result.as_i64().unwrap_or(0);
-                        println!("  GoonPool has {count} goons");
+                        println!("  GoonPool has {count} goons (Goons field)");
 
                         if count > 0 {
-                            // Get first goon
                             let item_r = api.op(
                                 "invoke_method",
                                 json!({"handle": gh, "method": "get_Item", "args": [0]}),
                             );
-                            if item_r.ok {
-                                if let Some(goon_h) = handle_of(&item_r.result) {
-                                    // What type is the goon itself?
-                                    let goon_type = get_type_name(&api, goon_h);
-                                    println!("  vanilla goon type: {goon_type}");
+                            if item_r.ok
+                                && let Some(goon_h) = handle_of(&item_r.result)
+                            {
+                                let goon_type = get_type_name(&api, goon_h);
+                                println!("  vanilla goon type: {goon_type}");
 
-                                    dump_responses_type(&api, goon_h, "vanilla goon");
-                                    api.op("release_handle", json!({"handle": goon_h}));
-                                }
+                                dump_responses_type(&api, goon_h, "vanilla goon");
+                                api.op("release_handle", json!({"handle": goon_h}));
                             }
                         }
                         api.op("release_handle", json!({"handle": gh}));
                     }
                 } else {
-                    // Try Goons (capitalized)
-                    let goons_r2 = api.op("read_field", json!({"handle": ph, "field": "Goons"}));
-                    if goons_r2.ok {
-                        if let Some(gh) = handle_of(&goons_r2.result) {
-                            let count_r = api.op(
-                                "invoke_method",
-                                json!({"handle": gh, "method": "get_Count", "args": []}),
-                            );
-                            let count = count_r.result.as_i64().unwrap_or(0);
-                            println!("  GoonPool has {count} goons (Goons field)");
-
-                            if count > 0 {
-                                let item_r = api.op(
-                                    "invoke_method",
-                                    json!({"handle": gh, "method": "get_Item", "args": [0]}),
-                                );
-                                if item_r.ok {
-                                    if let Some(goon_h) = handle_of(&item_r.result) {
-                                        let goon_type = get_type_name(&api, goon_h);
-                                        println!("  vanilla goon type: {goon_type}");
-
-                                        dump_responses_type(&api, goon_h, "vanilla goon");
-                                        api.op("release_handle", json!({"handle": goon_h}));
-                                    }
-                                }
-                            }
-                            api.op("release_handle", json!({"handle": gh}));
-                        }
-                    } else {
-                        println!("  cannot read goons/Goons field");
-                    }
+                    println!("  cannot read goons/Goons field");
                 }
-                api.op("release_handle", json!({"handle": ph}));
             }
+            api.op("release_handle", json!({"handle": ph}));
         }
     } else {
         println!("  GoonPool not found");

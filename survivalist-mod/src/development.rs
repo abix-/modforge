@@ -186,13 +186,13 @@ pub fn tick(now: f32) {
         return;
     }
     LAST_ANNEX_SCAN_BITS.store(now.to_bits(), Ordering::Relaxed);
-    if let Err(e) = annex_scan() {
-        if !e.contains("not found") {
-            mono::log(
-                LogLevel::Warn,
-                &format!("survivalist-mod: dev annex scan failed: {e}"),
-            );
-        }
+    if let Err(e) = annex_scan()
+        && !e.contains("not found")
+    {
+        mono::log(
+            LogLevel::Warn,
+            &format!("survivalist-mod: dev annex scan failed: {e}"),
+        );
     }
 }
 

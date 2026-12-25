@@ -76,10 +76,10 @@ pub fn ctype(com: &MonoObject) -> String {
 /// Read an object's world or tile position.
 /// Stays here because it uses Survivalist's exact community, squad, inventory, and object conventions.
 pub fn pos_of(obj: &MonoObject) -> Option<(f32, f32)> {
-    if let Ok(v) = obj.read_field("PosXZ") {
-        if let Some(p) = parse_xy(&v) {
-            return Some(p);
-        }
+    if let Ok(v) = obj.read_field("PosXZ")
+        && let Some(p) = parse_xy(&v)
+    {
+        return Some(p);
     }
     obj.read_field("Tile").ok().and_then(|v| parse_xy(&v))
 }
@@ -425,15 +425,15 @@ pub fn dist_sq_to_building(agent_h: i32, com_h: i32) -> Result<f64, String> {
 pub fn send_squad_home(com_h: i32, squad_id: i64, home: (i64, i64)) -> Result<(), String> {
     let dest = json!({"x": home.0, "y": home.1});
     with(com_h, |com| -> Result<(), String> {
-        if let Ok(sq) = com.invoke("GetSquad", &json!([squad_id])) {
-            if let Some(sq_h) = handle_of(&sq) {
-                let squad = own(sq_h);
-                squad.write_field("GoalTile", &dest)?;
-                com.invoke(
-                    "SetSquadAction",
-                    &json!([{ "handle": sq_h }, "GoTo", 0, dest, null, false]),
-                )?;
-            }
+        if let Ok(sq) = com.invoke("GetSquad", &json!([squad_id]))
+            && let Some(sq_h) = handle_of(&sq)
+        {
+            let squad = own(sq_h);
+            squad.write_field("GoalTile", &dest)?;
+            com.invoke(
+                "SetSquadAction",
+                &json!([{ "handle": sq_h }, "GoTo", 0, dest, null, false]),
+            )?;
         }
         Ok(())
     })
@@ -444,10 +444,10 @@ pub fn send_squad_home(com_h: i32, squad_id: i64, home: (i64, i64)) -> Result<()
 /// Stays here because it uses Survivalist's exact community, squad, inventory, and object conventions.
 pub fn remove_squad_and_drop(com_h: i32, squad_id: i64, handles: &[i32]) {
     with(com_h, |com| {
-        if let Ok(sq) = com.invoke("GetSquad", &json!([squad_id])) {
-            if let Some(sq_h) = handle_of(&sq) {
-                let _ = com.invoke("RemoveSquad", &json!([{ "handle": sq_h }]));
-            }
+        if let Ok(sq) = com.invoke("GetSquad", &json!([squad_id]))
+            && let Some(sq_h) = handle_of(&sq)
+        {
+            let _ = com.invoke("RemoveSquad", &json!([{ "handle": sq_h }]));
         }
     });
     for &h in handles {

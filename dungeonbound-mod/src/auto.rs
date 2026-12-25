@@ -1253,7 +1253,8 @@ fn rune() -> Result<bool, String> {
             }
         }
         // Worn pieces: the item, its cells, and the game's tie order.
-        let mut worn: Vec<(Item, Vec<(i32, i32)>, Vec<i64>)> = Vec::new();
+        type WornPiece = (Item, Vec<(i32, i32)>, Vec<i64>);
+        let mut worn: Vec<WornPiece> = Vec::new();
         for p in read::placements(&mut inv, EQUIP)? {
             let Some(mut it) = read::placed_item(&p) else {
                 continue;

@@ -109,8 +109,7 @@ fn lists_of_label_records() {
             let plausible = begin > 0x10000
                 && begin <= end
                 && end <= cap
-                && len >= 8
-                && len <= MAX_LIST
+                && (8..=MAX_LIST).contains(&len)
                 && begin.is_multiple_of(8);
             if !plausible {
                 continue;
@@ -188,13 +187,13 @@ fn the_label_element_path_and_records() {
             }
             let groups = r.bytes(b, (e - b) as usize);
             let mut ids = Vec::new();
-            for group in groups.chunks_exact(72) {
+            for group in groups.as_chunks::<72>().0 {
                 let gw = words_of(group);
                 let (lb, le) = (gw[0], gw[1]);
                 if lb == 0 || le <= lb || (le - lb) % 32 != 0 || le - lb > 32 * 256 {
                     continue;
                 }
-                for rec in r.bytes(lb, (le - lb) as usize).chunks_exact(32) {
+                for rec in r.bytes(lb, (le - lb) as usize).as_chunks::<32>().0 {
                     let id = u32::from_le_bytes(rec[8..12].try_into().unwrap());
                     if items.contains_key(&id) {
                         ids.push(id);
@@ -213,11 +212,13 @@ fn the_label_element_path_and_records() {
     let Some((g, groups)) = found.first() else {
         panic!("no child at depth 2 holds label groups at +0x2F0");
     };
-    for (n, group) in groups.chunks_exact(72).enumerate() {
+    for (n, group) in groups.as_chunks::<72>().0.iter().enumerate() {
         let gw = words_of(group);
         let floats: Vec<f32> = group
-            .chunks_exact(4)
-            .map(|c| f32::from_le_bytes(c.try_into().unwrap()))
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|c| f32::from_le_bytes(*c))
             .collect();
         println!("group {n} words {gw:x?}");
         println!("group {n} floats {floats:?}");
@@ -225,11 +226,13 @@ fn the_label_element_path_and_records() {
         if lb == 0 || le <= lb || le - lb > 32 * 256 {
             continue;
         }
-        for rec in r.bytes(lb, (le - lb) as usize).chunks_exact(32) {
+        for rec in r.bytes(lb, (le - lb) as usize).as_chunks::<32>().0 {
             let rw = words_of(rec);
             let rf: Vec<f32> = rec
-                .chunks_exact(4)
-                .map(|c| f32::from_le_bytes(c.try_into().unwrap()))
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .map(|c| f32::from_le_bytes(*c))
                 .collect();
             let id = u32::from_le_bytes(rec[8..12].try_into().unwrap());
             println!("  record id {id:#x} words {rw:x?} floats {rf:?}");
@@ -297,8 +300,7 @@ fn vectors(w: &[u64]) -> Vec<(usize, u64, u64)> {
             (begin > 0x10000
                 && begin <= end
                 && end <= cap
-                && len >= 8
-                && len <= MAX_LIST
+                && (8..=MAX_LIST).contains(&len)
                 && begin.is_multiple_of(8))
             .then_some((i, begin, len))
         })
@@ -307,8 +309,10 @@ fn vectors(w: &[u64]) -> Vec<(usize, u64, u64)> {
 
 fn words_of(bytes: &[u8]) -> Vec<u64> {
     bytes
-        .chunks_exact(8)
-        .map(|c| u64::from_le_bytes(c.try_into().unwrap()))
+        .as_chunks::<8>()
+        .0
+        .iter()
+        .map(|c| u64::from_le_bytes(*c))
         .collect()
 }
 

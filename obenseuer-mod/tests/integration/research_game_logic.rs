@@ -71,10 +71,10 @@ fn game_logic() {
         .as_i64()
         .unwrap_or(0);
     for i in 0..count {
-        if let Some(c) = handle_of(&call(&api, gl_transform, "GetChild", json!([i]))) {
-            if let Some(cid) = id(&api, c) {
-                child_of.insert(cid, name(&api, c));
-            }
+        if let Some(c) = handle_of(&call(&api, gl_transform, "GetChild", json!([i])))
+            && let Some(cid) = id(&api, c)
+        {
+            child_of.insert(cid, name(&api, c));
         }
     }
     let gl_id = id(&api, gl_transform).unwrap_or(0);

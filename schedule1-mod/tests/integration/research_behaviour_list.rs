@@ -209,11 +209,11 @@ fn compare_vanilla_vs_custom() {
     match goons {
         Some(list) if !list.is_empty() => {
             println!("found {} vanilla cartel goons", list.len());
-            if let Some(first) = list.first() {
-                if let Some(gh) = first["handle"].as_i64() {
-                    dump_behaviour_stack(&api, gh, "vanilla cartel goon");
-                    api.op("release_handle", json!({"handle": gh}));
-                }
+            if let Some(first) = list.first()
+                && let Some(gh) = first["handle"].as_i64()
+            {
+                dump_behaviour_stack(&api, gh, "vanilla cartel goon");
+                api.op("release_handle", json!({"handle": gh}));
             }
             for g in list.iter().skip(1) {
                 if let Some(h) = g["handle"].as_i64() {
@@ -230,11 +230,11 @@ fn compare_vanilla_vs_custom() {
     match police {
         Some(list) if !list.is_empty() => {
             println!("found {} vanilla police officers", list.len());
-            if let Some(first) = list.first() {
-                if let Some(ph) = first["handle"].as_i64() {
-                    dump_behaviour_stack(&api, ph, "vanilla police");
-                    api.op("release_handle", json!({"handle": ph}));
-                }
+            if let Some(first) = list.first()
+                && let Some(ph) = first["handle"].as_i64()
+            {
+                dump_behaviour_stack(&api, ph, "vanilla police");
+                api.op("release_handle", json!({"handle": ph}));
             }
             for p in list.iter().skip(1) {
                 if let Some(h) = p["handle"].as_i64() {
@@ -263,21 +263,21 @@ fn compare_vanilla_vs_custom() {
 
     // Use GetBehaviourState for the custom goon (it goes through S1API)
     let state = factory_call(&api, "GetBehaviourState", json!([idx]));
-    if let Some(v) = &state {
-        if let Some(stack) = v["stack"].as_array() {
-            println!(
-                "\n  === custom goon: {} behaviours in stack ===",
-                stack.len()
-            );
-            for (i, b) in stack.iter().enumerate() {
-                let ty = b["type"].as_str().unwrap_or("?");
-                let pri = b["pri"].as_i64().unwrap_or(-1);
-                let active = b["active"].as_bool().unwrap_or(false);
-                let enabled = b["enabled"].as_bool().unwrap_or(false);
-                println!("  [{i:2}] {ty:<40} pri={pri:4}  active={active:<5}  enabled={enabled}");
-            }
-            println!("  enabledBehaviours count: {}", v["enabled_count"]);
-            println!("  activeBehaviour: {}", v["active_type"]);
+    if let Some(v) = &state
+        && let Some(stack) = v["stack"].as_array()
+    {
+        println!(
+            "\n  === custom goon: {} behaviours in stack ===",
+            stack.len()
+        );
+        for (i, b) in stack.iter().enumerate() {
+            let ty = b["type"].as_str().unwrap_or("?");
+            let pri = b["pri"].as_i64().unwrap_or(-1);
+            let active = b["active"].as_bool().unwrap_or(false);
+            let enabled = b["enabled"].as_bool().unwrap_or(false);
+            println!("  [{i:2}] {ty:<40} pri={pri:4}  active={active:<5}  enabled={enabled}");
         }
+        println!("  enabledBehaviours count: {}", v["enabled_count"]);
+        println!("  activeBehaviour: {}", v["active_type"]);
     }
 }

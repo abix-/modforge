@@ -113,16 +113,16 @@ fn inspect_combat_fields(api: &modforge::client::Api<serde_json::Value>, label: 
 
         // Inspect all fields on the Responses object
         let inspect = api.op("inspect_object", json!({"handle": rh}));
-        if inspect.ok {
-            if let Some(fields) = inspect.result["fields"].as_object() {
-                println!("  Responses has {} fields:", fields.len());
-                for (k, v) in fields {
-                    let vs = format!("{v}");
-                    if vs.len() > 120 {
-                        println!("    {k} = {}...", &vs[..120]);
-                    } else {
-                        println!("    {k} = {vs}");
-                    }
+        if inspect.ok
+            && let Some(fields) = inspect.result["fields"].as_object()
+        {
+            println!("  Responses has {} fields:", fields.len());
+            for (k, v) in fields {
+                let vs = format!("{v}");
+                if vs.len() > 120 {
+                    println!("    {k} = {}...", &vs[..120]);
+                } else {
+                    println!("    {k} = {vs}");
                 }
             }
         }
@@ -136,16 +136,16 @@ fn inspect_combat_fields(api: &modforge::client::Api<serde_json::Value>, label: 
     if let Some(ah) = handle_of(&aware_r.result) {
         println!("\n=== {label}: Awareness fields ===");
         let inspect = api.op("inspect_object", json!({"handle": ah}));
-        if inspect.ok {
-            if let Some(fields) = inspect.result["fields"].as_object() {
-                println!("  Awareness has {} fields:", fields.len());
-                for (k, v) in fields {
-                    let vs = format!("{v}");
-                    if vs.len() > 120 {
-                        println!("    {k} = {}...", &vs[..120]);
-                    } else {
-                        println!("    {k} = {vs}");
-                    }
+        if inspect.ok
+            && let Some(fields) = inspect.result["fields"].as_object()
+        {
+            println!("  Awareness has {} fields:", fields.len());
+            for (k, v) in fields {
+                let vs = format!("{v}");
+                if vs.len() > 120 {
+                    println!("    {k} = {}...", &vs[..120]);
+                } else {
+                    println!("    {k} = {vs}");
                 }
             }
         }
@@ -157,16 +157,16 @@ fn inspect_combat_fields(api: &modforge::client::Api<serde_json::Value>, label: 
     if let Some(bh) = handle_of(&beh_r.result) {
         println!("\n=== {label}: Behaviour fields ===");
         let inspect = api.op("inspect_object", json!({"handle": bh}));
-        if inspect.ok {
-            if let Some(fields) = inspect.result["fields"].as_object() {
-                println!("  Behaviour has {} fields:", fields.len());
-                for (k, v) in fields {
-                    let vs = format!("{v}");
-                    if vs.len() > 120 {
-                        println!("    {k} = {}...", &vs[..120]);
-                    } else {
-                        println!("    {k} = {vs}");
-                    }
+        if inspect.ok
+            && let Some(fields) = inspect.result["fields"].as_object()
+        {
+            println!("  Behaviour has {} fields:", fields.len());
+            for (k, v) in fields {
+                let vs = format!("{v}");
+                if vs.len() > 120 {
+                    println!("    {k} = {}...", &vs[..120]);
+                } else {
+                    println!("    {k} = {vs}");
                 }
             }
         }

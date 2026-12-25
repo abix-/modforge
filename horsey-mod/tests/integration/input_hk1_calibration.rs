@@ -17,7 +17,7 @@ use crate::common;
 
 use serde_json::{Value, json};
 
-fn result<'a>(v: &'a Value) -> &'a Value {
+fn result(v: &Value) -> &Value {
     v.get("result").unwrap_or(v)
 }
 
@@ -68,7 +68,7 @@ fn hk1_calibration_recon() {
         (bx, by - 100),
     ];
 
-    let mut table: Vec<(i32, i32, Option<(f32, f32)>)> = Vec::new();
+    let mut table = Vec::new();
     for (sx, sy) in samples {
         screen_move(&game, sx, sy);
         let loc = cursor_floats(&game);

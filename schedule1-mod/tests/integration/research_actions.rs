@@ -82,33 +82,33 @@ fn compare_components() {
     );
     if pool.ok {
         let instances = pool.result.as_array().cloned().unwrap_or_default();
-        if let Some(first) = instances.first() {
-            if let Some(ph) = first["handle"].as_i64() {
-                let goons_r = api.op("read_field", json!({"handle": ph, "field": "goons"}));
-                if goons_r.ok {
-                    if let Some(gh) = handle_of(&goons_r.result) {
-                        let count_r = api.op(
-                            "invoke_method",
-                            json!({"handle": gh, "method": "get_Count", "args": []}),
-                        );
-                        let count = count_r.result.as_i64().unwrap_or(0);
-                        if count > 0 {
-                            let item_r = api.op(
-                                "invoke_method",
-                                json!({"handle": gh, "method": "get_Item", "args": [0]}),
-                            );
-                            if item_r.ok {
-                                if let Some(goon_h) = handle_of(&item_r.result) {
-                                    dump_npc_components(&api, goon_h, "vanilla goon");
-                                    api.op("release_handle", json!({"handle": goon_h}));
-                                }
-                            }
-                        }
-                        api.op("release_handle", json!({"handle": gh}));
+        if let Some(first) = instances.first()
+            && let Some(ph) = first["handle"].as_i64()
+        {
+            let goons_r = api.op("read_field", json!({"handle": ph, "field": "goons"}));
+            if goons_r.ok
+                && let Some(gh) = handle_of(&goons_r.result)
+            {
+                let count_r = api.op(
+                    "invoke_method",
+                    json!({"handle": gh, "method": "get_Count", "args": []}),
+                );
+                let count = count_r.result.as_i64().unwrap_or(0);
+                if count > 0 {
+                    let item_r = api.op(
+                        "invoke_method",
+                        json!({"handle": gh, "method": "get_Item", "args": [0]}),
+                    );
+                    if item_r.ok
+                        && let Some(goon_h) = handle_of(&item_r.result)
+                    {
+                        dump_npc_components(&api, goon_h, "vanilla goon");
+                        api.op("release_handle", json!({"handle": goon_h}));
                     }
                 }
-                api.op("release_handle", json!({"handle": ph}));
+                api.op("release_handle", json!({"handle": gh}));
             }
+            api.op("release_handle", json!({"handle": ph}));
         }
     }
 
@@ -138,11 +138,11 @@ fn compare_components() {
                 let list = npcs.result.as_array().cloned().unwrap_or_default();
                 println!("  {} total NPCs in world", list.len());
                 // The custom goon should be the last one
-                if let Some(last) = list.last() {
-                    if let Some(nh) = last["handle"].as_i64() {
-                        dump_npc_components(&api, nh, "custom goon (last NPC)");
-                        api.op("release_handle", json!({"handle": nh}));
-                    }
+                if let Some(last) = list.last()
+                    && let Some(nh) = last["handle"].as_i64()
+                {
+                    dump_npc_components(&api, nh, "custom goon (last NPC)");
+                    api.op("release_handle", json!({"handle": nh}));
                 }
                 // Release all other handles
                 for npc in list.iter().rev().skip(1) {

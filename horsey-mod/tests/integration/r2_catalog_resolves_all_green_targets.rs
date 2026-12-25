@@ -24,7 +24,7 @@ use serde_json::{Value, json};
 
 /// One row of the signature catalog. `sigs` is a fallback chain;
 /// first match wins per patternsleuth semantics. `legacy_dryrun_op`
-/// + `legacy_path` describe how to fetch the hardcoded address from
+/// and `legacy_path` describe how to fetch the hardcoded address from
 /// the existing HTTP surface for comparison.
 struct CatalogEntry {
     name: &'static str,

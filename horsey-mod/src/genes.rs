@@ -955,19 +955,19 @@ mod tests {
             .collect();
 
         assert!(
-            strand0.iter().any(|&a| a == 1),
+            strand0.contains(&1),
             "no 1 in strand 0 (parent A strand A never selected)"
         );
         assert!(
-            strand0.iter().any(|&a| a == 2),
+            strand0.contains(&2),
             "no 2 in strand 0 (parent A strand B never selected)"
         );
         assert!(
-            strand1.iter().any(|&a| a == 0),
+            strand1.contains(&0),
             "no 0 in strand 1 (parent B strand A never selected)"
         );
         assert!(
-            strand1.iter().any(|&a| a == 3),
+            strand1.contains(&3),
             "no 3 in strand 1 (parent B strand B never selected)"
         );
     }

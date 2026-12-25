@@ -102,13 +102,13 @@ fn grow_the_goon_pool() {
         "invoke_method",
         json!({"handle": pool, "method": "GetRandomAppearance", "args": []}),
     );
-    let Some(ah) = handle_of(&appearance.result) else {
+    if handle_of(&appearance.result).is_none() {
         println!(
             "GetRandomAppearance carried no handle: {}",
             appearance.result
         );
         return;
-    };
+    }
     // Activate first: the template is inactive, so the clone's
     // components never ran Awake (the NPCInventory null lists in
     // the 10:30 stack trace).

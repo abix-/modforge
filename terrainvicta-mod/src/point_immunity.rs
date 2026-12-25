@@ -139,11 +139,11 @@ fn blocked(
 
 extern "C" fn on_change_owner(instance: *const c_void, args: *const c_char) -> i32 {
     let nation = owned_object(instance as isize as i32);
-    // SAFETY: the shim passes a NUL-terminated UTF-8 buffer that stays
-    // pinned for the duration of the callback.
     let text_args = if args.is_null() {
         String::new()
     } else {
+        // SAFETY: `args` was checked non-null above and the shim passes a
+        // NUL-terminated UTF-8 buffer pinned for the duration of the callback.
         unsafe { CStr::from_ptr(args) }
             .to_string_lossy()
             .into_owned()
@@ -225,11 +225,11 @@ fn players_point(point: &MonoObject) -> bool {
 extern "C" fn on_set_faction(instance: *const c_void, args: *const c_char) -> i32 {
     let cause = PENDING_CAUSE.swap(-1, Ordering::Relaxed);
     let point = owned_object(instance as isize as i32);
-    // SAFETY: the shim passes a NUL-terminated UTF-8 buffer that stays
-    // pinned for the duration of the callback.
     let text_args = if args.is_null() {
         String::new()
     } else {
+        // SAFETY: `args` was checked non-null above and the shim passes a
+        // NUL-terminated UTF-8 buffer pinned for the duration of the callback.
         unsafe { CStr::from_ptr(args) }
             .to_string_lossy()
             .into_owned()

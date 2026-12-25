@@ -297,11 +297,9 @@ fn update_mods_txt(cfg: &ModCfg, mods_dir: &Path) -> Result<()> {
         return Ok(());
     }
     let content = fs::read_to_string(&mods_txt)?;
-    let already = content.lines().any(|l| {
-        l.trim_start()
-            .starts_with(&format!("{}", cfg.mod_folder_name))
-            && l.contains(':')
-    });
+    let already = content
+        .lines()
+        .any(|l| l.trim_start().starts_with(&cfg.mod_folder_name.to_string()) && l.contains(':'));
     if already {
         println!("    mods.txt already registers {}", cfg.mod_folder_name);
         return Ok(());
@@ -322,7 +320,7 @@ fn strip_mods_txt_entry(cfg: &ModCfg, mods_dir: &Path) -> Result<()> {
         return Ok(());
     }
     let content = fs::read_to_string(&mods_txt)?;
-    let prefix = format!("{}", cfg.mod_folder_name);
+    let prefix = cfg.mod_folder_name.to_string();
     let kept: Vec<&str> = content
         .lines()
         .filter(|l| !(l.trim_start().starts_with(&prefix) && l.contains(':')))

@@ -50,8 +50,10 @@ impl Dump {
         let start = rva + 4;
         let end = (start + len).min(self.bytes.len());
         let units: Vec<u16> = self.bytes[start..end]
-            .chunks_exact(2)
-            .map(|c| u16::from_le_bytes([c[0], c[1]]))
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .map(|c| u16::from_le_bytes(*c))
             .collect();
         String::from_utf16_lossy(&units)
     }
@@ -104,7 +106,7 @@ fn modules(d: &Dump) -> Vec<Module> {
 }
 
 /// The module an address falls inside, if any.
-fn owner<'a>(mods: &'a [Module], addr: u64) -> Option<&'a Module> {
+fn owner(mods: &[Module], addr: u64) -> Option<&Module> {
     mods.iter()
         .find(|m| addr >= m.base && addr < m.base + m.size)
 }

@@ -22,7 +22,7 @@
 use crate::common;
 use common::{
     api, field_exists, first_handle, is_type_not_found, ping_or_skip, print_declared_methods,
-    try_walk, walk,
+    try_walk,
 };
 use serde_json::json;
 

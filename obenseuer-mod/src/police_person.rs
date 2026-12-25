@@ -62,7 +62,10 @@ pub fn install() {
 
 /// Called every frame on the main thread.
 pub(crate) fn tick() {
-    if FRAMES.fetch_add(1, std::sync::atomic::Ordering::Relaxed) % THINK_EVERY != 0 {
+    if !FRAMES
+        .fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+        .is_multiple_of(THINK_EVERY)
+    {
         return;
     }
     let mut hosted = HOSTED.lock().unwrap_or_else(|e| e.into_inner());
@@ -202,7 +205,7 @@ fn think(person: &mut Hosted) -> Result<(), String> {
         )?;
     }
     person.thinks += 1;
-    if person.thinks % SAVE_EVERY == 0 {
+    if person.thinks.is_multiple_of(SAVE_EVERY) {
         save(person)?;
     }
     Ok(())

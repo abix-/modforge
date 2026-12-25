@@ -134,73 +134,73 @@ fn npcbehaviour_slots() {
     println!("=== NPCBehaviour: full field catalog ===");
     if let Some(list) = walk(&api, "ScheduleOne.NPCs.Behaviour.NPCBehaviour") {
         println!("{} NPCBehaviour(s)", list.len());
-        if let Some(first) = list.first() {
-            if let Some(h) = first["handle"].as_i64() {
-                let inspect = api.op("inspect_object", json!({"handle": h}));
-                if let Some(fields) = inspect.result["fields"].as_object() {
-                    println!("\n  Fields containing 'Behaviour' or behaviour-related:");
-                    for (k, v) in fields {
-                        // Show ALL fields that reference behaviour types
-                        let val = compact_val(v);
-                        if k.contains("Behaviour")
-                            || k.contains("behaviour")
-                            || k.contains("Combat")
-                            || k.contains("Patrol")
-                            || k.contains("Sentry")
-                            || k.contains("Pursuit")
-                            || k.contains("Checkpoint")
-                            || k.contains("BodySearch")
-                            || k.contains("Idle")
-                            || k.contains("Stationary")
-                            || k.contains("Schedule")
-                            || k.contains("Flee")
-                            || k.contains("Cowering")
-                            || k.contains("Dead")
-                            || k.contains("Unconscious")
-                            || k.contains("FaceTarget")
-                            || k.contains("RequestProduct")
-                            || k.contains("ConsumeProduct")
-                            || k.contains("CallPolice")
-                            || k.contains("GenericDialogue")
-                            || k.contains("HeavyFlinch")
-                        {
-                            println!("    {k} = {val}");
-                        }
-                    }
-                    println!("\n  ALL remaining fields:");
-                    for (k, v) in fields {
-                        if skip_noise(k) {
-                            continue;
-                        }
-                        if k.contains("Behaviour")
-                            || k.contains("behaviour")
-                            || k.contains("Combat")
-                            || k.contains("Patrol")
-                            || k.contains("Sentry")
-                            || k.contains("Pursuit")
-                            || k.contains("Checkpoint")
-                            || k.contains("BodySearch")
-                            || k.contains("Idle")
-                            || k.contains("Stationary")
-                            || k.contains("Schedule")
-                            || k.contains("Flee")
-                            || k.contains("Cowering")
-                            || k.contains("Dead")
-                            || k.contains("Unconscious")
-                            || k.contains("FaceTarget")
-                            || k.contains("RequestProduct")
-                            || k.contains("ConsumeProduct")
-                            || k.contains("CallPolice")
-                            || k.contains("GenericDialogue")
-                            || k.contains("HeavyFlinch")
-                        {
-                            continue;
-                        }
-                        println!("    {k} = {}", compact_val(v));
+        if let Some(first) = list.first()
+            && let Some(h) = first["handle"].as_i64()
+        {
+            let inspect = api.op("inspect_object", json!({"handle": h}));
+            if let Some(fields) = inspect.result["fields"].as_object() {
+                println!("\n  Fields containing 'Behaviour' or behaviour-related:");
+                for (k, v) in fields {
+                    // Show ALL fields that reference behaviour types
+                    let val = compact_val(v);
+                    if k.contains("Behaviour")
+                        || k.contains("behaviour")
+                        || k.contains("Combat")
+                        || k.contains("Patrol")
+                        || k.contains("Sentry")
+                        || k.contains("Pursuit")
+                        || k.contains("Checkpoint")
+                        || k.contains("BodySearch")
+                        || k.contains("Idle")
+                        || k.contains("Stationary")
+                        || k.contains("Schedule")
+                        || k.contains("Flee")
+                        || k.contains("Cowering")
+                        || k.contains("Dead")
+                        || k.contains("Unconscious")
+                        || k.contains("FaceTarget")
+                        || k.contains("RequestProduct")
+                        || k.contains("ConsumeProduct")
+                        || k.contains("CallPolice")
+                        || k.contains("GenericDialogue")
+                        || k.contains("HeavyFlinch")
+                    {
+                        println!("    {k} = {val}");
                     }
                 }
-                api.op("release_handle", json!({"handle": h}));
+                println!("\n  ALL remaining fields:");
+                for (k, v) in fields {
+                    if skip_noise(k) {
+                        continue;
+                    }
+                    if k.contains("Behaviour")
+                        || k.contains("behaviour")
+                        || k.contains("Combat")
+                        || k.contains("Patrol")
+                        || k.contains("Sentry")
+                        || k.contains("Pursuit")
+                        || k.contains("Checkpoint")
+                        || k.contains("BodySearch")
+                        || k.contains("Idle")
+                        || k.contains("Stationary")
+                        || k.contains("Schedule")
+                        || k.contains("Flee")
+                        || k.contains("Cowering")
+                        || k.contains("Dead")
+                        || k.contains("Unconscious")
+                        || k.contains("FaceTarget")
+                        || k.contains("RequestProduct")
+                        || k.contains("ConsumeProduct")
+                        || k.contains("CallPolice")
+                        || k.contains("GenericDialogue")
+                        || k.contains("HeavyFlinch")
+                    {
+                        continue;
+                    }
+                    println!("    {k} = {}", compact_val(v));
+                }
             }
+            api.op("release_handle", json!({"handle": h}));
         }
         for inst in list.iter().skip(1) {
             if let Some(h) = inst["handle"].as_i64() {
@@ -247,20 +247,20 @@ fn idle_behaviour_owners() {
                             json!({"handle": nh, "method": "GetType", "args": []}),
                         );
                         let mut type_name = String::from("?");
-                        if gt.ok {
-                            if let Some(th) = handle_of(&gt.result) {
-                                let tn = api.op(
-                                    "invoke_method",
-                                    json!({"handle": th, "method": "get_FullName", "args": []}),
-                                );
-                                type_name = tn
-                                    .result
-                                    .as_str()
-                                    .or_else(|| tn.result.get("str").and_then(|s| s.as_str()))
-                                    .unwrap_or("?")
-                                    .to_string();
-                                api.op("release_handle", json!({"handle": th}));
-                            }
+                        if gt.ok
+                            && let Some(th) = handle_of(&gt.result)
+                        {
+                            let tn = api.op(
+                                "invoke_method",
+                                json!({"handle": th, "method": "get_FullName", "args": []}),
+                            );
+                            type_name = tn
+                                .result
+                                .as_str()
+                                .or_else(|| tn.result.get("str").and_then(|s| s.as_str()))
+                                .unwrap_or("?")
+                                .to_string();
+                            api.op("release_handle", json!({"handle": th}));
                         }
                         // Read Active and Enabled
                         let active = api.op(
@@ -317,20 +317,20 @@ fn foot_patrol_chain_live() {
                     json!({"handle": h, "method": "get_Npc", "args": []}),
                 );
                 let mut npc_name = String::from("?");
-                if npc.ok {
-                    if let Some(nh) = handle_of(&npc.result) {
-                        let name = api.op(
-                            "invoke_method",
-                            json!({"handle": nh, "method": "get_name", "args": []}),
-                        );
-                        npc_name = name
-                            .result
-                            .as_str()
-                            .or_else(|| name.result.get("str").and_then(|s| s.as_str()))
-                            .unwrap_or("?")
-                            .to_string();
-                        api.op("release_handle", json!({"handle": nh}));
-                    }
+                if npc.ok
+                    && let Some(nh) = handle_of(&npc.result)
+                {
+                    let name = api.op(
+                        "invoke_method",
+                        json!({"handle": nh, "method": "get_name", "args": []}),
+                    );
+                    npc_name = name
+                        .result
+                        .as_str()
+                        .or_else(|| name.result.get("str").and_then(|s| s.as_str()))
+                        .unwrap_or("?")
+                        .to_string();
+                    api.op("release_handle", json!({"handle": nh}));
                 }
 
                 println!("\n  fpb[{i}] npc={npc_name} active={a} enabled={e}");
@@ -381,22 +381,20 @@ fn foot_patrol_chain_live() {
                                     "invoke_method",
                                     json!({"handle": mh, "method": "get_Item", "args": [j]}),
                                 );
-                                if item.ok {
-                                    if let Some(ih) = handle_of(&item.result) {
-                                        let mn = api.op(
-                                            "invoke_method",
-                                            json!({"handle": ih, "method": "get_name", "args": []}),
-                                        );
-                                        let mname = mn
-                                            .result
-                                            .as_str()
-                                            .or_else(|| {
-                                                mn.result.get("str").and_then(|s| s.as_str())
-                                            })
-                                            .unwrap_or("?");
-                                        println!("      member[{j}] = {mname}");
-                                        api.op("release_handle", json!({"handle": ih}));
-                                    }
+                                if item.ok
+                                    && let Some(ih) = handle_of(&item.result)
+                                {
+                                    let mn = api.op(
+                                        "invoke_method",
+                                        json!({"handle": ih, "method": "get_name", "args": []}),
+                                    );
+                                    let mname = mn
+                                        .result
+                                        .as_str()
+                                        .or_else(|| mn.result.get("str").and_then(|s| s.as_str()))
+                                        .unwrap_or("?");
+                                    println!("      member[{j}] = {mname}");
+                                    api.op("release_handle", json!({"handle": ih}));
                                 }
                             }
                         }
@@ -473,20 +471,20 @@ fn sentry_behaviour_live_state() {
                     json!({"handle": h, "method": "get_Npc", "args": []}),
                 );
                 let mut npc_name = String::from("?");
-                if npc.ok {
-                    if let Some(nh) = handle_of(&npc.result) {
-                        let name = api.op(
-                            "invoke_method",
-                            json!({"handle": nh, "method": "get_name", "args": []}),
-                        );
-                        npc_name = name
-                            .result
-                            .as_str()
-                            .or_else(|| name.result.get("str").and_then(|s| s.as_str()))
-                            .unwrap_or("?")
-                            .to_string();
-                        api.op("release_handle", json!({"handle": nh}));
-                    }
+                if npc.ok
+                    && let Some(nh) = handle_of(&npc.result)
+                {
+                    let name = api.op(
+                        "invoke_method",
+                        json!({"handle": nh, "method": "get_name", "args": []}),
+                    );
+                    npc_name = name
+                        .result
+                        .as_str()
+                        .or_else(|| name.result.get("str").and_then(|s| s.as_str()))
+                        .unwrap_or("?")
+                        .to_string();
+                    api.op("release_handle", json!({"handle": nh}));
                 }
 
                 println!("\n  sentry[{i}] npc={npc_name}");
@@ -549,12 +547,12 @@ fn npcbehaviour_behaviour_list() {
         // to see the full ordered list, then find a police officer's
         // NPCBehaviour by walking SentryBehaviour instances back to
         // their NPCBehaviour parent.
-        if let Some(first) = list.first() {
-            if let Some(h) = first["handle"].as_i64() {
-                println!("  civilian/first NPCBehaviour:");
-                dump_behaviour_stack(&api, h);
-                api.op("release_handle", json!({"handle": h}));
-            }
+        if let Some(first) = list.first()
+            && let Some(h) = first["handle"].as_i64()
+        {
+            println!("  civilian/first NPCBehaviour:");
+            dump_behaviour_stack(&api, h);
+            api.op("release_handle", json!({"handle": h}));
         }
         for inst in list.iter().skip(1) {
             if let Some(h) = inst["handle"].as_i64() {
@@ -565,19 +563,19 @@ fn npcbehaviour_behaviour_list() {
         // Now find a police NPCBehaviour via SentryBehaviour.beh
         println!("\n=== NPCBehaviour: behaviour stack on a police NPC ===");
         if let Some(sentries) = walk(&api, "ScheduleOne.NPCs.Behaviour.SentryBehaviour") {
-            if let Some(first_sentry) = sentries.first() {
-                if let Some(sh) = first_sentry["handle"].as_i64() {
-                    let beh = api.op(
-                        "read_field",
-                        json!({"handle": sh, "field": "_beh_k__BackingField"}),
-                    );
-                    if let Some(bh) = handle_of(&beh.result) {
-                        println!("  police NPCBehaviour (via SentryBehaviour.beh):");
-                        dump_behaviour_stack(&api, bh);
-                        api.op("release_handle", json!({"handle": bh}));
-                    }
-                    api.op("release_handle", json!({"handle": sh}));
+            if let Some(first_sentry) = sentries.first()
+                && let Some(sh) = first_sentry["handle"].as_i64()
+            {
+                let beh = api.op(
+                    "read_field",
+                    json!({"handle": sh, "field": "_beh_k__BackingField"}),
+                );
+                if let Some(bh) = handle_of(&beh.result) {
+                    println!("  police NPCBehaviour (via SentryBehaviour.beh):");
+                    dump_behaviour_stack(&api, bh);
+                    api.op("release_handle", json!({"handle": bh}));
                 }
+                api.op("release_handle", json!({"handle": sh}));
             }
             for s in sentries.iter().skip(1) {
                 if let Some(h) = s["handle"].as_i64() {
@@ -602,26 +600,26 @@ fn dump_behaviour_stack(api: &modforge::client::Api<serde_json::Value>, npcbeh_h
                     "invoke_method",
                     json!({"handle": sh, "method": "get_Item", "args": [j]}),
                 );
-                if item.ok {
-                    if let Some(ih) = handle_of(&item.result) {
-                        let insp = api.op("inspect_object", json!({"handle": ih}));
-                        let type_name = insp.result["type"].as_str().unwrap_or("?").to_string();
-                        let pri = api.op("read_field", json!({"handle": ih, "field": "Priority"}));
-                        let act = api.op(
-                            "read_field",
-                            json!({"handle": ih, "field": "_Active_k__BackingField"}),
-                        );
-                        let ena = api.op(
-                            "read_field",
-                            json!({"handle": ih, "field": "_Enabled_k__BackingField"}),
-                        );
-                        let short = type_name.rsplit('.').next().unwrap_or(&type_name);
-                        println!(
-                            "    [{j}] {short} pri={} active={} enabled={}",
-                            pri.result, act.result, ena.result
-                        );
-                        api.op("release_handle", json!({"handle": ih}));
-                    }
+                if item.ok
+                    && let Some(ih) = handle_of(&item.result)
+                {
+                    let insp = api.op("inspect_object", json!({"handle": ih}));
+                    let type_name = insp.result["type"].as_str().unwrap_or("?").to_string();
+                    let pri = api.op("read_field", json!({"handle": ih, "field": "Priority"}));
+                    let act = api.op(
+                        "read_field",
+                        json!({"handle": ih, "field": "_Active_k__BackingField"}),
+                    );
+                    let ena = api.op(
+                        "read_field",
+                        json!({"handle": ih, "field": "_Enabled_k__BackingField"}),
+                    );
+                    let short = type_name.rsplit('.').next().unwrap_or(&type_name);
+                    println!(
+                        "    [{j}] {short} pri={} active={} enabled={}",
+                        pri.result, act.result, ena.result
+                    );
+                    api.op("release_handle", json!({"handle": ih}));
                 }
             }
         }
@@ -643,14 +641,14 @@ fn dump_behaviour_stack(api: &modforge::client::Api<serde_json::Value>, npcbeh_h
                     "invoke_method",
                     json!({"handle": eh, "method": "get_Item", "args": [j]}),
                 );
-                if item.ok {
-                    if let Some(ih) = handle_of(&item.result) {
-                        let insp = api.op("inspect_object", json!({"handle": ih}));
-                        let type_name = insp.result["type"].as_str().unwrap_or("?").to_string();
-                        let short = type_name.rsplit('.').next().unwrap_or(&type_name);
-                        println!("    [{j}] {short}");
-                        api.op("release_handle", json!({"handle": ih}));
-                    }
+                if item.ok
+                    && let Some(ih) = handle_of(&item.result)
+                {
+                    let insp = api.op("inspect_object", json!({"handle": ih}));
+                    let type_name = insp.result["type"].as_str().unwrap_or("?").to_string();
+                    let short = type_name.rsplit('.').next().unwrap_or(&type_name);
+                    println!("    [{j}] {short}");
+                    api.op("release_handle", json!({"handle": ih}));
                 }
             }
         }

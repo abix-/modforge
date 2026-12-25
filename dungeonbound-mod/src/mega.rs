@@ -161,13 +161,16 @@ fn moved(
     .unwrap_or(false))
 }
 
+type AnvilRow = (AnyDictionary, i64, i32, i32, i32);
+type AnvilSpot = (i32, i32, i32);
+
 /// The set's pieces onto the anvil at their spots; returns each row
 /// and where it came from, or why the anvil refused.
 fn put_on(
     inv: &mut Gd<Object>,
     ids: &[i64],
-    spots: &[(i32, i32, i32)],
-) -> Result<(Vec<(AnyDictionary, i64, i32, i32, i32)>, Option<String>), String> {
+    spots: &[AnvilSpot],
+) -> Result<(Vec<AnvilRow>, Option<String>), String> {
     let mut rows = Vec::new();
     for (&id, &(x, y, rot)) in ids.iter().zip(spots) {
         let Some(p) = row_of(inv, id)? else {
@@ -225,7 +228,7 @@ fn preview(global: &mut Gd<Object>, inv: &mut Gd<Object>) -> Result<Result<Made,
             value: 0.0,
             shapes,
             holes,
-            family: read::call(inv, "equip_family_id", &[iv.clone()])?.to_string(),
+            family: read::call(inv, "equip_family_id", std::slice::from_ref(&iv))?.to_string(),
             weapon: read::call(&mut item, "is_weapon", &[])?
                 .try_to::<bool>()
                 .unwrap_or(false),
@@ -348,7 +351,7 @@ pub fn mega_forge(_args: &Json) -> Result<Json, String> {
     let forgeable: Vec<usize> = (0..list.len()).filter(|&i| !list[i].consumable).collect();
     let cells = |i: usize| list[i].piece.shapes[0].len();
     let room = anvil.iter().filter(|&&o| o).count();
-    let mut sets: Vec<(Vec<usize>, Vec<(i32, i32, i32)>)> = Vec::new();
+    let mut sets: Vec<(Vec<usize>, Vec<AnvilSpot>)> = Vec::new();
     let n = forgeable.len().min(24);
     for mask in 1u32..(1 << n) {
         if !(2..=4).contains(&mask.count_ones()) {
@@ -387,7 +390,7 @@ pub fn mega_forge(_args: &Json) -> Result<Json, String> {
     // The game's preview of each, in short main-thread passes so the
     // game keeps running between them (operator 2026-11-17: "game ia
     // almost bfrozen").
-    let asks: Vec<(Vec<i64>, Vec<(i32, i32, i32)>)> = sets
+    let asks: Vec<(Vec<i64>, Vec<AnvilSpot>)> = sets
         .iter()
         .map(|(set, spots)| (set.iter().map(|&i| list[i].id).collect(), spots.clone()))
         .collect();

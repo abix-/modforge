@@ -511,7 +511,7 @@ pub fn rank<T>(
             (i, score(&p, squad, run))
         })
         .collect();
-    scores.sort_by(|a, b| b.1.cmp(&a.1));
+    scores.sort_by(|a, b| b.1.total_cmp(&a.1));
     scores
 }
 
@@ -532,7 +532,7 @@ pub struct Score {
 }
 
 impl Score {
-    pub fn cmp(&self, other: &Self) -> std::cmp::Ordering {
+    pub fn total_cmp(&self, other: &Self) -> std::cmp::Ordering {
         self.win
             .total_cmp(&other.win)
             .then(self.hp_left.total_cmp(&other.hp_left))

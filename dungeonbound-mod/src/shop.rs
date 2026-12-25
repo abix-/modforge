@@ -175,7 +175,7 @@ pub fn shop(_args: &Json) -> Result<Json, String> {
                 continue;
             };
             let iv = item.to_variant();
-            let merges = if read::call(&mut inv, "absorbs", &[iv.clone()])?
+            let merges = if read::call(&mut inv, "absorbs", std::slice::from_ref(&iv))?
                 .try_to::<bool>()
                 .unwrap_or(false)
             {

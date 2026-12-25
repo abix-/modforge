@@ -179,13 +179,13 @@ pub fn tick(now: f32) {
         if STATE.lock().is_some() {
             return;
         }
-        if let Err(e) = offer_scan(now) {
-            if !e.contains("not found") {
-                mono::log(
-                    LogLevel::Warn,
-                    &format!("survivalist-mod: threat scan failed: {e}"),
-                );
-            }
+        if let Err(e) = offer_scan(now)
+            && !e.contains("not found")
+        {
+            mono::log(
+                LogLevel::Warn,
+                &format!("survivalist-mod: threat scan failed: {e}"),
+            );
         }
     }
 }

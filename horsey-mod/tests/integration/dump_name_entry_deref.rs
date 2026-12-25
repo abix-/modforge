@@ -54,7 +54,7 @@ fn dump_name_entry_deref() {
 
     let printable_run: String = bytes
         .iter()
-        .take_while(|&&b| b >= 0x20 && b < 0x7f)
+        .take_while(|&&b| (0x20..0x7f).contains(&b))
         .map(|&b| b as char)
         .collect();
     eprintln!(
@@ -65,7 +65,7 @@ fn dump_name_entry_deref() {
 
     let first_byte = bytes[0];
     assert!(
-        first_byte >= 0x20 && first_byte < 0x7f,
+        (0x20..0x7f).contains(&first_byte),
         "first byte 0x{first_byte:02x} not printable ASCII; entry doesn't look string-shaped"
     );
 
