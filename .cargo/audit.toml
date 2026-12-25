@@ -1,0 +1,17 @@
+# cargo-audit configuration. See https://docs.rs/cargo-audit
+#
+# Every entry here is an advisory where no compatible patched release is
+# admitted by the current dependency graph and the documented exposure is
+# accepted. Revisit on upstream upgrades.
+[advisories]
+ignore = [
+    # ruzstd 0.5.0 decompression bomb (OOM on crafted input). Fixed in >=0.9.1,
+    # but ruzstd reaches us only transitively through `patternsleuth` ->
+    # `object 0.32.2` (default `compression` feature), which depends on
+    # `ruzstd = "0.5.0"` and cannot admit 0.9. `modforge` itself disables
+    # `object` default features (`default-features = false, features = ["read"]`)
+    # and only parses local in-process PE modules / trusted game binaries, never
+    # untrusted zstd-compressed sections. Revisit when `patternsleuth` upgrades
+    # `object` to a version using `ruzstd >=0.9.1` or disables `compression`.
+    "RUSTSEC-2026-0344",
+]

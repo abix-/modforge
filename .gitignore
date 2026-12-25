@@ -3,6 +3,7 @@
 /dist/
 **/*.rs.bk
 **/.cargo-build.lock
+Cargo.lock
 Cargo.lock.bak
 
 .claude/

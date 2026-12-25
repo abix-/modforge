@@ -1,0 +1,20 @@
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  rig-release:
+    runs-on: windows
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Run DRY rig release pipeline
+        shell: pwsh
+        run: rig ci run --mode release --push-wiki --publish-release --keep-builds 7 --repo abix/modforge

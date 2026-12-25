@@ -79,9 +79,9 @@ object = { version = "0.32", default-features = false, features = ["read"], opti
 # Optional, only when feature `keen` is enabled: the type tables of Keen
 # Games' engine (Enshrouded), read from the exe. Brabb3l/kfc-parser,
 # GPL-3.0-or-later like modforge.
-kfc-base = { git = "https://github.com/Brabb3l/kfc-parser", rev = "16708594d686b030d909f2d835b199d879ea9ad8", optional = true }
-hudhook = { version = "=0.9.2", optional = true }
-imgui = { version = "=0.12", optional = true }
+kfc-base = { git = "https://github.com/Brabb3l/kfc-parser", optional = true }
+hudhook = { version = "0.9.2", optional = true }
+imgui = { version = "0.12", optional = true }
 
 # Used only by the `modforge-deploy` / native-mod bin targets (`Perf-54`).
 clap = { workspace = true, optional = true }

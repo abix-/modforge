@@ -51,10 +51,10 @@ zerocopy = { version = "0.8", features = ["derive"] }
 # and struct layouts by name, so nothing has to be hunted.
 pdb = "0.8"
 # patternsleuth: UE4SS-blessed Rust sig-scan crate. No crates.io
-# release; pinned to a recent master SHA. Workspace package
+# release; tracks upstream master. Workspace package
 # licensed "MIT OR Apache-2.0" (per the upstream Cargo.toml,
 # even though the root has no LICENSE file).
-patternsleuth = { git = "https://github.com/trumank/patternsleuth.git", rev = "9573c52e8227af1d219782353e0ee6e9c6ec940c", features = ["process-internal", "image-pe"] }
+patternsleuth = { git = "https://github.com/trumank/patternsleuth.git", features = ["process-internal", "image-pe"] }
 
 # Workspace-wide lints. Crates opt in with `[lints] workspace = true`.
 #
@@ -71,10 +71,7 @@ undocumented_unsafe_blocks = "warn"
 # Panics unwind in release too so the catch_unwind crash guards (e.g.
 # ueforge/src/hook/process_event.rs) run instead of aborting the host game.
 [profile.release]
-lto = "fat"
-codegen-units = 1
 panic = "unwind"
-strip = "symbols"
 
 # Keep dev unwinding so a stray panic in a worker or a test
 # leaves a backtrace instead of aborting the whole game DLL.
